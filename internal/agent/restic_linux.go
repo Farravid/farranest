@@ -36,6 +36,10 @@ type execCmd struct {
 // stay visible, so they are excluded even if a task name ends in 12 hex.
 var transientName = regexp.MustCompile(`^farranest-[a-z0-9-]+-[0-9a-f]{12}\.service$`)
 
+// orphanCopy: the unit of a data copy (snapshot.go), not the ones that delete a
+// copy or put it back, which must end.
+var orphanCopy = regexp.MustCompile(`^farranest-copy-[0-9a-f]{12}\.service$`)
+
 func isTransient(name string) bool {
 	return transientName.MatchString(name) && !strings.HasPrefix(name, taskPrefix)
 }
@@ -88,10 +92,77 @@ func sweepTransient(ctx context.Context, log *slog.Logger) {
 		return
 	}
 	for _, u := range all {
+		if u.Active == "activating" && orphanCopy.MatchString(u.Name) {
+			// Nobody waits for this copy any more, and its app starts now.
+			if err := stopTransient(ctx, sdUnits{conn}, u.Name); err != nil {
+				log.Warn("a copy from a previous run was not stopped", "unit", u.Name, "err", err)
+			}
+		}
 		if u.Active == "failed" && isTransient(u.Name) {
 			if err := mgr.CallWithContext(ctx, sd+".Manager.ResetFailedUnit", 0, u.Name).Err; err == nil {
 				log.Info("failed transient unit from a previous run, reset", "unit", u.Name)
 			}
+		}
+	}
+}
+
+// units is what stopping a transient unit needs of systemd.
+type units interface {
+	Stop(ctx context.Context, name string) error
+	Active(ctx context.Context, name string) string // "" when it is not loaded
+	Reset(ctx context.Context, name string) error
+}
+
+type sdUnits struct{ conn *dbus.Conn }
+
+func (s sdUnits) mgr() dbus.BusObject { return s.conn.Object(sd, "/org/freedesktop/systemd1") }
+
+func (s sdUnits) Stop(ctx context.Context, name string) error {
+	return s.mgr().CallWithContext(ctx, sd+".Manager.StopUnit", 0, name, "replace").Err
+}
+
+func (s sdUnits) Reset(ctx context.Context, name string) error {
+	return s.mgr().CallWithContext(ctx, sd+".Manager.ResetFailedUnit", 0, name).Err
+}
+
+func (s sdUnits) Active(ctx context.Context, name string) string {
+	var p dbus.ObjectPath
+	if s.mgr().CallWithContext(ctx, sd+".Manager.GetUnit", 0, name).Store(&p) != nil {
+		return ""
+	}
+	v, err := s.conn.Object(sd, p).GetProperty(sd + ".Unit.ActiveState")
+	if err != nil {
+		return ""
+	}
+	st, _ := v.Value().(string)
+	return st
+}
+
+// stopWait: systemd kills a unit that ignores the stop after 90 s.
+const stopWait = 100 * time.Second
+
+var stopPoll = 200 * time.Millisecond
+
+// stopTransient stops a oneshot unit and resets it: stopped halfway it ends
+// «failed», which the units monitor would report as an outage. The reset only
+// works once it has stopped.
+func stopTransient(ctx context.Context, s units, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, stopWait)
+	defer cancel()
+	if err := s.Stop(ctx, name); err != nil {
+		return err
+	}
+	for {
+		switch s.Active(ctx, name) {
+		case "failed":
+			return s.Reset(ctx, name)
+		case "", "inactive":
+			return ctx.Err()
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(stopPoll):
 		}
 	}
 }
@@ -139,7 +210,7 @@ func runTransient(ctx context.Context, r resticRun) (bool, error) {
 	for {
 		select {
 		case <-ctx.Done():
-			mgr.Call(sd+".Manager.StopUnit", 0, name, "replace")
+			stopTransient(context.WithoutCancel(ctx), sdUnits{conn}, name)
 			return false, ctx.Err()
 		case <-time.After(2 * time.Second):
 		}
@@ -168,7 +239,7 @@ func runTransient(ctx context.Context, r resticRun) (bool, error) {
 			return true, nil
 		}
 		if time.Now().After(deadline) {
-			mgr.Call(sd+".Manager.StopUnit", 0, name, "replace")
+			stopTransient(context.WithoutCancel(ctx), sdUnits{conn}, name)
 			return false, fmt.Errorf("%s ran out of time (%s)", kind, r.Timeout)
 		}
 	}

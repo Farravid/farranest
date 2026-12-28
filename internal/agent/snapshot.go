@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,6 +27,9 @@ import (
 // update was judged good, or the copy was put back) or keepCopies passes.
 
 const snapshotTimeout = 2 * time.Hour
+
+// stoppedExt: the file that lists what a copy stopped, while it is stopped.
+const stoppedExt = ".stopped"
 
 // stopSeconds: what docker gives each container to stop; a database flushes
 // and closes cleanly well within it.
@@ -115,6 +119,12 @@ func (c *Compose) Snapshot(ctx context.Context, a agentproto.ComposeSnapshotArgs
 		return none, err
 	}
 	up := liveIDs(cs, "")
+	stopped := filepath.Join(dir, a.ID+stoppedExt)
+	b, _ := json.Marshal(up)
+	if err := os.WriteFile(stopped, b, 0o600); err != nil {
+		c.forgetSnapshot(context.WithoutCancel(ctx), a.ID)
+		return none, err
+	}
 	err = c.stop(ctx, up)
 	if err == nil {
 		err = c.root(ctx, a.ID, "copy", paths)
@@ -129,14 +139,76 @@ func (c *Compose) Snapshot(ctx context.Context, a agentproto.ComposeSnapshotArgs
 		}
 	}
 	// Whatever happened, what was running runs again, even if the hub went away.
-	if serr := c.start(context.WithoutCancel(ctx), up); err == nil && serr != nil {
+	switch serr := c.start(context.WithoutCancel(ctx), up); {
+	case serr != nil && err != nil:
+		err = fmt.Errorf("%w; and they did not start again: %w", err, serr)
+	case serr != nil:
 		err = fmt.Errorf("the copy was made, but they did not start again: %w", serr)
 	}
+	os.Remove(stopped)
 	if err != nil {
 		c.forgetSnapshot(context.WithoutCancel(ctx), a.ID)
 		return none, err
 	}
 	return agentproto.ComposeSnapshot{Paths: paths, Bytes: total}, nil
+}
+
+// stoppedRetry is how long StartStopped waits for a Docker that does not answer.
+var stoppedRetry = 30 * time.Second
+
+// StartStopped starts what a copy had stopped when a previous agent died in the
+// middle of it (docker does not: they were stopped on purpose), and drops that
+// copy. After a power cut Docker may take minutes: until it answers, what to
+// start stays written down.
+func (c *Compose) StartStopped(ctx context.Context, log *slog.Logger) {
+	for !c.startStopped(ctx, log) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(stoppedRetry):
+		}
+	}
+}
+
+// startStopped: false when Docker does not answer yet.
+func (c *Compose) startStopped(ctx context.Context, log *slog.Logger) bool {
+	c.snapMu.Lock()
+	defer c.snapMu.Unlock()
+	files, _ := filepath.Glob(filepath.Join(c.snapDir(), "*"+stoppedExt))
+	for _, f := range files {
+		var ids []string
+		b, err := os.ReadFile(f)
+		if err == nil {
+			err = json.Unmarshal(b, &ids)
+		}
+		if err == nil {
+			for try := 0; try < 6; try++ {
+				if err = c.start(ctx, ids); err == nil || ctx.Err() != nil {
+					break
+				}
+				if out, perr := c.Run(ctx, c.Docker, "ps", "-q"); perr != nil {
+					log.Warn("Docker does not answer yet; the containers a backup cut short left stopped start when it does", "err", perr, "out", tail(out, 300))
+					return false
+				}
+			}
+			if ctx.Err() != nil {
+				return false // the next start of the agent tries again
+			}
+		}
+		id := strings.TrimSuffix(filepath.Base(f), stoppedExt)
+		if err != nil {
+			log.Error("a backup cut short left containers stopped and they did not start again", "copy", id, "err", err)
+		} else {
+			log.Info("started the containers a backup cut short had left stopped", "copy", id)
+		}
+		os.Remove(f)
+		if c.Root != nil && composeID.MatchString(id) {
+			if err := c.forgetSnapshot(ctx, id); err != nil {
+				log.Warn("the unfinished copy was not deleted", "copy", id, "err", err)
+			}
+		}
+	}
+	return true
 }
 
 func (c *Compose) saveManifest(id string, m snapManifest) error {

@@ -209,6 +209,9 @@ type Run struct {
 	// Snapshot: the copy of the app's data taken before changing version,
 	// until the update is judged good or the copy is put back (backup.go).
 	Snapshot *upd.Snapshot `json:"snapshot,omitempty"`
+	// DataBack: that copy is back in place, so going back must not repeat it
+	// over what the old version wrote since.
+	DataBack bool `json:"dataBack,omitempty"`
 }
 
 // Run states.

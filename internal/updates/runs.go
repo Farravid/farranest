@@ -741,6 +741,10 @@ type exec struct {
 	noAutoFix bool
 	// afterNote: what the agent asked to look at after a run that works.
 	afterNote string
+	// newRan: the new image ran, so it may have changed the data.
+	newRan bool
+	// resumed: Farranest restarted during this run.
+	resumed bool
 }
 
 func (x *exec) step(name, status, msg string) {
@@ -825,6 +829,17 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 	// Measured only before applying: on resume the window would hold the new
 	// version's own errors and raise its threshold.
 	x.baseline = run.ErrorBaseline
+	x.resumed = run.State != RPlanned
+	if x.resumed && run.Mode == "compose" && run.HostLoc != nil {
+		fresh, ok := x.waitAgent(ctx)
+		if !ok {
+			return // Farranest is stopping: the next start resumes it
+		}
+		if x.resumeCompose(ctx, fresh) {
+			x.end(ctx)
+			return
+		}
+	}
 
 	switch run.State {
 	case RPlanned:
@@ -845,30 +860,6 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 		}
 	case RHook, RApplying:
 		// Interrupted by a restart before or while changing anything.
-		if run.Mode == "compose" && run.HostLoc != nil {
-			why := "Farranest restarted halfway through the update"
-			cur, _ := upd.ParseImageRef(t.Image)
-			switch {
-			case run.To.Tag != run.From.Tag && cur.Tag == run.To.Tag:
-				// The new version already ran and may have migrated its
-				// data: it stays, as after a failed verification.
-				x.rollback(ctx, why)
-			case run.To.Tag != run.From.Tag && run.HostEdit == nil:
-				x.forgetSnapshot(ctx)
-				x.fail(ctx, "Farranest restarted halfway through the update before changing the compose file")
-			default:
-				// The compose may say the new version while the old one
-				// runs: the next docker compose up would bring it unverified.
-				if cur.Tag != run.To.Tag {
-					// The new version never ran and the old one kept
-					// writing: putting the copy back would lose that.
-					x.forgetSnapshot(ctx)
-				}
-				x.revertCompose(ctx, why)
-			}
-			x.end(ctx)
-			return
-		}
 		if run.Change == nil && run.NewID == "" {
 			x.fail(ctx, "Farranest restarted halfway through the update before changing anything")
 			x.end(ctx)
@@ -1151,6 +1142,9 @@ func (x *exec) waitDeploy(ctx context.Context, ref upd.ImageRef, step string) bo
 	}
 	deadline := x.m.now().Add(timeout)
 	for {
+		if ctx.Err() != nil {
+			return false // Farranest is stopping: nothing is known
+		}
 		if t, err := x.m.target(ctx, x.run.ContainerID); err == nil {
 			cur, _ := upd.ParseImageRef(t.Image)
 			if cur.Tag == ref.Tag && t.State == "running" {
@@ -1160,10 +1154,11 @@ func (x *exec) waitDeploy(ctx context.Context, ref upd.ImageRef, step string) bo
 				return true
 			}
 		}
-		if x.m.now().After(deadline) || !x.m.sleep(ctx, x.m.poll()) {
+		if x.m.now().After(deadline) {
 			x.step(step, "failed", "It was not deployed")
 			return false
 		}
+		x.m.sleep(ctx, x.m.poll())
 	}
 }
 
@@ -1257,11 +1252,15 @@ func (m *Manager) errorRate(ctx context.Context, id string, from, to time.Time) 
 
 // rollback undoes the change after a failed verification.
 func (x *exec) rollback(ctx context.Context, reason string) {
+	if ctx.Err() != nil {
+		return // Farranest is stopping: the next start decides
+	}
 	if x.run.Mode == "compose" {
-		if x.run.From.Tag != x.run.To.Tag && x.run.RevertOf == nil && x.run.FixID == 0 && x.run.Snapshot == nil {
+		if x.staleCopy() || x.run.From.Tag != x.run.To.Tag && x.run.RevertOf == nil && x.run.FixID == 0 && x.run.Snapshot == nil {
 			x.keepNew(ctx, reason)
 			return
 		}
+		x.newRan = true
 		x.revertCompose(ctx, reason)
 		return
 	}
@@ -1283,6 +1282,9 @@ func (x *exec) rollback(ctx context.Context, reason string) {
 }
 
 func (x *exec) revertGit(ctx context.Context, reason string) {
+	if ctx.Err() != nil {
+		return
+	}
 	if x.run.FixID != 0 {
 		x.revertFix(ctx, reason)
 		return
@@ -1381,6 +1383,7 @@ func (x *exec) succeed(ctx context.Context) {
 	x.run.State = RSucceeded
 	x.notified()
 	x.m.saveRun(ctx, x.run)
+	x.forgetOlder(ctx)
 	if x.m.Notify != nil {
 		msg := fmt.Sprintf("%s goes from %s to %s (%s) and is still healthy.", x.it.Name, x.run.From.Tag, x.run.To.Tag, modeWord(x.run.Mode))
 		if x.afterNote != "" {

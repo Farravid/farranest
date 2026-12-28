@@ -140,7 +140,8 @@ func newUpdates(ctx context.Context, d updatesDeps) *updates.Manager {
 			}
 			return out
 		}},
-		Doer: d.doer,
+		ListedAt: d.fl.ContainersAt,
+		Doer:     d.doer,
 		MonitorStatus: func(id int64) (string, bool) {
 			v, ok := d.engine.View(id)
 			return string(v.Status), ok

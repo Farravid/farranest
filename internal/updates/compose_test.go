@@ -34,14 +34,22 @@ type hostWorld struct {
 	forgets  int
 	restores int
 
-	// The app's data: the version that last wrote it (a new one migrates
-	// it). snaps are the copies; snapErr makes copying fail.
-	data    string
-	snaps   map[string]string
-	snapLog []string
-	snapErr error
-	failTag string // this version starts unhealthy
+	// The app's data: the newest version that ran on it, which migrated it (an
+	// older one does not undo that). snaps are the copies; snapErr makes
+	// copying fail; noData: it mounts no data folders.
+	data       string
+	snaps      map[string]string
+	snapLog    []string
+	snapErr    error
+	noData     bool
+	failTag    string // this version starts unhealthy
+	upFailsTag string // docker compose can't bring this version up
+	readErr    error  // what the agent answers to compose.read
+	// hook runs once an order had its effect; its error replaces the answer.
+	hook func(op string) error
 }
+
+var errOffline = errors.New("the agent of machine 1 is not connected")
 
 const hostCompose = "/opt/appdata/app/compose.yaml"
 
@@ -68,7 +76,7 @@ func (h *hostWorld) Locate(_ context.Context, machine int64, project, wd string,
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.offline {
-		return nil, fmt.Errorf("the agent of machine 1 is not connected")
+		return nil, errOffline
 	}
 	c, ok := h.files[files[0]]
 	if !ok {
@@ -86,6 +94,12 @@ func (h *hostWorld) Locate(_ context.Context, machine int64, project, wd string,
 func (h *hostWorld) ReadFile(_ context.Context, _ int64, p string) (*upd.RepoFile, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.offline {
+		return nil, errOffline
+	}
+	if h.readErr != nil {
+		return nil, h.readErr
+	}
 	c, ok := h.files[p]
 	if !ok {
 		return nil, fmt.Errorf("no existe %s", p)
@@ -118,6 +132,9 @@ func (h *hostWorld) WriteFiles(_ context.Context, machine int64, id string, file
 func (h *hostWorld) Restore(_ context.Context, e upd.HostEdit) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.offline {
+		return errOffline
+	}
 	h.restores++
 	for p, c := range h.saved[e.ID] {
 		h.files[p] = c
@@ -136,6 +153,9 @@ func (h *hostWorld) Forget(_ context.Context, e upd.HostEdit) error {
 func (h *hostWorld) Up(_ context.Context, loc upd.HostLocation, from, to string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.offline {
+		return errOffline
+	}
 	c := h.files[loc.Path]
 	var image string
 	for _, l := range strings.Split(c, "\n") {
@@ -145,7 +165,7 @@ func (h *hostWorld) Up(_ context.Context, loc upd.HostLocation, from, to string)
 	}
 	r, _ := upd.ParseImageRef(image)
 	h.ups = append(h.ups, fmt.Sprintf("%s %s %s", loc.Service, r.Tag, from))
-	if h.upFails && r.Tag == "1.2.4" {
+	if h.upFails && r.Tag == "1.2.4" || r.Tag == h.upFailsTag {
 		if h.upErr != "" {
 			return errors.New(h.upErr)
 		}
@@ -156,20 +176,24 @@ func (h *hostWorld) Up(_ context.Context, loc upd.HostLocation, from, to string)
 		if t.Name != loc.Service {
 			continue
 		}
+		t.State = "running"
 		if from != "" {
 			t.Digests = []string{from}
 		} else if r.Tag == "latest" {
 			t.Digests = []string{r.Name() + "@sha256:fresh"}
 		}
-		if h.needsCache && r.Tag == "1.2.4" && !strings.Contains(c, "CACHE_DIR") || r.Tag == h.failTag {
+		if h.needsCache && r.Tag == "1.2.4" && !strings.Contains(c, "CACHE_DIR") || r.Tag == h.failTag && from == "" {
 			t.Health = "unhealthy"
 		}
-		if loc.Service == "app" {
+		if loc.Service == "app" && from == "" && r.Tag > h.data {
 			h.data = r.Tag
 		}
 		if h.breakLogs != nil && r.Tag == "1.2.4" {
 			h.logs[t.ID] = h.breakLogs
 		}
+	}
+	if h.hook != nil {
+		return h.hook("up")
 	}
 	return nil
 }
@@ -180,14 +204,25 @@ func (h *hostWorld) Snapshot(_ context.Context, loc upd.HostLocation, id string,
 	if h.snapErr != nil {
 		return upd.Snapshot{}, h.snapErr
 	}
+	if h.noData {
+		return upd.Snapshot{ID: id, MachineID: loc.MachineID}, nil
+	}
 	h.snaps[id] = h.data
 	h.snapLog = append(h.snapLog, "copy "+h.data)
+	if h.hook != nil {
+		if err := h.hook("copy"); err != nil {
+			return upd.Snapshot{}, err
+		}
+	}
 	return upd.Snapshot{ID: id, MachineID: loc.MachineID, Paths: []string{"/opt/appdata/app/db"}, Bytes: 3 << 20}, nil
 }
 
 func (h *hostWorld) RestoreSnapshot(_ context.Context, _ upd.HostLocation, s upd.Snapshot) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.offline {
+		return errOffline
+	}
 	h.data = h.snaps[s.ID]
 	h.snapLog = append(h.snapLog, "restore "+h.data)
 	return nil
@@ -196,6 +231,9 @@ func (h *hostWorld) RestoreSnapshot(_ context.Context, _ upd.HostLocation, s upd
 func (h *hostWorld) ForgetSnapshot(_ context.Context, s upd.Snapshot) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.offline {
+		return errOffline
+	}
 	delete(h.snaps, s.ID)
 	h.snapLog = append(h.snapLog, "forget")
 	return nil
@@ -254,11 +292,12 @@ func TestComposeUpdateChangesTheHostFile(t *testing.T) {
 	}
 }
 
-// A version change that fails stays on the new version (it may have migrated
-// its data). The AI's fix goes forward from there, but only when a person
+// A version change that fails without a copy of the data stays on the new
+// version (it may have migrated them). The AI's fix goes forward from there, but only when a person
 // applies it: it never runs alone.
 func TestComposeFailureKeepsNewThenAIFixWaitsForAPerson(t *testing.T) {
 	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
+	h.snapErr = errors.New("not enough room")
 	h.needsCache = true
 	m.Fixer = &fakeFixer{ans: hostAnswer}
 	ctx := context.Background()
@@ -370,6 +409,7 @@ func TestHostFixByKeyNeedsApproval(t *testing.T) {
 
 func TestComposeFixThatFailsIsRevertedOnce(t *testing.T) {
 	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
+	h.snapErr = errors.New("not enough room")
 	h.needsCache = true
 	bad := hostAnswer
 	bad.Edits = []upd.FixEdit{{File: hostCompose, Find: "      MODE: prod", Replace: "      MODE: debug"}}
@@ -697,6 +737,7 @@ func TestDefaultAutoNone(t *testing.T) {
 // doesn't change a working app.
 func TestComposeLogErrorsOnlyNoAutoFix(t *testing.T) {
 	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
+	h.snapErr = errors.New("not enough room")
 	for i := 0; i < 400; i++ {
 		h.breakLogs = append(h.breakLogs, LogLine{Line: "ERROR slow migration"})
 	}

@@ -185,6 +185,7 @@ func (m *Manager) factsBefore(ctx context.Context, it *Item, t Target) string {
 	av := it.Available
 	fmt.Fprintf(&b, "Container: %s\nImage: %s\nCurrent version: %s\nNew version: %s (%s change, published %.1f days ago)\n",
 		it.Name, it.Image, it.CurrentTag, av.Tag, av.Change, av.AgeDays)
+	b.WriteString(m.copyFacts(ctx, it))
 	if a := it.Assessment; a != nil {
 		fmt.Fprintf(&b, "Earlier assessment (%s): %s. %s\n", a.By, riskWord(a), a.Summary)
 	}
@@ -312,6 +313,9 @@ func (x *exec) reviewAfter(ctx context.Context) bool {
 	about := runAbout(*x.run)
 	about.Fallback = func() string { return "ok (the usual verification)" }
 	verdict, text, _, err := x.m.ask(ctx, "after", x.factsAfter(ctx, x.deployed, "during verification"), about)
+	if ctx.Err() != nil {
+		return false // Farranest is stopping: the next start verifies and asks again
+	}
 	switch {
 	case err != nil:
 		x.step(stepReviewAfter, "skipped", "Without the agent: the usual verification applies")
@@ -449,8 +453,18 @@ func (m *Manager) reviewDay(ctx context.Context) {
 		if err != nil {
 			continue
 		}
+		// Asking takes a while: another update may have dropped its copy.
+		if run, err = m.Run(ctx, run.ID); err != nil {
+			continue
+		}
 		x.step(stepReviewDay, map[bool]string{true: "failed", false: "ok"}[verdict == "broken"], verdictText(verdict, text))
-		if verdict == "ok" {
+		// Undone meanwhile, from here or by hand: that copy may be the only
+		// one the running version can read.
+		var cur upd.ImageRef
+		if t, err := m.target(ctx, run.ContainerID); err == nil {
+			cur, _ = upd.ParseImageRef(t.Image)
+		}
+		if verdict == "ok" && !m.newerRun(ctx, run) && cur.Tag == run.To.Tag {
 			x.forgetSnapshot(ctx)
 		}
 		m.audit(ctx, "system", "update.review", fmt.Sprintf("update_run:%d", run.ID), fmt.Sprintf("24 h review of “%s” on %s: %s", run.Name, run.To.Tag, verdict))
@@ -460,7 +474,7 @@ func (m *Manager) reviewDay(ctx context.Context) {
 				sev, prio, title = notify.SeverityWarning, 4, fmt.Sprintf("Broken after updating: %s", run.Name)
 			}
 			m.Notify(notify.Notification{Kind: "update.review", Title: title,
-				Message:  x.dayAfterMessage(text),
+				Message:  x.dayAfterMessage(verdict, text),
 				Severity: sev, Priority: prio, Tags: []string{"package"}, Click: x.click()})
 		}
 	}
@@ -487,13 +501,19 @@ func (m *Manager) scale() float64 {
 	return float64(m.unit()) / float64(time.Second)
 }
 
+func (x *exec) copyUntil() string {
+	return x.run.StartedAt.Add(keepSnapshot).Local().Format("2006-01-02")
+}
+
 // dayAfterMessage is the notice of the 24 h review; it says where the backup
 // of the app's data still is, when there is one.
-func (x *exec) dayAfterMessage(text string) string {
+func (x *exec) dayAfterMessage(verdict, text string) string {
 	from, to := x.run.From.Tag, x.run.To.Tag
 	if x.run.Snapshot == nil {
 		return fmt.Sprintf("A day after going from %s to %s: %s", from, to, text)
 	}
-	until := x.run.StartedAt.Add(keepSnapshot).Local().Format("2006-01-02")
-	return fmt.Sprintf("A day after going from %s to %s: %s The backup of its data from before updating (%s) stays on the machine until %s.", from, to, text, x.run.Snapshot.ID, until)
+	if verdict != "broken" {
+		return fmt.Sprintf("A day after going from %s to %s: %s The backup of its data from before updating (%s) stays on the machine until %s, or until a later update with its own backup goes well.", from, to, text, x.run.Snapshot.ID, x.copyUntil())
+	}
+	return fmt.Sprintf("A day after going from %s to %s: %s The backup of its data from before updating (%s) stays on the machine until %s.", from, to, text, x.run.Snapshot.ID, x.copyUntil())
 }

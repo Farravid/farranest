@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestIsTransient(t *testing.T) {
@@ -40,5 +42,49 @@ func TestFailureError(t *testing.T) {
 	}
 	if m := failureError("x", nil, nil).Error(); !strings.Contains(m, "no output") {
 		t.Errorf("empty: %q", m)
+	}
+}
+
+// Only a cut copy is stopped: a delete or a restore must end.
+func TestOrphanCopy(t *testing.T) {
+	for name, want := range map[string]bool{
+		"farranest-copy-0123456789ab.service":        true,
+		"farranest-copy-delete-0123456789ab.service": false,
+		"farranest-restore-0123456789ab.service":     false,
+		"farranest-restic-0123456789ab.service":      false,
+	} {
+		if got := orphanCopy.MatchString(name); got != want {
+			t.Errorf("orphanCopy(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
+// stoppingUnit takes a while to stop, and ends «failed» as a oneshot does.
+type stoppingUnit struct {
+	left  int
+	state string
+}
+
+func (u *stoppingUnit) Stop(context.Context, string) error { u.state = "deactivating"; return nil }
+
+func (u *stoppingUnit) Active(context.Context, string) string {
+	if u.left--; u.left <= 0 && u.state == "deactivating" {
+		u.state = "failed"
+	}
+	return u.state
+}
+
+func (u *stoppingUnit) Reset(context.Context, string) error {
+	if u.state == "failed" {
+		u.state = ""
+	}
+	return nil
+}
+
+func TestStopTransientLeavesNoFailedUnit(t *testing.T) {
+	stopPoll = time.Millisecond
+	u := &stoppingUnit{left: 3, state: "activating"}
+	if err := stopTransient(context.Background(), u, "farranest-copy-0123456789ab.service"); err != nil || u.state != "" {
+		t.Errorf("unit %q, %v", u.state, err)
 	}
 }

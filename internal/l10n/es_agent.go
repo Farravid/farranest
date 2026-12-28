@@ -211,6 +211,7 @@ func init() {
 		"the command uses systemd specifiers (%%…): adapt it by hand":                        "la orden usa especificadores de systemd (%%…): hay que adaptarla a mano",
 		"the command uses variables ($…) that systemd expands its own way: adapt it by hand": "la orden usa variables ($…) que systemd expande a su manera: hay que adaptarla a mano",
 		"the compose files are missing":                                                      "faltan los ficheros de compose",
+		"%w; and they did not start again: %w":                                               "%w; y no volvieron a arrancar: %w",
 		"the copy was made, but they did not start again: %w":                                "la copia se hizo, pero no volvieron a arrancar: %w",
 		"the disk is asleep":                                                                 "el disco está en reposo",
 		"the lock must be in /run/lock: %q":                                                  "el cerrojo tiene que estar en /run/lock: %q",

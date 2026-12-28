@@ -75,6 +75,9 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 		return false
 	}
 	loc, lerr := x.m.hostLocate(ctx, x.t)
+	if ctx.Err() != nil {
+		return false // Farranest is stopping: the next start decides
+	}
 	if loc == nil || loc.Line == 0 {
 		x.step("compose", "failed", "The image: line was not found in the host's compose file")
 		x.run.Transient = upd.Transient(lerr)
@@ -107,6 +110,9 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 			return false
 		}
 		fs, err := x.m.rebuildHostFix(ctx, h, d)
+		if ctx.Err() != nil {
+			return false
+		}
 		if err != nil {
 			x.step("compose", "failed", err.Error())
 			x.fail(ctx, fmt.Sprintf("Could not prepare the fix: %s", err))
@@ -120,6 +126,9 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 		msg = fmt.Sprintf("AI fix written to %s", strings.Join(names, ", "))
 	} else if x.run.To.Tag != x.ref.Tag {
 		f, err := h.ReadFile(ctx, loc.MachineID, loc.Path)
+		if ctx.Err() != nil {
+			return false
+		}
 		if err != nil || f == nil {
 			x.step("compose", "failed", fmt.Sprintf("Could not read %s: %v", loc.Path, err))
 			x.run.Transient = upd.Transient(err)
@@ -148,15 +157,18 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 		x.run.HostEdit = &upd.HostEdit{ID: x.editID(), MachineID: loc.MachineID, After: after}
 		x.m.saveRun(ctx, x.run)
 		e, err := h.WriteFiles(ctx, loc.MachineID, x.editID(), files)
+		if ctx.Err() != nil {
+			return false
+		}
 		if err != nil {
 			x.step("compose", "failed", err.Error())
 			x.run.Transient = upd.Transient(err)
-			x.forgetSnapshot(ctx)
 			if rerr := h.Restore(ctx, *x.run.HostEdit); rerr != nil {
 				x.revertFailed(ctx, fmt.Sprintf("Could not write the compose file: %s", err),
 					fmt.Sprintf("the compose file may already say %s and could not be put back: %s", x.run.To.Tag, rerr))
 				return false
 			}
+			x.forgetSnapshot(ctx) // the version never changed
 			x.forgetHostEdit(ctx)
 			x.run.HostEdit = nil
 			x.fail(ctx, fmt.Sprintf("Could not write the compose file (nothing was changed): %s", err))
@@ -177,12 +189,16 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 		from, to = x.ref.Name()+"@"+x.run.To.Digest, x.ref.Name()+":"+x.run.To.Tag
 	}
 	if err := h.Up(ctx, *loc, from, to); err != nil {
-		// Pull or create failed: the new version never ran, going back is
-		// safe, and the data needs no copy put back.
+		if ctx.Err() != nil {
+			return false
+		}
+		// Usually the pull failed, but with an answer lost or a start that
+		// went wrong late, the new version may have run.
 		x.step("deploy", "failed", err.Error())
 		x.run.Transient = upd.Transient(err)
-		x.forgetSnapshot(ctx)
-		x.revertCompose(ctx, fmt.Sprintf("docker compose could not bring up the new version: %s", err))
+		if fresh, ok := x.waitAgent(ctx); ok {
+			x.settle(ctx, fmt.Sprintf("docker compose could not bring up the new version: %s", err), fresh)
+		}
 		return false
 	}
 	if !x.waitDeploy(ctx, x.to, "deploy") {
@@ -195,12 +211,18 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 // keepNew is the compose way to fail after a version change: the new version
 // ran and may have migrated its data, and the old image on migrated data can
 // break it for good. It stays; the person is told where the previous state
-// is, and the AI tries a fix forward.
+// is, and the AI tries a fix forward. With a copy, only when it is too old to
+// put back (staleCopy).
 func (x *exec) keepNew(ctx context.Context, reason string) {
 	if x.problem(ctx) == "" {
 		x.noAutoFix = true
 	}
 	x.run.KeptNew = true
+	if s := x.run.Snapshot; s != nil {
+		x.addStep("revert", "skipped", fmt.Sprintf("Not going back to %s: its data backup is too old", x.run.From.Tag))
+		x.fail(ctx, fmt.Sprintf("%s. It stays on %s: Farranest was away while the new version ran, and putting back the data from before updating would lose what the app wrote since. That backup (%s) stays on the machine until %s.", reason, x.run.To.Tag, s.ID, x.copyUntil()))
+		return
+	}
 	x.addStep("revert", "skipped", fmt.Sprintf("Not going back to %s: the new version may have migrated its data", x.run.From.Tag))
 	x.fail(ctx, fmt.Sprintf("%s. It stays on %s: going back to %s on already migrated data may break it. The previous version is in tonight's snapshot of the machine and in the copy of the compose file the agent keeps (%s).", reason, x.run.To.Tag, x.run.From.Tag, x.editID()))
 }
@@ -208,6 +230,9 @@ func (x *exec) keepNew(ctx context.Context, reason string) {
 // revertCompose puts the compose (and any .env the fix changed) back and
 // brings the previous version up again.
 func (x *exec) revertCompose(ctx context.Context, reason string) {
+	if ctx.Err() != nil {
+		return // Farranest is stopping: the next start goes on
+	}
 	h := x.m.host()
 	if h == nil || x.run.HostLoc == nil {
 		x.revertFailed(ctx, reason, "Farranest can no longer change the compose file of this machine")
@@ -216,19 +241,25 @@ func (x *exec) revertCompose(ctx context.Context, reason string) {
 	x.addStep("revert", "running", fmt.Sprintf("Put the compose file and the image back to %s", x.run.From.Tag))
 	if e := x.run.HostEdit; e != nil {
 		if err := h.Restore(ctx, *e); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			x.revertFailed(ctx, reason, fmt.Sprintf("could not restore the compose file: %s", err))
 			return
 		}
 	}
-	data := false
-	if s := x.run.Snapshot; s != nil && x.run.From.Tag != x.run.To.Tag {
+	if s := x.run.Snapshot; s != nil && !x.run.DataBack {
 		// The new version ran and may have migrated the data: the old one
 		// goes back onto the copy taken before.
 		if err := h.RestoreSnapshot(ctx, *x.run.HostLoc, *s); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			x.revertFailed(ctx, reason, fmt.Sprintf("the compose file is back as before, but its data could not be put back from the backup (%s); the app stays stopped and the backup stays on the machine (%s) until 7 days after it was made", err, s.ID))
 			return
 		}
-		data = true
+		x.run.DataBack = true // saved before the old version can write again
+		x.m.saveRun(context.Background(), x.run)
 	}
 	var from, to string
 	if x.run.From.Tag == x.ref.Tag && x.run.From.Digest != "" {
@@ -236,19 +267,29 @@ func (x *exec) revertCompose(ctx context.Context, reason string) {
 		from, to = x.ref.Name()+"@"+x.run.From.Digest, x.ref.Name()+":"+x.run.From.Tag
 	}
 	if err := h.Up(ctx, *x.run.HostLoc, from, to); err != nil {
+		if ctx.Err() != nil {
+			return
+		}
 		x.revertFailed(ctx, reason, fmt.Sprintf("the compose file is back as before, but docker compose could not bring up the previous version: %s", err))
 		return
 	}
 	back := x.ref
 	back.Tag, back.Digest = x.run.From.Tag, ""
 	if !x.waitDeploy(ctx, back, "revert") {
+		if ctx.Err() != nil {
+			return
+		}
 		x.revertFailed(ctx, reason, "the compose file is back as before, but the previous version did not start again")
 		return
 	}
 	x.forgetHostEdit(ctx)
 	x.forgetSnapshot(ctx)
-	if data {
+	if x.run.DataBack {
 		x.reverted(ctx, fmt.Sprintf("%s. Went back to %s with the compose file as it was and its data as they were before updating.", reason, x.run.From.Tag))
+		return
+	}
+	if x.newRan && x.backupFailed() {
+		x.reverted(ctx, fmt.Sprintf("%s. Went back to %s with the compose file as it was. There was no backup: its data stay as the new image left them.", reason, x.run.From.Tag))
 		return
 	}
 	x.reverted(ctx, fmt.Sprintf("%s. Went back to %s with the compose file as it was.", reason, x.run.From.Tag))

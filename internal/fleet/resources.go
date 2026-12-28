@@ -142,7 +142,7 @@ func (f *Fleet) SetContainers(ctx context.Context, id int64, list []agentproto.C
 		f.mu.Unlock()
 		return
 	}
-	m.containers = nonNil(list)
+	m.containers, m.containersAt = nonNil(list), f.clock()
 	f.saveLocked(ctx, m)
 	approved, name, local := m.approval == "approved", m.name, m.local
 	f.mu.Unlock()
@@ -358,6 +358,17 @@ func (f *Fleet) Containers(machine int64) []ContainerView {
 		return out[i].Name < out[j].Name
 	})
 	return out
+}
+
+// ContainersAt is when the machine's containers were last reported since the
+// hub started; zero while Containers still gives the ones saved before.
+func (f *Fleet) ContainersAt(machine int64) time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if m := f.ms[machine]; m != nil {
+		return m.containersAt
+	}
+	return time.Time{}
 }
 
 // ParseContainerID accepts "<machineId>:<name>" or a bare name (the hub's own host).

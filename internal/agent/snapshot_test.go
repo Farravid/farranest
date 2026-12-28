@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -381,4 +382,116 @@ func TestSnapshotRestoresThroughTheOwnersLink(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(disk, "db", "base", "1")); string(b) != "v1" {
 		t.Errorf("data after restore: %q", b)
 	}
+}
+
+// The copy and the start both fail: a person needs both reasons.
+func TestSnapshotTellsBothErrors(t *testing.T) {
+	c, _, _ := snapFixture(t)
+	startRetry = 0
+	run, root := c.Run, c.Root
+	c.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if args[0] == "start" {
+			return []byte("port is already allocated"), fmt.Errorf("exit status 1")
+		}
+		return run(ctx, name, args...)
+	}
+	_, err := c.Snapshot(context.Background(), agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"})
+	if err == nil || !strings.Contains(err.Error(), agentproto.NotStartedAgain) {
+		t.Errorf("a good copy with the app down: %v", err)
+	}
+	c.Root = func(ctx context.Context, r resticRun) (bool, error) {
+		if r.Kind == "copy" {
+			return false, fmt.Errorf("disk full")
+		}
+		return root(ctx, r)
+	}
+	_, err = c.Snapshot(context.Background(), agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"})
+	if err == nil || !strings.Contains(err.Error(), "disk full") || !strings.Contains(err.Error(), agentproto.NotStartedAgain) || !strings.Contains(err.Error(), "port is already allocated") {
+		t.Errorf("both errors: %v", err)
+	}
+	if ents, _ := os.ReadDir(c.snapDir()); len(ents) != 0 {
+		t.Errorf("left %v", ents)
+	}
+}
+
+// The agent dies in the middle of a copy: the next one starts what it stopped
+// and drops the half copy.
+func TestSnapshotCutShortStartsTheAppAgain(t *testing.T) {
+	c, _, docker := snapFixture(t)
+	startRetry = 0
+	root := c.Root
+	c.Root = func(ctx context.Context, r resticRun) (bool, error) {
+		if r.Kind == "copy" {
+			root(ctx, r)
+			panic("killed")
+		}
+		return root(ctx, r)
+	}
+	func() {
+		defer func() { recover() }()
+		c.Snapshot(context.Background(), agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"})
+	}()
+	if got := strings.Join(*docker, "|"); !strings.Contains(got, "stop -t 120 aaa bbb") || strings.Contains(got, "|start") {
+		t.Fatalf("docker %s", got)
+	}
+	*docker = nil
+	c.Root = root
+	c.StartStopped(context.Background(), slog.New(slog.DiscardHandler))
+	if got := strings.Join(*docker, "|"); got != "start aaa bbb" {
+		t.Errorf("docker %s", got)
+	}
+	if ents, _ := os.ReadDir(c.snapDir()); len(ents) != 0 {
+		t.Errorf("left %v", ents)
+	}
+	c.StartStopped(context.Background(), slog.New(slog.DiscardHandler))
+	if len(*docker) != 1 {
+		t.Errorf("started twice: %v", *docker)
+	}
+}
+
+// After a power cut Docker takes minutes to answer: what a cut copy stopped
+// stays written down, and starts when it does.
+func TestStartStoppedWaitsForDocker(t *testing.T) {
+	c, _, docker := snapFixture(t)
+	startRetry, stoppedRetry = 0, time.Millisecond
+	os.MkdirAll(c.snapDir(), 0o700)
+	os.WriteFile(filepath.Join(c.snapDir(), "run-1"+stoppedExt), []byte(`["aaa","bbb"]`), 0o600)
+	run, calls := c.Run, 0
+	c.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if calls++; calls < 30 {
+			return []byte("Cannot connect to the Docker daemon"), fmt.Errorf("exit status 1")
+		}
+		return run(ctx, name, args...)
+	}
+	c.StartStopped(context.Background(), slog.New(slog.DiscardHandler))
+	if got := strings.Join(*docker, "|"); !strings.HasSuffix(got, "start aaa bbb") {
+		t.Errorf("docker %q", got)
+	}
+	if ents, _ := os.ReadDir(c.snapDir()); len(ents) != 0 {
+		t.Errorf("left %v", ents)
+	}
+}
+
+// An agent that runs for months drops the old copies too, not only when it
+// starts or makes another one.
+func TestPruneLoopDropsOldCopies(t *testing.T) {
+	c, _, _ := snapFixture(t)
+	if _, err := c.Snapshot(context.Background(), agentproto.ComposeSnapshotArgs{ID: "run-1", Project: "nc"}); err != nil {
+		t.Fatal(err)
+	}
+	a := onceAgent(&Config{StateDir: c.StateDir})
+	a.Compose = c
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { a.pruneLoop(ctx, 5*time.Millisecond); close(done) }()
+	defer func() { cancel(); <-done }()
+	time.Sleep(20 * time.Millisecond) // the first pass finds it fresh
+	old := time.Now().Add(-keepCopies - time.Hour)
+	os.Chtimes(filepath.Join(c.snapDir(), "run-1.json"), old, old)
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(filepath.Join(c.snapDir(), "run-1.json")); err != nil {
+			return
+		}
+	}
+	t.Error("the old copy is still there")
 }

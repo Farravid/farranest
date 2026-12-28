@@ -118,6 +118,7 @@ type mstate struct {
 	samples                                               []sample
 	minute                                                minuteAcc
 	containers                                            []agentproto.Container
+	containersAt                                          time.Time // since the hub started; not stored
 	units                                                 []agentproto.Unit
 	addrs                                                 []agentproto.Addr
 	interval                                              time.Duration // the agent's, if it said
