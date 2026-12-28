@@ -303,6 +303,11 @@ func TestRules(t *testing.T) {
 	if _, ok := TuneFor("threshold", "cpu", 95, 5, 0); ok {
 		t.Error("95 % is the cap")
 	}
+	for _, x := range []struct{ above, to float64 }{{10, 15}, {28, 30}, {30, 0}, {60, 0}} {
+		if tu, ok := TuneFor("threshold", "memPressure", x.above, 10, 0); ok != (x.to > 0) || tu.To != x.to || ok && tu.Field != "above" {
+			t.Errorf("memory pressure from %g: %+v", x.above, tu)
+		}
+	}
 	if tu, _ := TuneFor("threshold", "cpuTemp", 80, 10, 0); tu.Field != "window" || tu.To != 20 {
 		t.Errorf("temperature: %+v", tu)
 	}

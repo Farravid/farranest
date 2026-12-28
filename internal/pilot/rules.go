@@ -70,9 +70,10 @@ func VendorName(vendor, ip string) string {
 	return v
 }
 
-// percentMetrics are threshold metrics measured in %; the others (temperatures)
-// get a longer window instead of a higher limit.
-var percentMetrics = map[string]bool{"cpu": true, "mem": true, "swap": true, "memPressure": true, "disk": true, "gpuMem": true, "gpu": true}
+// percentMetrics are threshold metrics measured in %, with the highest limit
+// they are raised to; the others (temperatures) get a longer window instead. A
+// machine is already unusable well before its memory pressure reaches 95 %.
+var percentMetrics = map[string]float64{"cpu": 95, "mem": 95, "swap": 95, "memPressure": 30, "disk": 95, "gpuMem": 95, "gpu": 95}
 
 // Tune is the change thresholds.tune makes to a noisy monitor.
 type Tune struct {
@@ -89,14 +90,11 @@ func TuneFor(typ, metric string, above float64, window, retries int) (Tune, bool
 		return Tune{}, false
 	}
 	if typ == "threshold" {
-		if percentMetrics[metric] {
-			if above >= 95 {
+		if limit := percentMetrics[metric]; limit > 0 {
+			if above >= limit {
 				return Tune{}, false
 			}
-			to := above + 5
-			if to > 95 {
-				to = 95
-			}
+			to := min(above+5, limit)
 			return Tune{Field: "above", From: above, To: to, Reason: fmt.Sprintf("raise the limit from %g %% to %g %%", above, to)}, true
 		}
 		if window <= 0 {
