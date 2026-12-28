@@ -1,7 +1,7 @@
 import { AlertTriangle, ArrowRight, Check, Info, KeyRound, Send } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { api, ApiError, setCsrf } from '../api/client'
-import type { Bootstrap, DiscoveryProvider, User } from '../api/types'
+import type { Bootstrap, DiscoveryProvider, User, AiConnection } from '../api/types'
 import { Field, Segmented } from '../components/ui'
 import { useI18n, type Lang } from '../i18n'
 import { FarranestMark } from '../lib/icons'
@@ -124,6 +124,7 @@ const STEPS: Step[] = ['admin', 'docker', 'ntfy', 'ai']
 export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: () => Promise<void> }) {
   const { t, lang, setLang } = useI18n()
   const [step, setStep] = useState<Step>(() => resumeStep(startAt, localStorage.getItem(setupStepKey)))
+  const [aiConn, setAiConn] = useState<AiConnection>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [admin, setAdmin] = useState({ username: 'admin', password: '', confirm: '' })
@@ -342,7 +343,17 @@ export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: () => Pr
           <p className="auth__lead">
             {t('setup.aiLead')}
           </p>
-          <ConnectionForm onSaved={enableAi} onCancel={next} cancelLabel={t('setup.aiLater')} submitLabel={t('setup.continue')} />
+          {/* Once created, a retry updates that connection: creating it again is refused by its name. */}
+          <ConnectionForm
+            c={aiConn}
+            onSaved={(c) => {
+              setAiConn(c)
+              enableAi()
+            }}
+            onCancel={next}
+            cancelLabel={t('setup.aiLater')}
+            submitLabel={t('setup.continue')}
+          />
           {error && <ErrorCallout>{error}</ErrorCallout>}
         </div>
       )}
