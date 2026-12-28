@@ -518,3 +518,30 @@ func TestRestoreRefusesADamagedCopy(t *testing.T) {
 		}
 	}
 }
+
+// The copies of compose files hold secrets: an agent that runs for months
+// drops them too, not only when it starts.
+func TestPruneLoopDropsOldComposeCopies(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	p := filepath.Join(app, ".env")
+	f, _ := c.Read(p)
+	if _, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-1", Files: []agentproto.ComposeFile{{Path: p, SHA: f.SHA, Content: []byte("DB=new\n")}}}); err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := c.saveDir("run-1")
+	a := onceAgent(&Config{StateDir: c.StateDir})
+	a.Compose = c
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { a.pruneLoop(ctx, 5*time.Millisecond); close(done) }()
+	defer func() { cancel(); <-done }()
+	time.Sleep(20 * time.Millisecond) // the first pass finds it fresh
+	old := time.Now().Add(-keepCopies - time.Hour)
+	os.Chtimes(dir, old, old)
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(dir); err != nil {
+			return
+		}
+	}
+	t.Error("the old copy is still there")
+}

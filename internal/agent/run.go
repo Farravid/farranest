@@ -93,6 +93,7 @@ func newFor(goos string, cfg *Config, st *State, log *slog.Logger, version strin
 func (a *Agent) pruneLoop(ctx context.Context, every time.Duration) {
 	for {
 		a.pruneEdits(time.Now())
+		a.Compose.Prune(time.Now())
 		a.Compose.PruneSnapshots(ctx, time.Now())
 		select {
 		case <-ctx.Done():
@@ -111,7 +112,6 @@ func (a *Agent) Run(ctx context.Context) error {
 		sweepTransient(ctx, a.Log)
 	}
 	if a.Compose != nil {
-		a.Compose.Prune(time.Now())
 		go a.pruneLoop(ctx, 24*time.Hour)
 		go a.Compose.StartStopped(ctx, a.Log)
 	}
