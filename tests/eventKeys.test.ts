@@ -18,3 +18,7 @@ test('a decision in Review refreshes all of REVIEW_KEYS', () => {
 test('saving a machine refreshes what is ignored', () => {
   assert.ok(EVENT_KEYS.machine.includes('/ignored'))
 })
+
+test('changed settings refresh the sections that have their own address', () => {
+  for (const key of ['/settings/updates', '/settings/network', '/settings/notifications']) assert.ok(EVENT_KEYS.settings.includes(key), key)
+})

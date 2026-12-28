@@ -1056,7 +1056,7 @@ function StrategyCard({ it, onSaved }: { it: UpdateDetail; onSaved: () => void }
   const verifyDefault = useVerifyDefault()
   const { toast } = useFeedback()
   const [editing, setEditing] = useState(false)
-  const [d, setD] = useState({
+  const saved = {
     kind: it.strategy.kind,
     constraint: it.strategy.constraint ?? '',
     pattern: it.strategy.pattern ?? '',
@@ -1064,7 +1064,9 @@ function StrategyCard({ it, onSaved }: { it: UpdateDetail; onSaved: () => void }
     minAgeDays: it.strategy.minAgeDays,
     oneMajor: !!it.strategy.oneMajor,
     verifySeconds: it.verifySeconds || verifyDefault,
-  })
+  }
+  const [edited, setD] = useState<typeof saved | null>(null)
+  const d = edited ?? saved
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const s: UpdateStrategy = it.strategy
@@ -1114,7 +1116,7 @@ function StrategyCard({ it, onSaved }: { it: UpdateDetail; onSaved: () => void }
         </h2>
         <span className="spacer" />
         {isAdmin && !editing && (
-          <button className="btn btn--sm btn--ghost" onClick={() => setEditing(true)}>
+          <button className="btn btn--sm btn--ghost" onClick={() => (setD(null), setEditing(true))}>
             {t('action.edit')}
           </button>
         )}

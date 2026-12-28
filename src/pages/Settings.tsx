@@ -168,18 +168,17 @@ function useSettingsSection<K extends keyof SettingsT>(key: K) {
   const { t } = useI18n()
   const { toast } = useFeedback()
   const q = useQuery<SettingsT>('/settings')
-  const [draft, setDraft] = useState<SettingsT[K] | null>(null)
+  // Only what is being edited: the rest follows the server, so saving never sends an old copy.
+  const [edited, setDraft] = useState<SettingsT[K] | null>(null)
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    if (q.data && draft === null) setDraft(q.data[key])
-  }, [q.data, draft, key])
+  const draft = edited ?? q.data?.[key] ?? null
   const save = async (e?: FormEvent, value = draft) => {
     e?.preventDefault()
     setBusy(true)
     try {
       const next = await api.put<SettingsT>(`/settings/${key.toLowerCase()}`, key === 'airgap' || key === 'versionCheck' ? { enabled: value } : value)
       setQueryData('/settings', next)
-      setDraft(next[key])
+      setDraft(null)
       invalidate('/outbound')
       invalidate('/widgets')
       toast({ text: t('settings.saved'), undo: { action: `settings.${key.toLowerCase()}`, target: key.toLowerCase() } })
@@ -517,13 +516,11 @@ function Alerts() {
   const { toast } = useFeedback()
   const q = useQuery<NotificationSettings>('/settings/notifications')
   const gen = useSettingsSection('general')
-  const [d, setD] = useState<NotificationSettings | null>(null)
+  const [edited, setD] = useState<NotificationSettings | null>(null)
+  const d = edited ?? q.data
   const [busy, setBusy] = useState(false)
   const [openMsg, setOpenMsg] = useState<Set<string>>(new Set())
   const [showReport, setShowReport] = useState(false)
-  useEffect(() => {
-    if (q.data && !d) setD(q.data)
-  }, [q.data, d])
   const err = q.error ?? gen.q.error
   if (err) return <ErrorState error={err} onRetry={() => (q.reload(), gen.q.reload())} />
   if (!d || !gen.draft) {
@@ -546,12 +543,12 @@ function Alerts() {
       if (gen.dirty) {
         const next = await api.put<SettingsT>('/settings/general', g)
         setQueryData('/settings', next)
-        gen.setDraft(next.general)
+        gen.setDraft(null)
       }
       if (notifDirty) {
         const next = await api.put<NotificationSettings>('/settings/notifications', d)
         setQueryData('/settings/notifications', next)
-        setD(next)
+        setD(null)
         invalidate('/outbound')
       }
       invalidate('/settings/notifications/report')
@@ -1013,12 +1010,10 @@ function Scanner() {
   const { toast } = useFeedback()
   const q = useQuery<NetworkSettings>('/settings/network')
   const scanner = useQuery<ScannerStatus>('/network/scanner')
-  const [d, setD] = useState<(NetworkSettings & { subnetsText: string }) | null>(null)
+  const [edited, setD] = useState<(NetworkSettings & { subnetsText: string }) | null>(null)
+  const d = edited ?? (q.data && { ...q.data, subnetsText: q.data.subnets.join('\n') })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<{ subnets?: string; interval?: string; away?: string }>({})
-  useEffect(() => {
-    if (q.data && !d) setD({ ...q.data, subnetsText: q.data.subnets.join('\n') })
-  }, [q.data, d])
   const head = <SectionHead title={t('settings.network')} intro={t('netset.intro')} />
   if (q.error) return <ErrorState error={q.error} onRetry={q.reload} />
   if (!d)
@@ -1050,7 +1045,7 @@ function Scanner() {
     try {
       const saved = await api.put<NetworkSettings>('/settings/network', body)
       setQueryData('/settings/network', saved)
-      setD({ ...saved, subnetsText: saved.subnets.join('\n') })
+      setD(null)
       invalidate('/network/scanner')
       toast({ text: t('settings.saved'), undo: { action: 'settings.network', target: 'network' } })
     } catch (er) {

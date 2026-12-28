@@ -1,5 +1,5 @@
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
 import type { GitProvider, UpdateMode, UpdateSettings } from '../api/types'
@@ -19,12 +19,10 @@ export function UpdatesSettingsSection() {
   const { toast } = useFeedback()
   const { isAdmin } = useSession()
   const q = useQuery<UpdateSettings>('/settings/updates')
-  const [d, setD] = useState<UpdateSettings | null>(null)
+  const [edited, setD] = useState<UpdateSettings | null>(null)
+  const d = edited ?? q.data
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  useEffect(() => {
-    if (q.data && !d) setD(q.data)
-  }, [q.data, d])
   const head = <SectionHead title={t('settings.updates')} intro={t('updset.intro')} />
   if (!isAdmin) return <Forbidden />
   if (q.error) return <ErrorState error={q.error} onRetry={q.reload} />
@@ -47,7 +45,7 @@ export function UpdatesSettingsSection() {
     try {
       const next = await api.put<UpdateSettings>('/settings/updates', d)
       setQueryData('/settings/updates', next)
-      setD(next)
+      setD(null)
       invalidate('/updates')
       invalidate('/outbound')
       toast({ text: t('settings.saved'), undo: { action: 'settings.updates', target: 'updates' } })

@@ -54,13 +54,10 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
   const monitors = useQuery<Monitor[]>('/monitors')
   const services = useQuery<Service[]>('/services')
   const machines = useQuery<Machine[]>('/machines')
-  const [form, setForm] = useState<MonitorInput | null>(id ? null : blank)
+  const [edited, setForm] = useState<MonitorInput | null>(id ? null : blank)
+  const form = edited ?? (existing.data ? { ...blank, ...existing.data } : null)
   const [err, setErr] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    if (existing.data && !form) setForm({ ...blank, ...existing.data })
-  }, [existing.data, form])
 
   const filled = useRef<number>(undefined)
   useEffect(() => {
@@ -88,19 +85,16 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
       </div>
     )
 
-  const set = <K extends keyof MonitorInput>(k: K, v: MonitorInput[K]) => setForm((f) => f && { ...f, [k]: v })
+  const set = <K extends keyof MonitorInput>(k: K, v: MonitorInput[K]) => setForm((f) => ({ ...(f ?? form), [k]: v }))
   const changeType = (type: MonitorType) =>
-    setForm(
-      (f) =>
-        f && {
-          ...f,
-          type,
-          target: f.type === type ? f.target : type === 'http' ? 'https://' : '',
-          retries: type === 'push' ? 1 : f.retries,
-          // The registry is asked at most every 12 h, so a shorter interval only repeats the same answer.
-          interval: type === 'domain' ? 43200 : f.type === 'domain' ? 60 : f.interval,
-        },
-    )
+    setForm({
+      ...form,
+      type,
+      target: form.type === type ? form.target : type === 'http' ? 'https://' : '',
+      retries: type === 'push' ? 1 : form.retries,
+      // The registry is asked at most every 12 h, so a shorter interval only repeats the same answer.
+      interval: type === 'domain' ? 43200 : form.type === 'domain' ? 60 : form.interval,
+    })
 
   const validate = () => {
     const e: Record<string, string> = {}
