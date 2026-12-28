@@ -76,7 +76,7 @@ function Ico({ I }: { I: LucideIcon }) {
 export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void; onToggleTheme: () => void }) {
   const { t, lang, setLang } = useI18n()
   const { logout, isAdmin } = useSession()
-  const { toast } = useFeedback()
+  const { toast, failed } = useFeedback()
   const { data: services } = useQuery<Service[]>('/services')
   const { data: monitors } = useQuery<Monitor[]>('/monitors')
   const { data: machines } = useQuery<Machine[]>('/machines')
@@ -189,7 +189,11 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
           label: t('discovery.scanNow'),
           icon: <Ico I={Radar} />,
           run: async () => {
-            await api.post('/discovery/scan')
+            try {
+              await api.post('/discovery/scan')
+            } catch (err) {
+              return failed(err)
+            }
             invalidate('/discovered')
             toast({ text: t('discovery.scanStarted') })
           },
