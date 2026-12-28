@@ -53,6 +53,7 @@ import {
 } from '../api/types'
 import { useCopy, useFeedback } from '../components/feedback'
 import { EmptyState, DraftInput, ErrorState, Field, Forbidden, PageHeader, Segmented, Skeleton, Switch } from '../components/ui'
+import { endOfDay } from '../lib/dates'
 import { useI18n, type Key, type Lang, type T } from '../i18n'
 import { actorName } from '../lib/actor'
 import { subnetOf } from '../lib/cidr'
@@ -1847,7 +1848,7 @@ function ApiKeys() {
       const res = await api.post<NewKey>('/apikeys', {
         name: name.trim(),
         scopes,
-        expiresAt: expires ? new Date(expires).toISOString() : undefined,
+        expiresAt: expires ? endOfDay(expires).toISOString() : undefined,
         allowRestartWithDestructive: conflict ? true : undefined,
       })
       setFresh(res)
