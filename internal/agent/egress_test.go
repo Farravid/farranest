@@ -55,6 +55,9 @@ func TestOwnerOf(t *testing.T) {
 	if c, u := ownerOf("0::/system.slice/tailscaled.service\n"); c != "" || u != "tailscaled.service" {
 		t.Fatalf("unit: %q %q", c, u)
 	}
+	if _, u := ownerOf("0::/system.slice/system-postgresql.slice/postgresql@15-main.service\n"); u != "postgresql@15-main.service" {
+		t.Fatalf("template unit: %q", u)
+	}
 	if c, u := ownerOf("0::/user.slice/user-1000.slice/session-3.scope\n"); c != "" || u != "" {
 		t.Fatalf("session: %q %q", c, u)
 	}

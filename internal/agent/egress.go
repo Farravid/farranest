@@ -115,7 +115,7 @@ func decodeAddrPort(s string) (netip.AddrPort, bool) {
 var (
 	reDockerScope = regexp.MustCompile(`(?:docker|libpod(?:-payload)?)-([0-9a-f]{64})\.scope`)
 	reDockerPath  = regexp.MustCompile(`/docker/([0-9a-f]{64})`)
-	reUnit        = regexp.MustCompile(`/system\.slice/([^/]+\.service)`)
+	reUnit        = regexp.MustCompile(`/system\.slice/(?:[^/]+\.slice/)*([^/]+\.service)`)
 )
 
 // ownerOf names who a process belongs to from /proc/<pid>/cgroup: a Docker
