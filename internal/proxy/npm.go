@@ -7,17 +7,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
-	"sync"
 
 	"github.com/farravid/farranest/internal/catalog"
 )
 
 // npm reads the proxy hosts of Nginx Proxy Manager, logging in with a user
-// and secret and logging in again once when the token is rejected.
+// and secret. It is created anew for every scan, so no token is kept.
 //
 // Schema, from NPM's OpenAPI files:
 //   - https://github.com/NginxProxyManager/nginx-proxy-manager/blob/develop/backend/schema/paths/tokens/post.json
@@ -30,9 +28,6 @@ import (
 type npm struct {
 	base, user, secret string
 	http               *http.Client
-
-	mu    sync.Mutex
-	token string
 }
 
 type npmHost struct {
@@ -118,17 +113,8 @@ func nginxAuthRequest(conf string) (outside, front string) {
 // https://www.authelia.com/integration/proxies/nginx-proxy-manager/
 var nginxAuthSnippet = regexp.MustCompile(`auth[-_]?request[^/]*$`)
 
-var errNPMUnauthorized = errors.New("npm: token rejected")
-
 func (n *npm) Routes(ctx context.Context) ([]Route, error) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
 	hosts, err := n.hosts(ctx)
-	if errors.Is(err, errNPMUnauthorized) {
-		slog.Debug("npm: token rejected, logging in again", "endpoint", n.base)
-		n.token = ""
-		hosts, err = n.hosts(ctx)
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -161,25 +147,21 @@ func (n *npm) Routes(ctx context.Context) ([]Route, error) {
 }
 
 func (n *npm) hosts(ctx context.Context) ([]npmHost, error) {
-	if n.token == "" {
-		if err := n.login(ctx); err != nil {
-			return nil, err
-		}
+	token, err := n.login(ctx)
+	if err != nil {
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, n.base+"/api/nginx/proxy-hosts", nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+n.token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := n.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("npm proxy-hosts: %w", err)
 	}
 	defer resp.Body.Close()
-	switch {
-	case resp.StatusCode == http.StatusUnauthorized:
-		return nil, errNPMUnauthorized
-	case resp.StatusCode != http.StatusOK:
+	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("npm proxy-hosts: %s", resp.Status)
 	}
 	var hosts []npmHost
@@ -190,31 +172,30 @@ func (n *npm) hosts(ctx context.Context) ([]npmHost, error) {
 }
 
 // login errors carry the HTTP status only: servers may echo the request body.
-func (n *npm) login(ctx context.Context) error {
+func (n *npm) login(ctx context.Context) (string, error) {
 	body, _ := json.Marshal(map[string]string{"identity": n.user, "secret": n.secret})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, n.base+"/api/tokens", bytes.NewReader(body))
 	if err != nil {
-		return err
+		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := n.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("npm login: %w", err)
+		return "", fmt.Errorf("npm login: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("npm login: %s", resp.Status)
+		return "", fmt.Errorf("npm login: %s", resp.Status)
 	}
 	var tok struct {
 		Token       string `json:"token"`
 		Requires2FA bool   `json:"requires_2fa"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&tok); err != nil {
-		return fmt.Errorf("npm login: %w", err)
+		return "", fmt.Errorf("npm login: %w", err)
 	}
 	if tok.Requires2FA || tok.Token == "" {
-		return errors.New("npm login: the user needs two-factor authentication, which Farranest does not support; use a user without it")
+		return "", errors.New("npm login: the user needs two-factor authentication, which Farranest does not support; use a user without it")
 	}
-	n.token = tok.Token
-	return nil
+	return tok.Token, nil
 }
