@@ -58,13 +58,13 @@ func (s *Server) taskErr(w http.ResponseWriter, err error) {
 	}
 }
 
-func taskID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, ok := pathID(r)
-	if !ok {
-		writeErr(w, 400, "bad_id", "")
-		return 0, false
+// answer ends a handler: v with that status, or the error's own.
+func (s *Server) answer(w http.ResponseWriter, status int, v any, err error) {
+	if err != nil {
+		s.taskErr(w, err)
+		return
 	}
-	return id, true
+	writeJSON(w, status, v)
 }
 
 func (s *Server) tasksList(w http.ResponseWriter, r *http.Request, c *req) {
@@ -84,20 +84,16 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) tasksGet(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := taskID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
 	t, vs, err := s.Fleet.Task(r.Context(), id)
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 200, map[string]any{"task": s.taskFor(r.Context(), c, t), "versions": vs})
+	s.answer(w, 200, map[string]any{"task": s.taskFor(r.Context(), c, t), "versions": vs}, err)
 }
 
 func (s *Server) tasksVersion(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := taskID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -160,11 +156,7 @@ func (s *Server) tasksCreate(w http.ResponseWriter, r *http.Request, c *req) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
 	t, err := s.Fleet.CreateTask(ctx, in.MachineID, in.TaskDef, c.actor())
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 201, s.taskFor(ctx, c, t))
+	s.answer(w, 201, s.taskFor(ctx, c, t), err)
 }
 
 func (s *Server) tasksUpdate(w http.ResponseWriter, r *http.Request, c *req) {
@@ -176,7 +168,7 @@ func (s *Server) tasksScript(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) taskSave(w http.ResponseWriter, r *http.Request, c *req, keepScript bool) {
-	id, ok := taskID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -195,15 +187,11 @@ func (s *Server) taskSave(w http.ResponseWriter, r *http.Request, c *req, keepSc
 	// in was merged over cur: a save made since must not be overwritten
 	// with cur's fields.
 	t, err := s.Fleet.UpdateTask(ctx, id, cur.Version, in.TaskDef, keepScript, c.actor())
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 200, s.taskFor(ctx, c, t))
+	s.answer(w, 200, s.taskFor(ctx, c, t), err)
 }
 
 func (s *Server) tasksRestore(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := taskID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -220,15 +208,11 @@ func (s *Server) tasksRestore(w http.ResponseWriter, r *http.Request, c *req) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Minute)
 	defer cancel()
 	t, err := s.Fleet.UpdateTask(ctx, id, 0, *v.Def, false, c.actor())
-	if err != nil {
-		s.taskErr(w, err)
-		return
-	}
-	writeJSON(w, 200, s.taskFor(ctx, c, t))
+	s.answer(w, 200, s.taskFor(ctx, c, t), err)
 }
 
 func (s *Server) tasksDelete(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := taskID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -242,7 +226,7 @@ func (s *Server) tasksDelete(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) jobsAdopt(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := jobID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -269,7 +253,7 @@ type adoptProposal struct {
 }
 
 func (s *Server) tasksRun(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := taskID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}

@@ -1,5 +1,4 @@
-// Package widgets feeds the dashboard widgets. Integrations implement Widget
-// so Immich, Home Assistant… can be added without touching the rest.
+// Package widgets feeds the dashboard widgets.
 package widgets
 
 import (
@@ -14,12 +13,6 @@ import (
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/settings"
 )
-
-type Widget interface {
-	Kind() string
-	Outbound() []outbound.Destination
-	Fetch(ctx context.Context, cfg json.RawMessage) (any, error)
-}
 
 type WeatherDay struct {
 	Date string  `json:"date"`
@@ -153,22 +146,4 @@ type Machine struct {
 type MachinesData struct {
 	Available bool      `json:"available"`
 	Machines  []Machine `json:"machines"`
-}
-
-// Machines becomes real in phase 2 (farranest-agent); until then only the demo fills it.
-type Machines struct {
-	Demo func() MachinesData
-}
-
-func (m *Machines) Kind() string                     { return "machines" }
-func (m *Machines) Outbound() []outbound.Destination { return nil }
-func (m *Machines) Fetch(ctx context.Context, _ json.RawMessage) (any, error) {
-	return m.Get(), nil
-}
-
-func (m *Machines) Get() MachinesData {
-	if m.Demo != nil {
-		return m.Demo()
-	}
-	return MachinesData{Available: false, Machines: []Machine{}}
 }

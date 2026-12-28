@@ -543,48 +543,6 @@ func RunPushes(ctx context.Context, e *uptime.Engine) {
 	}
 }
 
-// Machines returns a live-looking machines widget (phase 2 makes it real).
-func Machines() func() widgets.MachinesData {
-	type m struct {
-		id                       int64
-		name                     string
-		cpu, mem, disk, cpuScale float64
-		series                   []float64
-	}
-	rng := rand.New(rand.NewPCG(9, 9))
-	ms := []*m{
-		{1, "atlas", 23, 61, 48, 30, nil},
-		{2, "pve-2", 9, 42, 31, 15, nil},
-		{3, "pi-dns", 4, 37, 22, 6, nil},
-		{4, "nas", 12, 55, 81, 18, nil},
-	}
-	for _, x := range ms {
-		for i := 0; i < 30; i++ {
-			x.series = append(x.series, math.Round(math.Max(1, x.cpu+(rng.Float64()-0.5)*x.cpuScale)*10)/10)
-		}
-	}
-	var mu sync.Mutex
-	last := time.Now()
-	return func() widgets.MachinesData {
-		mu.Lock()
-		defer mu.Unlock()
-		if time.Since(last) > 30*time.Second {
-			last = time.Now()
-			for _, x := range ms {
-				v := math.Round(math.Max(1, math.Min(99, x.series[len(x.series)-1]+(rng.Float64()-0.5)*x.cpuScale/2))*10) / 10
-				x.series = append(x.series[1:], v)
-				x.cpu = v
-				x.mem = math.Round(math.Max(5, math.Min(95, x.mem+(rng.Float64()-0.5)*2))*10) / 10
-			}
-		}
-		out := widgets.MachinesData{Available: true}
-		for _, x := range ms {
-			out.Machines = append(out.Machines, widgets.Machine{ID: x.id, Name: x.name, Status: "up", CPU: x.series[len(x.series)-1], Mem: x.mem, Disk: x.disk, CPUSeries: append([]float64{}, x.series...)})
-		}
-		return out
-	}
-}
-
 func Weather() widgets.WeatherData {
 	now := time.Now()
 	codes := []int{2, 3, 61, 1, 0}

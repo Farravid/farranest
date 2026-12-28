@@ -395,7 +395,6 @@ func serve() error {
 	}
 	out.AddSource(disc.Destinations)
 	weather := &widgets.Weather{Settings: set, Out: out}
-	machines := &widgets.Machines{}
 	out.AddSource(weather.Outbound)
 	out.AddSource(func() []outbound.Destination {
 		a := set.Get()
@@ -407,7 +406,6 @@ func serve() error {
 	})
 	if cfg.Demo {
 		weather.Demo = demo.Weather
-		machines.Demo = demo.Machines()
 		demo.ProviderStatus(disc)
 		go demo.RunPushes(ctx, engine)
 	}
@@ -437,7 +435,7 @@ func serve() error {
 	srv := &httpapi.Server{
 		Stopping: ctx, HandsOff: marks,
 		Cfg: cfg, Store: st, Settings: set, Auth: authMgr, Audit: auditLog, Hub: hub, Engine: engine,
-		Discovery: disc, Notify: disp, Out: out, Weather: weather, Machines: machines, Docker: docker, Fleet: fl, Review: rev,
+		Discovery: disc, Notify: disp, Out: out, Weather: weather, Fleet: fl, Review: rev,
 		Proxmox: px, ConfigFile: confFile, Dist: farranest.Dist(), AgentScript: farranest.AgentScript, Version: version, NewVersion: nv, Log: log,
 	}
 	status, err := statuspage.New(&statuspage.Server{Addr: cfg.StatusAddr, DB: st.DB, Views: engine.Views, Settings: set.Get, Log: log}, farranest.StatusAssets())

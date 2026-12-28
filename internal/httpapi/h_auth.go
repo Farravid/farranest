@@ -297,10 +297,18 @@ func pathID(r *http.Request) (int64, bool) {
 	return handsoff.ID(r.PathValue("id"))
 }
 
-func (s *Server) sessionRevoke(w http.ResponseWriter, r *http.Request, c *req) {
+// idOf is pathID for a handler that answers a bad one with a 400.
+func idOf(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, ok := pathID(r)
 	if !ok {
 		writeErr(w, 400, "bad_id", "")
+	}
+	return id, ok
+}
+
+func (s *Server) sessionRevoke(w http.ResponseWriter, r *http.Request, c *req) {
+	id, ok := idOf(w, r)
+	if !ok {
 		return
 	}
 	s.Auth.RevokeSession(r.Context(), c.User.ID, id)

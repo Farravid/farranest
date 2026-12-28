@@ -72,7 +72,7 @@ func newServerWith(t *testing.T, extra func(ctx context.Context, s *Server)) *cl
 	srv := &Server{
 		Cfg: cfg, Store: st, Settings: set, Auth: auth.NewManager(st.DB, box, false, key), Audit: audit.New(st.DB, hub), Hub: hub,
 		Engine: eng, Discovery: &discovery.Runner{DB: st.DB, Hub: hub, Settings: set, Out: out, Log: log, Docker: dockerapi.New("tcp://127.0.0.1:1")},
-		Notify: disp, Out: out, Weather: &widgets.Weather{Settings: set, Out: out}, Machines: &widgets.Machines{},
+		Notify: disp, Out: out, Weather: &widgets.Weather{Settings: set, Out: out},
 		Dist: fstest.MapFS{"index.html": {Data: []byte("<html>farranest</html>")}}, Version: "test", Log: log,
 	}
 	srv.Knowledge = &knowledge.Store{Docs: os.DirFS("../../website/src/content/docs"), Dir: filepath.Join(t.TempDir(), "skills"),

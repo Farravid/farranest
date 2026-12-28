@@ -27,15 +27,6 @@ import (
 
 // Phase 2 routes (ARCHITECTURE.md).
 
-func machineID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, ok := pathID(r)
-	if !ok {
-		writeErr(w, 400, "bad_id", "")
-		return 0, false
-	}
-	return id, true
-}
-
 // machineChanged: SQLite gives the id of a pending machine that gave up its
 // place to the next one, so the id alone could approve another agent.
 const machineChanged = "This is no longer the machine you were looking at: another agent took its place in the queue. Reload and check its fingerprint again"
@@ -92,7 +83,7 @@ func (s *Server) machinesList(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) machinesGet(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -105,7 +96,7 @@ func (s *Server) machinesGet(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) machinesPatch(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -130,20 +121,16 @@ func (s *Server) machinesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) machinesMetrics(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
 	out, err := s.Fleet.Series(r.Context(), id, r.URL.Query().Get("range"), fleet.ParseKeys(r.URL.Query().Get("metrics")))
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, out)
+	s.answer(w, 200, out, err)
 }
 
 func (s *Server) machinesSmart(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -154,15 +141,11 @@ func (s *Server) machinesSmart(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	out, err := s.Fleet.Smart(r.Context(), id, d)
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, out)
+	s.answer(w, 200, out, err)
 }
 
 func (s *Server) thresholdsGet(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -174,7 +157,7 @@ func (s *Server) thresholdsGet(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) thresholdsPut(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -191,11 +174,7 @@ func (s *Server) thresholdsPut(w http.ResponseWriter, r *http.Request, c *req) {
 		m, _ := s.Fleet.Machine(id)
 		s.Audit.Record(r.Context(), c.actor(), "thresholds.update", fmt.Sprintf("machine:%d", id), fmt.Sprintf("Thresholds of “%s” changed", m.Name), undo)
 	}
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, out)
+	s.answer(w, 200, out, err)
 }
 
 // decided is the answer to a decision on an item somebody or something else
@@ -224,16 +203,12 @@ func (s *Server) isCommand(ctx context.Context, reviewID int64) bool {
 }
 
 func (s *Server) unitsList(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
 	list, err := s.Fleet.Units(id)
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, list)
+	s.answer(w, 200, list, err)
 }
 
 func linesParam(r *http.Request, def int) int {
@@ -278,22 +253,18 @@ func shapeLine(l agentproto.LogLine) logLine {
 }
 
 func (s *Server) unitLogs(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 	lines, err := s.Fleet.UnitLogs(ctx, id, r.PathValue("unit"), linesParam(r, 200))
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, map[string]any{"unit": r.PathValue("unit"), "lines": shapeLines(lines, r.URL.Query().Get("q")), "untrusted": true})
+	s.answer(w, 200, map[string]any{"unit": r.PathValue("unit"), "lines": shapeLines(lines, r.URL.Query().Get("q")), "untrusted": true}, err)
 }
 
 func (s *Server) unitRestart(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -319,7 +290,7 @@ func (s *Server) machineReject(w http.ResponseWriter, r *http.Request, c *req) {
 // machineDecide resolves the machine's open approval through the review
 // store, so the review list and the machine stay consistent.
 func (s *Server) machineDecide(w http.ResponseWriter, r *http.Request, c *req, verb string) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -379,11 +350,7 @@ func (s *Server) containersList(w http.ResponseWriter, r *http.Request, c *req) 
 
 func (s *Server) containersGet(w http.ResponseWriter, r *http.Request, c *req) {
 	v, err := s.Fleet.Container(r.PathValue("id"))
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, v)
+	s.answer(w, 200, v, err)
 }
 
 // containerLogs serves GET /containers/{id}/logs, where id is "<machine>:<name>"
@@ -392,17 +359,7 @@ func (s *Server) containerLogs(w http.ResponseWriter, r *http.Request, c *req) {
 	id := r.PathValue("id")
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	var lines []agentproto.LogLine
-	var err error
-	if s.Fleet != nil {
-		lines, err = s.Fleet.ContainerLogs(ctx, id, linesParam(r, 200))
-	} else {
-		var raw []string
-		raw, err = s.Docker.Logs(ctx, id, linesParam(r, 200))
-		for _, l := range raw {
-			lines = append(lines, agentproto.LogLine{Line: l})
-		}
-	}
+	lines, err := s.Fleet.ContainerLogs(ctx, id, linesParam(r, 200))
 	if err != nil {
 		if strings.Contains(err.Error(), ": 404") {
 			err = fleet.ErrNotFound

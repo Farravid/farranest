@@ -430,7 +430,7 @@ func (s *Server) agentsActivity(w http.ResponseWriter, r *http.Request, c *req) 
 }
 
 func (s *Server) agentCall(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := jobID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}

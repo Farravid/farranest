@@ -33,17 +33,8 @@ func (s *Server) jobsList(w http.ResponseWriter, r *http.Request, c *req) {
 	writeJSON(w, 200, s.Fleet.Jobs(kind))
 }
 
-func jobID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, ok := pathID(r)
-	if !ok {
-		writeErr(w, 400, "bad_id", "")
-		return 0, false
-	}
-	return id, true
-}
-
 func (s *Server) jobsGet(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := jobID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -54,30 +45,22 @@ func (s *Server) jobsGet(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	out, err := s.Fleet.Job(r.Context(), id, d)
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, out)
+	s.answer(w, 200, out, err)
 }
 
 func (s *Server) jobLogs(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := jobID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 	lines, err := s.Fleet.JobLogs(ctx, id, linesParam(r, 300))
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, map[string]any{"lines": shapeLines(lines, r.URL.Query().Get("q")), "untrusted": true})
+	s.answer(w, 200, map[string]any{"lines": shapeLines(lines, r.URL.Query().Get("q")), "untrusted": true}, err)
 }
 
 func (s *Server) jobRun(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := jobID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -96,14 +79,10 @@ func (s *Server) packagesList(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) machinePackages(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
 	out, err := s.Fleet.MachinePackages(r.Context(), id)
-	if err != nil {
-		s.fleetErr(w, err)
-		return
-	}
-	writeJSON(w, 200, out)
+	s.answer(w, 200, out, err)
 }
