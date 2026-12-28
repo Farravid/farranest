@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/farravid/farranest/internal/events"
@@ -135,7 +136,7 @@ type Engine struct {
 	selfDownSince time.Time
 
 	upMu  sync.Mutex // guards the shared uptime reading; see allUptimes
-	upAll map[int64]uptimes
+	upAll atomic.Pointer[map[int64]uptimes]
 	upAt  time.Time
 }
 
@@ -463,7 +464,7 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 		e.wakeContainersLocked(r)
 	}
 	e.Hub.Publish("heartbeat", hb)
-	e.Hub.Publish("monitor", e.viewLocked(r, nil))
+	e.Hub.Publish("monitor", e.viewLocked(r, e.lastUptimes(id)))
 	return hb, next
 }
 
@@ -1707,10 +1708,23 @@ const uptimeTTL = 30 * time.Second
 func (e *Engine) allUptimes() map[int64]uptimes {
 	e.upMu.Lock()
 	defer e.upMu.Unlock()
-	if e.upAll == nil || time.Since(e.upAt) > uptimeTTL {
-		e.upAll, e.upAt = e.queryUptimes(0), time.Now()
+	if e.upAll.Load() == nil || time.Since(e.upAt) > uptimeTTL {
+		u := e.queryUptimes(0)
+		e.upAll.Store(&u)
+		e.upAt = time.Now()
 	}
-	return e.upAll
+	return *e.upAll.Load()
+}
+
+// lastUptimes is the shared reading as it is, however old, or nil when it
+// lacks the monitor. It never waits for a new one: Apply asks with e.mu held.
+func (e *Engine) lastUptimes(id int64) map[int64]uptimes {
+	if u := e.upAll.Load(); u != nil {
+		if _, ok := (*u)[id]; ok {
+			return *u
+		}
+	}
+	return nil
 }
 
 // rollupUptime is the uptime formula over rollups, shared by the 30 d

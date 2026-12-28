@@ -2,6 +2,7 @@ package uptime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"testing"
@@ -58,6 +59,60 @@ func TestSummaryFollowsTheMonitorsBetweenReadings(t *testing.T) {
 	te.beat(t, good, StatusDown)
 	if s := te.Summary(ctx); *s.Uptime24h == 100 {
 		t.Fatal("a new failure still does not count after the reading expired")
+	}
+}
+
+// A check publishes the shared uptime when it has the monitor, and works it
+// out when the monitor is newer than the reading.
+func TestCheckPublishesTheSharedUptime(t *testing.T) {
+	te := newTestEngine(t)
+	old := te.create(t, "old")
+	te.beat(t, old, StatusUp)
+	te.Views()
+	if _, err := te.DB.Exec(`INSERT INTO heartbeats(monitor_id,t,status,latency,message) VALUES(?,?,'down',5,'')`, old, time.Now().Add(-time.Minute).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	fresh := te.create(t, "fresh")
+
+	ch, cancel := te.Hub.Subscribe()
+	defer cancel()
+	published := func(id int64) *float64 {
+		t.Helper()
+		te.Apply(id, Observation{At: time.Now(), Outcome: OutcomeOK})
+		for {
+			select {
+			case ev := <-ch:
+				var v struct {
+					ID        int64    `json:"id"`
+					Uptime24h *float64 `json:"uptime24h"`
+				}
+				if ev.Type == "monitor" && json.Unmarshal(ev.Data, &v) == nil && v.ID == id {
+					return v.Uptime24h
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the check published nothing")
+			}
+		}
+	}
+	for _, id := range []int64{old, fresh} {
+		if up := published(id); up == nil || *up != 100 {
+			t.Fatalf("monitor %d published uptime %v, want 100", id, up)
+		}
+	}
+}
+
+func BenchmarkApply(b *testing.B) {
+	te := newTestEngine(b)
+	id := te.create(b, "busy")
+	for i := range int64(2880) {
+		if _, err := te.DB.Exec(`INSERT INTO heartbeats(monitor_id,t,status,latency,message) VALUES(?,?,'up',5,'')`, id, time.Now().UnixMilli()-i*30000-1000); err != nil {
+			b.Fatal(err)
+		}
+	}
+	te.Views()
+	b.ReportAllocs()
+	for b.Loop() {
+		te.Apply(id, Observation{At: time.Now(), Outcome: OutcomeOK})
 	}
 }
 
