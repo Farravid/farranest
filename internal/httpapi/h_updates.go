@@ -129,9 +129,9 @@ func (s *Server) updatesApply(w http.ResponseWriter, r *http.Request, c *req) {
 	l10n.Keys(r, updateKeys...)
 	var in struct {
 		Tag string `json:"tag"`
+		// Seen: the database warning in the approval; only from one a person gave.
+		Seen string `json:"seen"`
 	}
-	// Keep the body: an approval stores and replays it.
-	body := readBody(r)
 	if !decode(w, r, &in) {
 		return
 	}
@@ -149,16 +149,27 @@ func (s *Server) updatesApply(w http.ResponseWriter, r *http.Request, c *req) {
 			actor = updates.Actor{Name: "pilot", Kind: "system", PilotID: id}
 		}
 	}
-	run, err := s.Updates.Apply(r.Context(), r.PathValue("containerId"), in.Tag, actor, person)
+	var run updates.Run
+	var err error
+	if c.approved {
+		run, err = s.Updates.ApplyApproved(r.Context(), r.PathValue("containerId"), in.Tag, in.Seen, actor)
+	} else {
+		run, err = s.Updates.Apply(r.Context(), r.PathValue("containerId"), in.Tag, actor, person)
+	}
 	var ae *updates.ApplyError
 	if errors.As(err, &ae) && ae.Code == "approval_required" && c.Key != nil {
-		if in.Tag == "" {
-			// The approval stores the version the person sees, not "whatever
-			// is available" when they approve: a newer one may appear meanwhile.
-			if it, _, err := s.Updates.Item(r.Context(), r.PathValue("containerId")); err == nil && it.Available != nil {
-				body, _ = json.Marshal(map[string]string{"tag": it.Available.Tag})
+		// The approval stores the version and the warning the person sees, not
+		// "whatever is available" when they approve: a check may come meanwhile.
+		stored := map[string]string{"tag": in.Tag}
+		if it, _, err := s.Updates.Item(r.Context(), r.PathValue("containerId")); err == nil {
+			if in.Tag == "" && it.Available != nil {
+				stored["tag"] = it.Available.Tag
+			}
+			if db := it.DatabaseFor(stored["tag"]); db != nil {
+				stored["seen"] = db.Why
 			}
 		}
+		body, _ := json.Marshal(stored)
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		s.requestApproval(w, r, c, s.routeByOp("updatesApply"))
 		return

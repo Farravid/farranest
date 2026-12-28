@@ -296,9 +296,14 @@ func TestDatabaseMajorNeedsTheCopy(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		mut  func(*hostWorld)
+		says string
 	}{
-		{"the copy fails", func(h *hostWorld) { h.snapErr = errors.New("no space left") }},
-		{"nothing to copy", func(h *hostWorld) { h.noData = true }},
+		{"the copy fails", func(h *hostWorld) { h.snapErr = errors.New("no space left") }, "no space left"},
+		{"nothing to copy", func(h *hostWorld) { h.noData = true }, "no data folders"},
+		{"the data are on another disk", func(h *hostWorld) { h.leftOut = []string{"/mnt/pool/pg"} }, "/mnt/pool/pg"},
+		{"only the data, and on another disk", func(h *hostWorld) { h.noData, h.leftOut = true, []string{"/mnt/pool/pg"} }, "/mnt/pool/pg"},
+		{"an agent that does not say", func(h *hostWorld) { h.oldAgent = true }, "reinstall"},
+		{"an agent that does not say, nothing to copy", func(h *hostWorld) { h.oldAgent, h.noData = true, true }, "reinstall"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -319,6 +324,9 @@ func TestDatabaseMajorNeedsTheCopy(t *testing.T) {
 			defer h.mu.Unlock()
 			if r.State != RFailed || stepOf(r, stepBackup).Status != "failed" || len(h.ups) != 0 || !strings.Contains(h.files[hostCompose], "library/postgres:17") {
 				t.Errorf("%s %+v ups %v", r.State, stepOf(r, stepBackup), h.ups)
+			}
+			if r.Diagnosis == nil || !strings.Contains(*r.Diagnosis, c.says) || r.Snapshot != nil || len(h.snaps) != 0 {
+				t.Errorf("%v %+v kept %v", *r.Diagnosis, r.Snapshot, h.snaps)
 			}
 		})
 	}

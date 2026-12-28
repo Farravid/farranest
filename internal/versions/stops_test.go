@@ -10,6 +10,7 @@ import (
 func TestNextStop(t *testing.T) {
 	cloud := []string{"30.0.1-apache", "30.0.17-apache", "30.0.18-fpm", "31.0.9-apache", "31.0.14-apache", "32.0.0-apache", "32.0.3-apache", "33.0.0-rc1-apache"}
 	lab := []string{"17.8.7-ce.0", "17.9.8-ce.0", "17.11.6-ce.0", "17.11.7-ce.0", "18.2.8-ce.0", "18.5.1-ce.0", "18.6.0-ce.0", "18.2.9-ee.0"}
+	old := []string{"15.1.6-ce.0", "15.4.6-ce.0", "16.0.10-ce.0", "16.1.8-ce.0", "16.2.11-ce.0", "16.3.9-ce.0", "17.1.8-ce.0", "17.3.7-ce.0"}
 	cases := []struct {
 		name, repo string
 		oneMajor   bool
@@ -29,6 +30,11 @@ func TestNextStop(t *testing.T) {
 		{"gitlab, every x.2, x.5, x.8 and x.11 from 18", "gitlab/gitlab-ce", false, "17.11.7-ce.0", "18.6.0-ce.0", lab, "18.2.8-ce.0", 1, ""},
 		{"gitlab, no stop between", "gitlab/gitlab-ce", false, "18.5.1-ce.0", "18.6.0-ce.0", lab, "", 0, ""},
 		{"gitlab, the stop is gone", "gitlab/gitlab-ce", false, "17.5.1-ce.0", "17.9.8-ce.0", []string{"17.9.8-ce.0"}, "", 0, "17.8.x"},
+		{"gitlab, 15.1 for several web nodes", "gitlab/gitlab-ce", false, "15.0.5-ce.0", "15.4.6-ce.0", old, "15.1.6-ce.0", 0, ""},
+		{"gitlab, 16.0 for many users", "gitlab/gitlab-ce", false, "15.11.13-ce.0", "16.3.9-ce.0", old, "16.0.10-ce.0", 2, ""},
+		{"gitlab, 16.1 for npm packages", "gitlab/gitlab-ce", false, "16.0.10-ce.0", "16.3.9-ce.0", old, "16.1.8-ce.0", 1, ""},
+		{"gitlab, 16.2 for a long pipeline history", "gitlab/gitlab-ce", false, "16.1.8-ce.0", "16.3.9-ce.0", old, "16.2.11-ce.0", 0, ""},
+		{"gitlab, 17.1 for a large table of messages", "gitlab/gitlab-ce", false, "16.11.10-ce.0", "17.3.7-ce.0", old, "17.1.8-ce.0", 0, ""},
 		{"any image, without the tick", "acme/app", false, "1.2.3", "3.0.0", []string{"2.4.0", "3.0.0"}, "", 0, ""},
 		{"any image, ticked", "acme/app", true, "1.2.3", "3.0.0", []string{"2.4.0", "2.5.1", "3.0.0"}, "2.5.1", 0, ""},
 		{"going back", "library/nextcloud", false, "32.0.3-apache", "30.0.17-apache", cloud, "", 0, ""},

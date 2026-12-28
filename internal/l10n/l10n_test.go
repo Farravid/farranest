@@ -340,8 +340,11 @@ func TestAIDestinations(t *testing.T) {
 // These entries were once written the wrong way round and stayed in English.
 func TestUpdatesTexts(t *testing.T) {
 	for in, want := range map[string]string{
-		"Check for updates?":                                     "¿Buscar actualizaciones?",
-		"2 MB backed up from /srv/app":                           "2 MB copiados de /srv/app",
+		"Check for updates?":                                          "¿Buscar actualizaciones?",
+		"2 MB backed up from /srv/app":                                "2 MB copiados de /srv/app",
+		"2 MB backed up from /srv/app. Not included: /mnt/pool/media": "2 MB copiados de /srv/app. No incluye: /mnt/pool/media",
+		"The new version does not start. Went back to 1.2.3 with the compose file as it was. The copy of its data is back in /srv/app, but it did not include /mnt/pool/media, which stays as the new version left it.":                                                                                                                                                                 "The new version does not start. Se ha vuelto a 1.2.3 con el compose como estaba. La copia de sus datos vuelve a estar en /srv/app, pero no incluía /mnt/pool/media, que se queda como lo dejó la versión nueva.",
+		"Going back to 17 takes PostgreSQL from 18 to 17, another major version, and its data are already converted: that version cannot use them. Nothing was changed. The copy of its data from before is on its machine, in /var/lib/farranest-agent/copias/run-1, until 2027-01-04. To go back, stop it, put a copy or a dump from before in place and change the version by hand.": "Volver a 17 lleva PostgreSQL de 18 a 17, otra versión mayor, y sus datos ya están convertidos: esa versión no puede usarlos. No se ha cambiado nada. La copia de sus datos de antes está en su máquina, en /var/lib/farranest-agent/copias/run-1, hasta el 2027-01-04. Para volver, páralo, pon en su sitio una copia o un volcado de antes y cambia la versión a mano.",
 		"It mounts no data folders: there is nothing to back up": "No monta carpetas con datos: no hay nada que copiar",
 	} {
 		if got := Translate(ES, in); got != want {

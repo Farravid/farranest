@@ -160,7 +160,7 @@ func TestUpdatesApplyGateForKeys(t *testing.T) {
 		t.Fatalf("read key: %d %v", st, out)
 	}
 	tok := c.newKey("hermes", []string{"read", "update"}, false)
-	st, out := c.bearer(tok, "POST", "/api/v1/updates/1:paperless/apply", map[string]any{})
+	st, out := c.bearer(tok, "POST", "/api/v1/updates/1:paperless/apply", map[string]any{"seen": "it says it read it"})
 	if st != 202 || out["approval"] == nil {
 		t.Fatalf("major by a key: %d %v", st, out)
 	}
@@ -175,7 +175,7 @@ func TestUpdatesApplyGateForKeys(t *testing.T) {
 	// not whatever is available when they approve.
 	var stored string
 	c.srv.Store.DB.QueryRow(`SELECT body FROM approvals WHERE id=?`, int64(ap["id"].(float64))).Scan(&stored)
-	if !strings.Contains(stored, `"tag":"3.0.0"`) {
+	if stored != `{"tag":"3.0.0"}` { // what a key says it has seen counts for nothing
 		t.Fatalf("stored body %q", stored)
 	}
 	resp, got := c.do("POST", fmt.Sprintf("/api/v1/approvals/%d/approve", int64(ap["id"].(float64))), nil, true)
@@ -328,4 +328,74 @@ func TestSpanishUpdateStops(t *testing.T) {
 	en, es = read("postgres:16.4", "~16")
 	spanish(en, es, "beyond", "database", "why")
 	spanish(en, es, "beyond", "database", "text")
+}
+
+// dbOnHost is a database whose major only its image tells, in a compose file
+// of its machine. Copying its data fails, which ends the run right away.
+type dbOnHost struct {
+	*oneContainer
+	upd.HostCompose
+}
+
+func (dbOnHost) Targets(context.Context) ([]updates.Target, error) {
+	return []updates.Target{{ID: "1:db", MachineID: 1, Local: true, Name: "db", Image: "acme/db:1.0.0", Digests: []string{"acme/db@sha256:1.0.0"}, State: "running", Labels: map[string]string{
+		"com.docker.compose.project": "db", "com.docker.compose.project.working_dir": "/srv/db",
+		"com.docker.compose.project.config_files": "/srv/db/compose.yaml", "com.docker.compose.service": "db"}}}, nil
+}
+
+func (dbOnHost) Tags(context.Context, upd.ImageRef) ([]string, error) {
+	return []string{"1.0.0", "1.0.1", "1.0.2"}, nil
+}
+
+func (dbOnHost) Resolve(_ context.Context, ref upd.ImageRef) (upd.Manifest, error) {
+	major := "17"
+	if ref.Tag == "1.0.0" {
+		major = "16"
+	}
+	return upd.Manifest{Digest: "sha256:" + ref.Tag, Env: map[string]string{"PG_MAJOR": major}}, nil
+}
+
+func (dbOnHost) Locate(context.Context, int64, string, string, []string, string, string) (*upd.HostLocation, error) {
+	return &upd.HostLocation{MachineID: 1, Project: "db", WorkingDir: "/srv/db", Files: []string{"/srv/db/compose.yaml"}, Path: "/srv/db/compose.yaml", Service: "db", Line: 3}, nil
+}
+
+func (dbOnHost) ReadFile(context.Context, int64, string) (*upd.RepoFile, error) {
+	return &upd.RepoFile{Path: "/srv/db/compose.yaml", Content: []byte("services:\n  db:\n    image: acme/db:1.0.0\n"), SHA: "x"}, nil
+}
+
+func (dbOnHost) Snapshot(context.Context, upd.HostLocation, string, int64) (upd.Snapshot, error) {
+	return upd.Snapshot{}, fmt.Errorf("no space left")
+}
+
+// The person read the warning in the request: a check before they say yes
+// does not turn it away.
+func TestUpdatesApprovedDatabaseMajorAfterACheck(t *testing.T) {
+	c, m, host := newUpdatesServer(t)
+	ctx := context.Background()
+	w := dbOnHost{oneContainer: host}
+	m.Inventory, m.Registry, m.Host = w, w, func() upd.HostCompose { return w }
+	c.raw("PUT", "/api/v1/settings/updates", map[string]any{"enabled": true, "checkEveryMinutes": 360, "windows": []any{}, "minAgeDays": 0,
+		"verifySeconds": 60, "deployTimeoutSeconds": 60, "defaultMode": "commit", "inPlace": false,
+		"git": map[string]any{"url": "", "repos": []any{}}, "registries": []any{}, "releaseNotes": map[string]any{"github": false}})
+	m.Check(ctx)
+	tok := c.newKey("hermes", []string{"read", "update"}, false)
+	st, out := c.bearer(tok, "POST", "/api/v1/updates/1:db/apply", map[string]any{"tag": "1.0.1"})
+	if st != 202 {
+		t.Fatalf("%d %v", st, out)
+	}
+	ap := out["approval"].(map[string]any)
+	if s := ap["summary"].(string); !strings.Contains(s, "PostgreSQL goes from 16 to 17") {
+		t.Fatalf("summary %q", s)
+	}
+	m.Check(ctx)
+	if it, _, _ := m.Item(ctx, "1:db"); it.DatabaseFor("1.0.1") != nil {
+		t.Fatal("the check was to forget it")
+	}
+	resp, got := c.do("POST", fmt.Sprintf("/api/v1/approvals/%d/approve", int64(ap["id"].(float64))), nil, true)
+	if runs, _ := m.Runs(ctx, "", 10); resp.StatusCode != 200 || len(runs) != 1 || runs[0].To.Tag != "1.0.1" {
+		t.Fatalf("approve: %d %v, runs %+v", resp.StatusCode, got, runs)
+	}
+	for end := time.Now().Add(5 * time.Second); !m.Idle() && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
 }

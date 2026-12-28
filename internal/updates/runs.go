@@ -245,6 +245,17 @@ func checkPattern(p string) error {
 // database above a patch gets ApplyError{Code: "approval_required"} (the
 // API answers 202 with an approval).
 func (m *Manager) Apply(ctx context.Context, id, tag string, actor Actor, person bool) (Run, error) {
+	return m.apply(ctx, id, tag, "", actor, person)
+}
+
+// ApplyApproved applies what a person approved for a key. seen: the warning
+// about its database they read in the request ("" = none), which a check may
+// have forgotten since.
+func (m *Manager) ApplyApproved(ctx context.Context, id, tag, seen string, actor Actor) (Run, error) {
+	return m.apply(ctx, id, tag, seen, actor, true)
+}
+
+func (m *Manager) apply(ctx context.Context, id, tag, seen string, actor Actor, person bool) (Run, error) {
 	it := m.cached(id)
 	if it == nil {
 		return Run{}, ErrNotFound
@@ -262,45 +273,43 @@ func (m *Manager) Apply(ctx context.Context, id, tag string, actor Actor, person
 	var a *upd.Assessment
 	var notes *string
 	change := ""
-	var db *Database
 	ref, err := upd.ParseImageRef(it.Image)
 	if err != nil {
 		return Run{}, &ApplyError{"bad_image", err.Error()}
 	}
-	var mf *upd.Manifest
 	switch {
 	case it.Available != nil && (tag == "" || tag == it.Available.Tag):
 		to = Version{Tag: it.Available.Tag, Digest: it.Available.Digest}
 		a, notes, change = it.Assessment, it.NotesURL, it.Available.Change
-		db = it.Available.Database
 	case tag != "":
-		r := ref
-		r.Tag, r.Digest = tag, ""
-		got, err := m.Registry.Resolve(ctx, r)
-		if err != nil {
-			return Run{}, &ApplyError{"registry", fmt.Sprintf("Could not read that version from the registry: %s", err)}
-		}
-		mf = &got
-		to = Version{Tag: tag, Digest: mf.Digest}
+		to = Version{Tag: tag}
 		change = m.Classify(ref.Tag, tag)
-		if db, err = m.dbMajor(ctx, ref, it.CurrentDigest, tag, mf); err != nil {
-			return Run{}, &ApplyError{"registry", fmt.Sprintf("Could not read that version from the registry: %s", err)}
-		}
 	default:
 		return Run{}, &ApplyError{"nothing_to_apply", "There is no new version to apply"}
 	}
+	// The last check may be hours old, or from a Farranest that did not look
+	// at databases: the tag is read again.
+	r := ref
+	r.Tag, r.Digest = to.Tag, ""
+	mf, err := m.Registry.Resolve(ctx, r)
+	if err != nil {
+		return Run{}, &ApplyError{"registry", fmt.Sprintf("Could not read that version from the registry: %s", err)}
+	}
+	db, err := m.dbMajor(ctx, ref, it.CurrentDigest, to.Tag, &mf)
+	if err != nil {
+		return Run{}, &ApplyError{"registry", fmt.Sprintf("Could not read that version from the registry: %s", err)}
+	}
+	if db != nil && db.backwards() {
+		return Run{}, m.convertedData(ctx, it, to.Tag, db, nil)
+	}
+	if to.Digest == "" || db != nil {
+		// Otherwise the assessed digest stays: a tag that moved since is left
+		// to the next check.
+		to.Digest = mf.Digest
+	}
 	stop, known := (*upd.Stop)(nil), true
 	if to.Tag != ref.Tag || !versions.IsVersion(ref.Tag) { // 30-apache never leaves its major
-		if mf == nil && hasStops(ref, it.Strategy) {
-			r := ref
-			r.Tag, r.Digest = to.Tag, to.Digest
-			got, err := m.Registry.Resolve(ctx, r)
-			if err != nil {
-				return Run{}, &ApplyError{"registry", fmt.Sprintf("Could not read that version from the registry: %s", err)}
-			}
-			mf = &got
-		}
-		if stop, known, err = m.checkJump(ctx, ref, it.Strategy, it.CurrentDigest, to.Tag, mf); err != nil {
+		if stop, known, err = m.checkJump(ctx, ref, it.Strategy, it.CurrentDigest, to.Tag, &mf); err != nil {
 			return Run{}, &ApplyError{"registry", fmt.Sprintf("Could not read that version from the registry: %s", err)}
 		}
 	}
@@ -316,12 +325,19 @@ func (m *Manager) Apply(ctx context.Context, id, tag string, actor Actor, person
 		if db.NoCopy {
 			return Run{}, &ApplyError{"no_copy", fmt.Sprintf("%s Farranest cannot copy this container's data first, because it does not manage its compose file on the machine: do it by hand. %s", db.Why, db.Text)}
 		}
-		shown := it.Available != nil && it.Available.Tag == to.Tag || it.Beyond != nil && it.Beyond.Tag == to.Tag && it.Beyond.Database != nil
+		had := it.DatabaseFor(to.Tag)
+		shown := had != nil && had.Why == db.Why || seen == db.Why
 		if !shown {
-			// The check didn't see it (only the image config tells). Whoever
-			// decides reads it first.
+			// The check didn't see it (only the image config tells, or the tag
+			// moved since). Whoever decides reads it first.
 			c := *it
-			c.Beyond = &Beyond{Tag: to.Tag, Change: change, Digest: to.Digest, Database: db}
+			if c.Available != nil && c.Available.Tag == to.Tag {
+				av := *c.Available
+				av.Digest, av.Change, av.Database = to.Digest, change, db
+				c.Available, c.State, c.EligibleAt = &av, StAwaiting, nil
+			} else {
+				c.Beyond = &Beyond{Tag: to.Tag, Change: change, Digest: to.Digest, Database: db}
+			}
 			m.store(ctx, &c)
 			m.publish("update", map[string]any{"containerId": id})
 		}
@@ -405,6 +421,26 @@ func (m *Manager) Revert(ctx context.Context, runID int64, actor Actor, person b
 	}
 	if old.From.Tag == it.CurrentTag && (old.From.Digest == "" || old.From.Digest == it.CurrentDigest) {
 		return Run{}, &ApplyError{"same_version", fmt.Sprintf("The container is already on %s", old.From.Tag)}
+	}
+	// The registry may not have the old image any more; its tag and its
+	// digest are what tell.
+	if ref, err := upd.ParseImageRef(it.Image); err == nil {
+		r := ref
+		r.Tag = old.From.Tag
+		mf, err := m.runningImage(ctx, r, old.From.Digest)
+		var db *Database
+		if err == nil {
+			db, err = m.dbMajor(ctx, ref, it.CurrentDigest, old.From.Tag, &mf)
+		}
+		if err != nil {
+			return Run{}, &ApplyError{"registry", fmt.Sprintf("Could not read that version from the registry: %s", err)}
+		}
+		if mf.Digest == "" && old.Database != nil && old.To.Tag == it.CurrentTag {
+			db = &Database{Engine: old.Database.Engine, From: old.Database.To, To: old.Database.From}
+		}
+		if db != nil {
+			return Run{}, m.convertedData(ctx, it, old.From.Tag, db, &old)
+		}
 	}
 	change := "digest"
 	if old.From.Tag != it.CurrentTag {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/farravid/farranest/internal/upd"
 	"github.com/farravid/farranest/internal/versions"
@@ -22,6 +23,63 @@ type Database struct {
 	// NoCopy: Farranest can't copy the data of this container before updating
 	// it, so it doesn't apply the change either.
 	NoCopy bool `json:"noCopy,omitempty"`
+}
+
+// DatabaseFor is the warning the item shows for tag, or nil.
+func (it *Item) DatabaseFor(tag string) *Database {
+	switch {
+	case it.Available != nil && it.Available.Tag == tag:
+		return it.Available.Database
+	case it.Beyond != nil && it.Beyond.Tag == tag:
+		return it.Beyond.Database
+	}
+	return nil
+}
+
+// backwards: it goes to an earlier major.
+func (db *Database) backwards() bool {
+	from, ok1 := versions.Parse(db.From)
+	to, ok2 := versions.Parse(db.To)
+	return ok1 && ok2 && versions.Compare(to, from) < 0
+}
+
+// convertedData refuses to put another major version of a database on data
+// the current one has converted, to a person too: it can start and damage
+// them. old: the run being reverted, or nil.
+func (m *Manager) convertedData(ctx context.Context, it *Item, tag string, db *Database, old *Run) error {
+	left := m.copyLeft(ctx, it.ContainerID, db, old)
+	why := fmt.Sprintf("Going back to %s takes %s from %s to %s, another major version, and its data are already converted: that version cannot use them. Nothing was changed. %s", tag, db.Engine, db.From, db.To, left)
+	if db.From == "" || db.To == "" {
+		why = fmt.Sprintf("Farranest cannot tell whether going back to %s changes the major version of %s. If it does, its data are already converted and that version cannot use them. Nothing was changed. %s", tag, db.Engine, left)
+	}
+	return &ApplyError{"database_major", why}
+}
+
+// copyLeft says whether a copy from before the change is still on the machine.
+func (m *Manager) copyLeft(ctx context.Context, id string, db *Database, old *Run) string {
+	var s *upd.Snapshot
+	var at time.Time
+	for _, r := range m.queryRuns(ctx, `WHERE container_id=? ORDER BY id`, id) {
+		if r.Snapshot == nil || r.StartedAt.Add(keepSnapshot).Before(m.now()) {
+			continue
+		}
+		if old != nil && r.ID == old.ID || r.Database != nil && r.Database.From == db.To && r.Database.To == db.From {
+			s, at = r.Snapshot, r.StartedAt
+		}
+	}
+	const byHand = "To go back, stop it, put a copy or a dump from before in place and change the version by hand."
+	if s == nil {
+		return "Farranest has no copy left from before the change. " + byHand
+	}
+	where := s.Dir
+	if where == "" {
+		where = s.ID
+	}
+	until := at.Add(keepSnapshot).Local().Format("2006-01-02")
+	if len(s.LeftOut) > 0 {
+		return fmt.Sprintf("The copy of its data from before is on its machine, in %s, until %s, without %s. %s", where, until, strings.Join(s.LeftOut, ", "), byHand)
+	}
+	return fmt.Sprintf("The copy of its data from before is on its machine, in %s, until %s. %s", where, until, byHand)
 }
 
 var databaseTexts = map[string][2]string{

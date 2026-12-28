@@ -53,7 +53,10 @@ type snapManifest struct {
 	Mounts []string `json:"mounts,omitempty"`
 }
 
-type mount struct{ Type, Source string }
+type mount struct {
+	Type, Source, Destination string
+	RW                        bool
+}
 
 type projContainer struct {
 	ID, State, Service, Name string
@@ -92,9 +95,9 @@ func (c *Compose) Snapshot(ctx context.Context, a agentproto.ComposeSnapshotArgs
 		return none, err
 	}
 	cs = scope(cs, a.Service)
-	paths := c.dataPaths(cs)
+	paths, left := c.dataPaths(cs)
 	if len(paths) == 0 {
-		return none, nil
+		return agentproto.ComposeSnapshot{LeftOut: left}, nil
 	}
 	var total int64
 	for _, p := range paths {
@@ -150,7 +153,7 @@ func (c *Compose) Snapshot(ctx context.Context, a agentproto.ComposeSnapshotArgs
 		c.forgetSnapshot(context.WithoutCancel(ctx), a.ID)
 		return none, err
 	}
-	return agentproto.ComposeSnapshot{Paths: paths, Bytes: total}, nil
+	return agentproto.ComposeSnapshot{Paths: paths, Bytes: total, LeftOut: left, Dir: filepath.Join(dir, a.ID)}, nil
 }
 
 // stoppedRetry is how long StartStopped waits for a Docker that does not answer.
@@ -443,26 +446,41 @@ func scope(cs []projContainer, service string) []projContainer {
 }
 
 // dataPaths: the bind mounts inside compose.roots (not a root itself) and
-// the named volumes of cs, without folders already inside another one.
-func (c *Compose) dataPaths(cs []projContainer) []string {
+// the named volumes of cs, without folders already inside another one. left:
+// the other mounts they can write to, never nil.
+func (c *Compose) dataPaths(cs []projContainer) (paths, left []string) {
 	var all []string
+	left = []string{}
 	for _, x := range cs {
 		for _, m := range x.Mounts {
 			src := filepath.Clean(m.Source)
-			if m.Type == "volume" && volumeData.MatchString(src) || m.Type == "bind" && c.insideRoot(src) {
+			switch {
+			case m.Type == "volume" && volumeData.MatchString(src) || m.Type == "bind" && c.insideRoot(src):
 				all = append(all, src)
+			case !m.RW || m.Type == "tmpfs":
+			case m.Source == "": // a volume of a driver that keeps it elsewhere
+				left = append(left, m.Destination)
+			case !isDevice(src):
+				left = append(left, src)
 			}
 		}
 	}
+	slices.Sort(left)
+	left = slices.Compact(left)
 	slices.Sort(all)
 	all = slices.Compact(all)
-	var paths []string
 	for _, p := range all {
 		if !slices.ContainsFunc(paths, func(q string) bool { return strings.HasPrefix(p, q+"/") }) {
 			paths = append(paths, p)
 		}
 	}
-	return paths
+	return paths, left
+}
+
+// isDevice: a socket, a pipe or a device, which hold no data.
+func isDevice(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && !st.IsDir() && !st.Mode().IsRegular()
 }
 
 func (c *Compose) insideRoot(p string) bool {

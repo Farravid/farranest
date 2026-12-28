@@ -44,6 +44,7 @@ import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusDot } from '
 import { useI18n, type Key } from '../i18n'
 import { actorName } from '../lib/actor'
 import { nextSort, sortGroups, sortRows, type Sort, type SortKey } from '../lib/containerSort'
+import { revertBody } from '../lib/revertBody'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
 import { ChatText, useChatStatus } from '../components/Chat'
@@ -272,7 +273,7 @@ function useRevert() {
   return async (run: UpdateRun) => {
     const ok = await confirm({
       title: t('upd.revertTitle', { name: run.name, tag: run.from.tag }),
-      body: run.mode === 'inplace' ? t('upd.revertBodyInplace', { tag: run.from.tag }) : t('upd.revertBodyGit', { tag: run.from.tag }),
+      body: t(revertBody(run.mode), { tag: run.from.tag }),
       action: t('upd.revert'),
     })
     if (!ok) return

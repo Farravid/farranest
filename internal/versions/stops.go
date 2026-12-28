@@ -34,7 +34,11 @@ var stopRules = []struct {
 		rule:   upd.StopRule{Kind: StopVersions, Doc: "https://docs.gitlab.com/update/upgrade_paths/"},
 		series: []string{
 			"12.0", "12.1", "12.10", "13.0", "13.1", "13.8", "13.12", "14.0", "14.3", "14.9", "14.10",
-			"15.0", "15.4", "15.11", "16.3", "16.7", "16.11", "17.3", "17.5", "17.8", "17.11",
+			// 15.1, 16.0, 16.1, 16.2 and 17.1 are stops only for some
+			// installations (several web nodes, npm packages, many users or
+			// pipelines). Farranest can't tell which, and stopping there is safe.
+			"15.0", "15.1", "15.4", "15.11", "16.0", "16.1", "16.2", "16.3", "16.7", "16.11",
+			"17.1", "17.3", "17.5", "17.8", "17.11",
 		},
 		openFrom: 18,
 		every:    []int{2, 5, 8, 11},

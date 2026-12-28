@@ -23,6 +23,8 @@ const stepBackup = "backup"
 
 const noDataFolders = "It mounts no data folders: there is nothing to back up"
 
+const oldAgentCopy = "The machine's agent does not say whether the copy includes all the data"
+
 // maxSnapshot: bigger data (a geocoder's large index) isn't copied.
 const maxSnapshot = 20 << 30
 
@@ -59,7 +61,7 @@ func (m *Manager) copyFacts(ctx context.Context, it *Item) string {
 			s += "In its last update there was no copy:\n" + untrusted("agent", clip(last.Message, 300)) + "\n"
 		}
 	}
-	return s + "With the copy, if the new version fails, the previous one comes back with the data as they were: only what was written after the copy is lost. " + without + ". An update without a copy that fails stays on the new version, because the previous one may not read the data any more.\n"
+	return s + "With the copy, if the new version fails, the previous one comes back with the data as they were: only what was written after the copy is lost. The copy holds the named volumes and the folders inside the agent's compose.roots; a folder mounted from elsewhere is not in it and does not go back. " + without + ". An update without a copy that fails stays on the new version, because the previous one may not read the data any more.\n"
 }
 
 // lastBackup is how the copy went in the container's last update that tried
@@ -116,6 +118,25 @@ func (x *exec) backup(ctx context.Context, h upd.HostCompose, loc upd.HostLocati
 		x.step(stepBackup, "failed", fmt.Sprintf("No backup (%s): it goes on as before there were backups", err))
 		return true
 	}
+	if x.run.Database != nil && (s.LeftOut == nil || len(s.LeftOut) > 0) {
+		if len(s.Paths) > 0 {
+			x.run.Snapshot = &s
+			x.forgetSnapshot(ctx)
+		}
+		if s.LeftOut == nil {
+			x.step(stepBackup, "failed", oldAgentCopy)
+			x.fail(ctx, "The machine's agent is too old to say whether the copy includes all the data, and the major version of a database is not changed without a complete copy. The version was not changed. Update the agent (reinstall it on the machine) and apply it again")
+			return false
+		}
+		left := strings.Join(s.LeftOut, ", ")
+		x.step(stepBackup, "failed", fmt.Sprintf("The copy does not include %s", left))
+		x.fail(ctx, fmt.Sprintf("The copy would not include %s, which is outside the agent's compose.roots, and the major version of a database is not changed without a complete copy. The version was not changed. Add its folder to compose.roots, or mount it read-only if the database does not write there", left))
+		return false
+	}
+	if len(s.Paths) == 0 && len(s.LeftOut) > 0 {
+		x.step(stepBackup, "failed", fmt.Sprintf("No backup: what it mounts is outside the agent's compose.roots (%s)", strings.Join(s.LeftOut, ", ")))
+		return true
+	}
 	if len(s.Paths) == 0 && x.run.Database != nil {
 		x.step(stepBackup, "failed", noDataFolders)
 		x.fail(ctx, "It mounts no data folders that Farranest can copy, and the major version of a database is not changed without a copy. Nothing was touched")
@@ -126,6 +147,10 @@ func (x *exec) backup(ctx context.Context, h upd.HostCompose, loc upd.HostLocati
 		return true
 	}
 	x.run.Snapshot = &s
+	if len(s.LeftOut) > 0 {
+		x.step(stepBackup, "ok", fmt.Sprintf("%s backed up from %s. Not included: %s", sizeWord(s.Bytes), strings.Join(s.Paths, ", "), strings.Join(s.LeftOut, ", ")))
+		return true
+	}
 	x.step(stepBackup, "ok", fmt.Sprintf("%s backed up from %s", sizeWord(s.Bytes), strings.Join(s.Paths, ", ")))
 	return true
 }

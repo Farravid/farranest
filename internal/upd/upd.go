@@ -345,6 +345,7 @@ type HostCompose interface {
 	// Snapshot copies the app's data before a version change: the folders
 	// the project's containers mount inside compose.roots and its named
 	// volumes, with the project stopped. More than max bytes: an error.
+	// What it leaves out is in LeftOut, also when nothing was copied.
 	Snapshot(ctx context.Context, loc HostLocation, id string, max int64) (Snapshot, error)
 	// RestoreSnapshot puts the copy back over those folders and starts the
 	// project's other services; loc.Service stays down for Up.
@@ -358,6 +359,10 @@ type Snapshot struct {
 	MachineID int64    `json:"machineId"`
 	Paths     []string `json:"paths"`
 	Bytes     int64    `json:"bytes"`
+	// LeftOut: the folders the app can write to that are not in the copy; nil
+	// when the machine's agent is too old to tell.
+	LeftOut []string `json:"leftOut"`
+	Dir     string   `json:"dir,omitempty"` // on the machine
 }
 
 // --- Phase 6: the update assistant (ARCHITECTURE.md, "Update assistant") ---

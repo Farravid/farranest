@@ -1039,9 +1039,15 @@ images, also when only the digest changes. A different or unknown major makes
 the change a `major` with a `Database` in the item: never scheduled, an
 approval for anyone but a person, and applied only in host compose, the one
 mode with a data copy (`no_copy` otherwise). The run fails before touching
-anything if the copy does. When only the image config tells and the check had
-not looked at that tag, the first `Apply` of a person returns
-`database_major` with the text to read.
+anything if the copy does, or if the agent reports a mount left out of it
+(`Snapshot.LeftOut`; nil, from an older agent, counts as unknown and stops it
+too). `Apply` resolves the tag again and does not trust the last check: if a
+person has not been shown that warning, the first `Apply` returns
+`database_major` with the text to read. An approval stores the warning it
+showed (`seen`, written by the server, never taken from the key), so a check
+in between does not undo it. `Revert`, and `Apply` to an older major, refuse
+any change of major with `database_major` for everyone: the data are already
+converted, and MariaDB, for one, starts on them without an error.
 
 ### Forges
 
@@ -1109,7 +1115,9 @@ too, so root runs the agent's own `app-data` command (`appdata_linux.go`), not
 a link, neither to read nor to write. The copy records the real folder that
 holds each path and the mount point it is under, and the restore changes
 nothing if either is another one now: a copy made while a disk was not mounted
-holds the empty folder under it. Copies from agents that did not record them
+holds the empty folder under it. It also returns the writable mounts it left
+out, and no message says that the data are back as they were unless that list
+is empty. Copies from agents that did not record them
 skip that check, but an empty one is not put back over a folder with data. A folder is emptied and filled again, not replaced, because it
 may be a mount point; first the restore makes and removes a folder there with
 the owner and attributes it will need, so a filesystem that refuses them is

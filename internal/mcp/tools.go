@@ -801,7 +801,7 @@ var baseTools = []tool{
 			return call{Method: "POST", Path: "/api/v1/updates/" + url.PathEscape(a.str("container")) + "/apply", Body: map[string]any{"tag": a.str("tag")}}
 		}},
 	{Name: "revert_update", Title: "Revert update", Scopes: update, Class: Reversible, On: onRun, Asks: notLastUpdate,
-		Description: "Returns a container to the version an earlier update started from, by the same path (a new commit in Git, or in place). The version it leaves behind is not applied again on its own. Going back over a major, a pinned image or a database beyond a patch returns 202 with an approval pending from a person.",
+		Description: "Returns a container to the version an earlier update started from, by the same path: a new commit in Git, the compose file on the machine, or in place. Its data do not go back: they stay as the version it leaves has them. Refused (database_major) when it would change the major version of a database, for a person too: the data are already converted. The version it leaves behind is not applied again on its own. Going back over a major, a pinned image or a database beyond a patch returns 202 with an approval pending from a person.",
 		Params:      []param{{Name: "runId", Type: "integer", Desc: "Update id (from get_update or list_updates).", Required: true, Min: 1}},
 		Untrusted:   []string{"$.assessment", "$.diagnosis"},
 		Build: func(a args) call {
