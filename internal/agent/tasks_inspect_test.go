@@ -407,3 +407,15 @@ func TestInspectCallsScriptsThatNeedTheirFile(t *testing.T) {
 		}
 	}
 }
+
+func TestInspectStartLimitIsNotARunLimit(t *testing.T) {
+	for typ, want := range map[string]string{"": "infinity", "Type=simple\n": "infinity", "Type=oneshot\n": "1min"} {
+		d, err := Inspect(&Config{}, writeUnits(t, map[string]string{
+			"etc/systemd/system/x.service": "[Service]\n" + typ + "TimeoutStartSec=60\nExecStart=/bin/true\n",
+			"etc/systemd/system/x.timer":   "[Timer]\nOnCalendar=daily\n",
+		}), "x.service")
+		if err != nil || d.Timeout != want {
+			t.Errorf("%q: %q %v, want %q", typ, d.Timeout, err, want)
+		}
+	}
+}

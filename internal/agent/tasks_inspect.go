@@ -373,9 +373,9 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 		timeout = svc.last("Service", "TimeoutSec")
 	}
 	switch {
-	case timeout == "" || timeout == "infinity" || timeout == "0":
-		// A oneshot (and a simple service, once started) runs without a time
-		// limit by default: keep it that way.
+	case timeout == "" || timeout == "infinity" || timeout == "0" || svc.last("Service", "Type") != "oneshot":
+		// A oneshot runs without a time limit by default, and in the other
+		// types the limit covers only the start: the task has none either.
 		d.Timeout = "infinity"
 	default:
 		if dur, err := spanOf(timeout); err != nil {
