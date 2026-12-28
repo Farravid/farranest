@@ -202,6 +202,9 @@ func TestRestartWithDependents(t *testing.T) {
 	if got := w["endsAt"].(time.Time).Sub(w["startsAt"].(time.Time)); got < 3*120*time.Second {
 		t.Errorf("the window covers only %s", got)
 	}
+	if !slices.ContainsFunc(run.Steps, func(s StepResult) bool { return s.Message == "gluetun running and healthy" }) {
+		t.Errorf("steps %+v", run.Steps)
+	}
 }
 
 // A hub restart leaves no run waiting for an end that will never come.

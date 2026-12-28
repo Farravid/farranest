@@ -439,7 +439,7 @@ func (s *Server) decorate(n *notify.Notification) {
 		}
 	}
 	if len(parts) > 0 {
-		n.Message += "\nTras: " + strings.Join(parts, "; ") + "."
+		n.Message += "\nAfter: " + strings.Join(parts, "; ") + "."
 	}
 }
 

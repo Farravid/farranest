@@ -634,7 +634,7 @@ func (s *Server) reviewDecide(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	s.Audit.Record(r.Context(), c.actor(), "review."+verb, fmt.Sprintf("review:%d", id), map[string]string{
-		"ack": "Visto", "undo": "Removed (it will not be added again)", "approve": "Aprobado", "reject": "Rechazado"}[verb]+": "+it.Title, nil)
+		"ack": "Seen", "undo": "Removed (it will not be added again)", "approve": "Approved", "reject": "Rejected"}[verb]+": "+it.Title, nil)
 	writeJSON(w, 200, it)
 }
 
