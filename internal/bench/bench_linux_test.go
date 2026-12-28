@@ -281,7 +281,9 @@ func (w *world) watchdog(e *End, failure *string) {
 	for _, i := range w.incidents() {
 		for _, d := range i.Diagnoses {
 			e.Answer += strings.Join([]string{d.Summary, d.Cause, d.Recommendation}, "\n") + "\n"
-			if d.State == "failed" {
+			// An app that falls over and gets up closes its alert before
+			// anybody looks: the model was not asked.
+			if d.State == "failed" && d.Error != vigilante.ErrClosed {
 				*failure = d.Error
 			}
 		}

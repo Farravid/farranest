@@ -292,7 +292,7 @@ const settled = 5 * time.Minute
 const (
 	errLimit  = "the hourly limit of diagnoses was reached"
 	errLost   = "Farranest could not read the incident or keep the diagnosis"
-	errClosed = "the alert closed before the diagnosis"
+	ErrClosed = "the alert closed before the diagnosis"
 	errAgain  = "the alert opened again"
 	errOver   = "The alert is still open after what was tried: a person has to look at it"
 )
@@ -517,7 +517,7 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, kind string, failed *i
 		}
 		if in.EndedAt != nil {
 			// Nothing to diagnose, unless it opens again.
-			v.later(ctx, []int64{id}, kind, errClosed)
+			v.later(ctx, []int64{id}, kind, ErrClosed)
 			continue
 		}
 		in.raw = raw
