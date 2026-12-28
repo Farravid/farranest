@@ -11,7 +11,7 @@ This page compares against Diun 4.34.0 (2026-11-19), from its [documentation](ht
 | Diun feature | Farranest | Notes |
 |---|---|---|
 | Watch tags or digests and report changes | Yes | |
-| Include and exclude tag filters | Yes | `farranest.update.pattern` and semver constraints. |
+| Include and exclude tag filters | Partial | `farranest.update.pattern` and semver constraints say which tags to include. There is no exclude filter. |
 | Scheduled checks without an external cron | Yes | Time window and cycles. |
 | Providers: Docker, Containerd, Kubernetes, Swarm, Nomad, Dockerfile, file | Partial | Docker only. |
 | Override the image's OS and architecture | No | |

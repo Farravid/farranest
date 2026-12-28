@@ -16,8 +16,8 @@ This page compares against WUD 9.12.0 (2026-12-26), from its [repository](https:
 | 30+ notification and automation triggers | Partial | ntfy, webhook, shoutrrr services. |
 | Automatic update (pull and recreate) | Yes | Through a commit, the host's compose file, or in place. |
 | Registry webhooks that trigger a check | No | |
-| Tag filters: semver, regex, include/exclude, pinning | Yes | `semver`, `pattern`, `pinned` and `digest` strategies. |
-| Reads `wud.*` labels | Yes | |
+| Tag filters: semver, regex, include/exclude, pinning | Partial | `semver`, `pattern`, `pinned` and `digest` strategies. A pattern says which tags to include. There is no exclude filter, but you can skip one version by hand. |
+| Reads `wud.*` labels | Partial | `wud.watch`, `wud.tag.include` and `wud.trigger.include`. Not `wud.tag.exclude` or `wud.tag.transform`. |
 | Web UI and REST API | Yes | |
 | Prometheus metrics, Grafana | Partial | The [metrics endpoint](../../prometheus/) counts pending updates. No Grafana dashboard. |
 | Authentication with roles and OIDC | Yes | |
@@ -35,4 +35,4 @@ A minimum age before an update applies on its own, release notes, a risk estimat
 
 ## Moving from WUD
 
-Farranest reads `wud.watch`, `wud.tag.include`, `wud.tag.transform` and `wud.trigger.include`, so containers keep their settings. Update checking is off until you turn it on under *Settings → Update policy*.
+Farranest reads `wud.watch`, `wud.tag.include` and `wud.trigger.include`, so containers keep those settings. Update checking is off until you turn it on under *Settings → Update policy*.

@@ -1,9 +1,9 @@
 ---
 title: Farranest and Beszel
-description: Farranest works alongside Beszel. What matches, and what does not.
+description: Farranest replaces Beszel. What matches, and what does not.
 ---
 
-**Works alongside [Beszel](https://github.com/henrygd/beszel).** Both use a hub with an agent on each machine. Farranest has no history per container and reads no disk throughput, ZFS or btrfs pool health, fan or battery, so keep Beszel if you watch those.
+**Replaces [Beszel](https://github.com/henrygd/beszel).** Both use a hub with an agent on each machine, and show its metrics with history, its containers, its disks and its alerts. Keep Beszel if you need history per container, ZFS or btrfs pool health, fans, batteries or an Intel GPU.
 
 This page compares against Beszel 0.21.2 (2026-11-12), from its [README](https://github.com/henrygd/beszel#readme), [notification docs](https://beszel.dev/guide/notifications/) and [release notes](https://github.com/henrygd/beszel/releases). The version in brackets is the release that added the feature.
 
@@ -12,7 +12,7 @@ This page compares against Beszel 0.21.2 (2026-11-12), from its [README](https:/
 |---|---|---|
 | Hub plus one agent per system | Yes | |
 | CPU, memory, swap, disk usage, network, load, temperature | Yes | The temperature is the CPU's, each GPU's and each disk's, not every sensor on the board. On Linux, memory pressure too. |
-| Disk I/O | No | |
+| Disk I/O | Partial | Live read and write speed of each disk, no history. |
 | Per-container CPU, memory and network with history | Partial | Live figures only, no history. |
 | Docker **and Podman** | Partial | Docker only. |
 | NVIDIA and AMD GPU (usage, power) | Yes | NVML for NVIDIA, sysfs for AMD, including APUs with shared memory. |
@@ -27,7 +27,7 @@ This page compares against Beszel 0.21.2 (2026-11-12), from its [README](https:/
 | Container health alerts with a log excerpt (0.19) | Yes | A failing healthcheck, a stopped container, a restart loop and an out-of-memory kill each open an alert with the last log lines. |
 | Container image update flag (0.20) | Yes | Farranest also shows release notes and applies the update. See [What's Up Docker](../wud/). |
 | List of pending package updates (0.21) | Partial | apt only. It also shows whether a reboot is pending and what the automatic updates installed. Beszel reads more package managers. |
-| Alerts per metric | Partial | Thresholds on a windowed average, with severity, for CPU, memory, memory pressure, swap, disk, CPU and GPU temperature and GPU memory. Beszel also alerts on load, bandwidth, I/O wait and steal time. |
+| Alerts per metric | Partial | Thresholds on a windowed average, with severity, for CPU, memory, memory pressure, swap, disk, CPU and GPU temperature, GPU usage and GPU memory. Beszel also alerts on load, bandwidth, I/O wait and steal time. |
 | Quiet hours for alerts (0.17) | Yes | A daily span when only critical notices reach people; the rest arrive as one summary when it ends. |
 | Notifications through shoutrrr | Yes | The same library. Plus ntfy and a signed webhook. |
 | Network monitors that run from each agent, compared across systems (0.20, 0.21) | Partial | HTTP, TCP, ping and DNS checks, with TLS certificate expiry alerts and a DNS server of your choice, and each runs from the hub or from one machine you choose. Results are not compared across systems. |
@@ -35,10 +35,6 @@ This page compares against Beszel 0.21.2 (2026-11-12), from its [README](https:/
 | OAuth / OIDC | Yes | |
 | Automatic backup of the hub to disk or S3 | Partial | [Automatic copies](../../farranest-backup/) of the database to a folder. No S3. |
 | Metric retention | Yes | 1 min for 48 hours, 15 min for 30 days, 1 hour for a year. |
-
-## Using both
-
-Run Beszel for container history and hardware readings, and Farranest for uptime checks, updates and backups. Each has its own agent.
 
 ## What Farranest adds
 

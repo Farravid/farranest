@@ -10,13 +10,13 @@ This page compares against Portainer CE 2.45.6 LTS (2026-12-17), from its [READM
 | Feature | Farranest | Portainer CE | Dockge | Notes |
 |---|---|---|---|---|
 | Create and delete Compose stacks | No | Yes | Yes | |
-| Edit a compose file in the browser | Partial | Yes | Yes | Farranest edits existing files of an app: it shows the difference, applies it and puts the old file back if the app fails. |
+| Edit a compose file in the browser | Partial | Yes | Yes | Farranest has no editor. Its AI, or an API key with `admin`, changes an existing file, shows the difference and puts the old file back if the app fails. Off until you allow it on each machine. |
 | Start, stop and restart | Yes | Yes | Yes | Farranest acts on containers, Dockge on whole stacks. |
 | Create, duplicate and remove single containers | No | Yes | No | |
 | Container logs | Yes | Yes | Yes | |
 | CPU and memory per container | Yes | Yes | No | |
 | Shell in the browser | No | Yes | Yes | Dockge's console is off by default since 1.5.0. |
-| Pull, build and remove images | Partial | Yes | Partial | Farranest removes unused images on its own host only. Dockge pulls a stack's images. |
+| Pull, build and remove images | Partial | Yes | Partial | Farranest pulls images when it updates, and removes dangling images on its own host only. Dockge pulls a stack's images. |
 | Manage volumes and networks | No | Yes | No | |
 | Tell you that an image has an update | Yes | No | No | In Portainer this indicator is part of the Business Edition. |
 | Update a stack's images | Yes | Yes | Yes | By hand in Portainer and Dockge. Farranest can also do it by itself, according to the policy you set. |

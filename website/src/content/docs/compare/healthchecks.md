@@ -19,7 +19,7 @@ This page compares against Healthchecks 5.1 (2026-12-14), from its [README](http
 | Start signal and job duration | No | For push monitors. Farranest does record the duration of its own tasks. |
 | Job output stored with the ping | No | The body of a push is not read. |
 | 25+ notification integrations | Partial | ntfy, a signed webhook and the services supported by [shoutrrr](https://github.com/nicholas-fedor/shoutrrr). |
-| Weekly and monthly reports | Partial | Monthly only. |
+| Weekly and monthly reports | Yes | A weekly summary of alerts and changes, when there is something to tell, and a monthly availability report, off by default. |
 | Hourly or daily reminders while a check is down | No | |
 | Public status badges | No | Farranest has a [status page](../../status-page/) instead. |
 | Projects with their own team members | No | Farranest has users with permissions, but one shared set of monitors. |

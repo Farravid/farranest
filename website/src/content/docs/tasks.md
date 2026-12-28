@@ -13,7 +13,6 @@ Open **Tasks**, add a task, choose the machine, write the script and choose when
 
 - On a calendar, such as every day at 03:00.
 - Every so often.
-- After another task.
 - At boot.
 - When a folder stops being empty.
 - Only by hand.

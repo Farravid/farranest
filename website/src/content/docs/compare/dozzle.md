@@ -10,7 +10,7 @@ This page compares against Dozzle 11.6.7 (2026-12-25), from its [README](https:/
 | Dozzle feature | Farranest | Notes |
 |---|---|---|
 | Live container logs in the browser | Yes | |
-| Text search in logs | Yes | Farranest can also limit a search to a time range. |
+| Text search in logs | Yes | The built-in AI and MCP clients can also limit a search to a time range. |
 | Regex search | No | |
 | SQL queries on logs | No | |
 | Several logs on one screen | No | One container at a time. |

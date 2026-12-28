@@ -6,6 +6,12 @@
     "page": "uptime-kuma"
   },
   {
+    "name": "Beszel",
+    "does": "Server and container metrics",
+    "feature": "Machines and containers",
+    "page": "beszel"
+  },
+  {
     "name": "What's Up Docker",
     "does": "Container image update watcher",
     "feature": "Updates",
@@ -18,6 +24,12 @@
     "page": "diun"
   },
   {
+    "name": "Watchtower",
+    "does": "Automatic container updates",
+    "feature": "Updates",
+    "page": "watchtower"
+  },
+  {
     "name": "WatchYourLAN",
     "does": "New devices on the LAN",
     "feature": "Network",
@@ -28,5 +40,11 @@
     "does": "Web UI for restic",
     "feature": "Backups",
     "page": "backrest"
+  },
+  {
+    "name": "Cronicle",
+    "does": "Scheduled scripts",
+    "feature": "Tasks",
+    "page": "cronicle"
   }
 ]

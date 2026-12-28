@@ -92,12 +92,15 @@ Farranest does the job people install these tools for. Each comparison also list
 | Tool | What it does | Details |
 |---|---|---|
 | Uptime Kuma | Uptime monitoring and status pages | [Comparison](https://farravid.github.io/farranest/compare/uptime-kuma/) · [Import](https://farravid.github.io/farranest/migrate-uptime-kuma/) |
+| Beszel | Server and container metrics | [Comparison](https://farravid.github.io/farranest/compare/beszel/) |
 | What's Up Docker | Container image update watcher | [Comparison](https://farravid.github.io/farranest/compare/wud/) |
 | Diun | Image update notifications | [Comparison](https://farravid.github.io/farranest/compare/diun/) |
+| Watchtower | Automatic container updates | [Comparison](https://farravid.github.io/farranest/compare/watchtower/) |
 | WatchYourLAN | New devices on the LAN | [Comparison](https://farravid.github.io/farranest/compare/watchyourlan/) |
 | Backrest | Web UI for restic | [Comparison](https://farravid.github.io/farranest/compare/backrest/) |
+| Cronicle | Scheduled scripts | [Comparison](https://farravid.github.io/farranest/compare/cronicle/) |
 
-It also works alongside Beszel, Scrutiny, Dozzle, Healthchecks, NetAlertX, Portainer, Dockge and start pages such as Homepage. See [Compare](https://farravid.github.io/farranest/compare/), including [similar panels](https://farravid.github.io/farranest/compare/similar/).
+It also works alongside Scrutiny, Dozzle, Healthchecks, NetAlertX, Portainer, Dockge and start pages such as Homepage. See [Compare](https://farravid.github.io/farranest/compare/), including [similar panels](https://farravid.github.io/farranest/compare/similar/).
 
 ## Documentation
 

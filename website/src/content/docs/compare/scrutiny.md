@@ -12,9 +12,9 @@ This page compares against Scrutiny 0.11.0 (2026-12-16), from its [README](https
 | Automatic detection of drives | Yes | SATA, SAS, NVMe and eMMC. Linux only. |
 | Thresholds based on real-world failure rates | No | |
 | Alert when SMART reports a failure | Yes | |
-| Alert when attributes get worse | Partial | Fixed rules: a rise within 24 hours in reallocated, pending or uncorrectable sectors, media errors or CRC errors; wear of 90 % or more; a failed self-test. |
+| Alert when attributes get worse | Partial | Fixed rules: a rise within 24 hours in reallocated, pending or uncorrectable sectors, media errors or CRC errors; wear of 90 % or more on NVMe and eMMC; a failed self-test. |
 | Thresholds you can change per drive | No | |
-| History of SMART attributes | Yes | One year. |
+| History of SMART attributes | Partial | One year of temperature and of the counters that signal damage. The web UI charts only the temperature. |
 | Temperature history | Yes | No alert on disk temperature. |
 | Total bytes read and written | Partial | NVMe drives only, as the data units the drive reports. |
 | RAID controllers supported by smartctl | Partial | Only the drives that `smartctl --scan-open` finds by itself. You cannot add one by hand. |

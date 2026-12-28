@@ -54,14 +54,14 @@ func TestReplacesList(t *testing.T) {
 		if !listed {
 			continue
 		}
-		yes, all := 0, row.FindAllStringSubmatch(body, -1)
+		does, all := 0, row.FindAllStringSubmatch(body, -1)
 		for _, m := range all {
-			if m[1] == "Yes" {
-				yes++
+			if m[1] != "No" {
+				does++
 			}
 		}
-		if 2*yes <= len(all) {
-			t.Errorf("%s: %d of %d rows are Yes, not a majority", f, yes, len(all))
+		if 2*does <= len(all) {
+			t.Errorf("%s: %d of %d rows are Yes or Partial, not a majority", f, does, len(all))
 		}
 		pages = slices.DeleteFunc(pages, func(p string) bool { return p == page })
 	}

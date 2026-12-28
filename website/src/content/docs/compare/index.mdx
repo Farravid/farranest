@@ -9,7 +9,7 @@ These pages compare feature by feature, from each project's own documentation or
 
 ## Replaces
 
-Farranest does the job people install the tool for, and most rows of its table are a "Yes". The rows that are not stay in the table: check them before you switch.
+Farranest does the job people install the tool for, and most rows of its table are a "Yes" or a "Partial". What is missing stays in the table: check it before you switch.
 
 <table>
   <thead>
@@ -32,7 +32,6 @@ Running both makes sense, for what the last column names.
 
 | Tool | What it does | What it adds to Farranest |
 |---|---|---|
-| [Beszel](beszel/) | Server and container metrics | Container history, disk I/O, ZFS, fans and batteries |
 | [Scrutiny](scrutiny/) | Disk health | Failure thresholds based on real-world failure rates |
 | [Dozzle](dozzle/) | Container log viewer | Searching and alerting on logs |
 | [Healthchecks](healthchecks/) | Cron job monitoring | Cron schedules for pings, and watching Farranest from outside |
@@ -42,9 +41,7 @@ Running both makes sense, for what the last column names.
 
 ## Other comparisons
 
-- [Watchtower](watchtower/), archived: Farranest updates containers too, without several of its features.
-- [Cronicle](cronicle/), at end of life: Farranest runs scheduled scripts, without most of Cronicle's features.
-- [Similar panels](similar/): other all-in-one homelab dashboards, and when to pick each.
+[Similar panels](similar/) are other all-in-one homelab dashboards, and when to pick each.
 
 The guide to [scheduled tasks](../tasks/) says which systemd timer options Farranest writes.
 
