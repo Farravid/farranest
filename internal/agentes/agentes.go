@@ -313,7 +313,7 @@ func (r *Runner) newLoop(p perfiles.Profile, mode perfiles.Mode, c perfiles.Call
 		return l
 	}
 	for _, d := range r.Tools.Defs(l.who) {
-		if slices.Contains(mode.Tools, d.Name) && !d.Effect {
+		if (slices.Contains(mode.Tools, d.Name) || len(mode.Tools) > 0 && mcp.Outside(d.Name)) && !d.Effect {
 			l.reads[d.Name] = true
 			l.defs = append(l.defs, llm.ToolDef{Name: d.Name, Description: d.Description, Schema: d.Schema})
 		}
@@ -374,7 +374,7 @@ func (l *loop) End(_ context.Context, m llm.Msg, _ error) {
 
 func (l *loop) Do(ctx context.Context, calls []llm.ToolCall) (results []llm.Msg, wait bool) {
 	for _, tc := range calls {
-		res := l.call(ctx, tc)
+		res := l.call(ctx, &tc)
 		l.steps = append(l.steps, perfiles.Step{Tool: tc.Name, Args: string(tc.Args), Result: res})
 		results = append(results, llm.Msg{Role: "tool", CallID: tc.ID, Name: tc.Name, Text: res, Kept: l.effects[tc.Name], Failed: l.uses[len(l.uses)-1].Note != ""})
 	}
@@ -398,7 +398,7 @@ func (l *loop) checked(check func(answer string, toolsUsed []string) string) fun
 }
 
 // call runs one tool and returns what the model reads.
-func (l *loop) call(ctx context.Context, tc llm.ToolCall) string {
+func (l *loop) call(ctx context.Context, tc *llm.ToolCall) string {
 	var args map[string]any
 	if len(tc.Args) > 0 && json.Unmarshal(tc.Args, &args) != nil {
 		l.use(tc.Name, "error: arguments are not JSON")
@@ -407,6 +407,9 @@ func (l *loop) call(ctx context.Context, tc llm.ToolCall) string {
 	switch {
 	case l.reads[tc.Name]:
 		res, err := l.r.Tools.Invoke(ctx, l.who, tc.Name, args)
+		if res.Sent != nil {
+			tc.Args = res.Sent // the activity shows what went out
+		}
 		switch {
 		case err != nil:
 			l.use(tc.Name, fmt.Sprintf("error: %s", err))

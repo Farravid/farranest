@@ -41,6 +41,7 @@ import (
 	"github.com/farravid/farranest/internal/newversion"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
+	"github.com/farravid/farranest/internal/outside"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/proxmox"
 	"github.com/farravid/farranest/internal/report"
@@ -99,6 +100,8 @@ type Server struct {
 	Report *report.Monthly
 	// Map is the homelab map's diagrams; nil hides its routes.
 	Map *diagrams.Service
+	// Outside nil hides its routes.
+	Outside *outside.Service
 	// HouseReview nil hides its routes.
 	HouseReview *housereview.Service
 	// Pilot is the autopilot's gate (phase 8): flows that act on their own

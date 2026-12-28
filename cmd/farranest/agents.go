@@ -12,7 +12,6 @@ import (
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/fleet"
-	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/memory"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
@@ -63,7 +62,7 @@ func aiDestinations(set *settings.Service) []outbound.Destination {
 // "Agents and profiles" and "Watchdog"): while it has an incident
 // in hand the pilot's rule waits; a person's "no" to an action an agent
 // asked for is a correction of that agent; the brake goes to its activity.
-func newVigilante(st *store.Store, doer caller.Doer, agents *agentes.Runner, prof *perfiles.Store, tools *mcp.Server, pl *pilot.Pilot, mem *memory.Memory,
+func newVigilante(st *store.Store, doer caller.Doer, agents *agentes.Runner, prof *perfiles.Store, tools agentes.Tools, pl *pilot.Pilot, mem *memory.Memory,
 	fl *fleet.Fleet, hub *events.Hub, log *slog.Logger) *vigilante.Vigilante {
 	agents.Tools, agents.Pilot = tools, pl
 	v := &vigilante.Vigilante{DB: st.DB, Doer: doer, Agents: agents, Subscribe: hub.Subscribe, Publish: hub.Publish,

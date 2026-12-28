@@ -192,6 +192,7 @@ agentdist.go            agent binaries the hub serves for download
 | `internal/notify` | ntfy, webhook and shoutrrr channels, per-channel queues and retries, Farranest's own heartbeat. |
 | `internal/oui` | IEEE OUI registries bundled in the binary, MAC → vendor. |
 | `internal/outbound` | Registry and HTTP client for every connection Farranest starts; airgap mode; `IsLocal`. |
+| `internal/outside` | Tools of MCP servers that people add: client, pinning, outgoing filter. |
 | `internal/overview` | Each person's Overview layout. |
 | `internal/perfiles` | Profiles of the AI agents: modes, prompts (criteria and contracts), versions, activity, budget. |
 | `internal/pilot` | Autopilot: detectors, policy, apply, verify, undo, digest. |
@@ -1666,7 +1667,7 @@ else decides it (`internal/mcp/class.go`):
 |---|---|---|
 | `look` | runs | everything that only reads, `check_monitor`, and `check_from_machine` to a literal private IPv4 or loopback address (tcp, ping, or the root of a web address) |
 | `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix`, `create_monitor`, `edit_monitor`, `set_monitor_state`, `create_service`, `edit_service`, `set_service_state`, `decide_discovered`, `scan_services`, `stop_ignoring`, `edit_machine`, `set_thresholds`, `mark_guest_power`, `mute_incident`, `edit_app_config` when the agent says it needs nobody ([below](#changing-an-apps-files)), `undo_change` when nothing changed later in the target or in what moves with it (below), and it loses nothing and is no setting |
-| `ask` | a card the person confirms | everything else |
+| `ask` | a card the person confirms | everything else, and every [outside tool](#outside-tools) that does not declare that it only reads |
 
 - The class may depend on the arguments (`ClassOf`) or on what Farranest knows of the
   target (`Asks`: `revert_update` asks unless the run is the container's last, is not itself
@@ -1882,6 +1883,43 @@ diagnosis. The resource of a note is the incident's monitor.
 - **Trust**: routes that write are `.person()`, and no tool writes notes. The pilot
   never reads them, so a note cannot change the class or the policy of an action.
 - `Sweep` deletes the notes of a monitor 30 days after it finds the monitor deleted.
+
+### Outside tools
+
+`internal/outside` lets the agents use tools of MCP servers that an administrator adds in
+Settings › AI (`outside_servers`, `outside_tools`). Streamable HTTP only: stdio would run a
+program inside Farranest's container. `outside.Service` wraps the MCP server of the house:
+`Defs`, `Judge` and `Invoke` take the outside tools themselves and pass the rest on. The MCP
+that Farranest serves does not offer them.
+
+- **Name**: `<server>__<tool>`. No tool of the house carries `__`, so none can be
+  impersonated, and `mcp.Outside(name)` tells them apart.
+- **Pinned**: `approved` keeps the title, description, arguments and `readOnlyHint` the person
+  approved, and that copy is what the model reads. `Test` lists the tools again, and so does
+  every call before it sends anything: if the definition is not the approved one, the tool goes
+  off until a person approves the new version. `PUT …/tool` carries the mark of what the
+  person had on screen and answers 409 when it is no longer that.
+- **Per agent**: each tool is off until it is given to an agent. A tool without `readOnlyHint` can
+  only be given to the assistant, only an administrator's chat gets it, and it is always `ask`.
+  The arguments of its card are the filtered ones, exactly what will be sent.
+- **What goes out** (`filter.go`): only arguments the approved schema declares, up to 2000 bytes.
+  `redact.Text` takes the secrets out, and then addresses, e-mails, own domains and names of
+  machines become `[address]`, `[email]`, `[host]` and `[machine]`. The call is withheld, and the
+  agent told why, when nothing useful is left, when it carries encoded text or when the names
+  cannot be read. `Result.Sent` is what went out, and it replaces the arguments in the
+  conversation and in the activity.
+- **What comes back**: up to 1 MiB and 20 s, through `llm.Wrap`. A conversation that has an outside
+  tool counts as having read outside data from its first step, because the model reads the
+  server's description.
+- **Network**: through `internal/outbound`, optional unless the server is at home. No redirect is
+  followed. `Home` is decided when the address is saved, and each connection checks that the IP is
+  still on that side, so a server of the internet cannot point its name at the house. With a
+  proxy, the proxy resolves the name and this check does not apply.
+- **Down**: its tool answers that it is not there, and for one minute no call tries it again. The
+  list of tools comes from the database, so no agent waits for a server to start.
+- **Secrets**: token and headers are sealed together in the field `outside.<id>`. The API gives
+  only `hasToken` and the names of the headers. Another address drops them and turns every tool off.
+- **Memory**: an answer from outside is neither the proof of a note nor copied as its cause.
 
 ### Agents and profiles
 
@@ -2391,7 +2429,7 @@ Outbound connections page in Settings lists this same registry, so it is not
 documentation but what the code uses.
 
 - **Optional** (cut by airgap): weather, image registries, GitHub release
-  notes, external AI servers.
+  notes, external AI servers, MCP servers on the internet.
 - **Not optional**: destinations the person configured that are theirs (their
   git forge, ntfy, webhook and shoutrrr servers, a Proxmox VE at home; one
   on a public address is optional). Farranest's own heartbeat to
@@ -2546,7 +2584,7 @@ network and must not be exposed to the internet.
 `FARRANEST_DEMO=1` fills an empty database with a plausible homelab and
 replaces real probes with a simulator (`internal/demo`); nothing leaves the
 machine. Sign in as `admin` / `farranest-demo`. The chat uses a scripted
-provider that calls the real tools.
+provider that calls the real tools. Its outside server is scripted too.
 
 `dist/` also works as static files without the binary: if
 `/api/v1/bootstrap` does not answer JSON, the frontend starts an in-browser

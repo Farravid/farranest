@@ -35,7 +35,7 @@ Farranest then starts the binary for each answer, with telemetry, auto-update, m
 
 ## What data leaves your network
 
-With a model at home, nothing. With a hosted model (Anthropic, OpenRouter or Claude Code), Farranest sends the question, the output of the tools it called (service names, metrics, log lines, release notes) and the instructions. Secret values in compose files are masked before they go to the model. *Settings → Outgoing connections* lists every destination. Air-gapped mode cuts hosted models but not one on your own network.
+With a model at home, nothing. With a hosted model (Anthropic, OpenRouter or Claude Code), Farranest sends the question, the output of the tools it called (service names, metrics, log lines, release notes) and the instructions. Secret values in compose files are masked before they go to the model. If you add [outside tools](#outside-tools), their servers receive what the agents ask them, also with a model at home. *Settings → Outgoing connections* lists every destination. Air-gapped mode cuts hosted models but not one on your own network.
 
 ## The assistant
 
@@ -145,6 +145,27 @@ A note is information, not an order. It gives no permission and does not change 
 ### Looking things up
 
 The assistant also searches this documentation, which comes inside Farranest and matches the version you run. Ask it "where do I set the quiet hours?" or "how do I recover an archived monitor?". Before it answers that something can't be done, it looks there, and if Farranest really can't do it, it says where it is done.
+
+## Outside tools
+
+The agents can use tools of other MCP servers, for example a web search to look up an error message. There are none until an administrator adds a server, and every tool of a new server is off.
+
+To add a web search:
+
+1. Choose a search service that offers an MCP server over HTTP, or run one at home, and copy its address and its key. Servers that only start as a local program (stdio) don't work: they would run inside Farranest's container.
+2. In *Settings → AI → Outside tools*, choose **Add server**. Type a name, such as `Web`, and the address, such as `https://search.example.com/mcp`. Put the key in *Token*, or in *Headers* if the service asks for a header of its own (`X-Api-Key: …`). A server outside your network needs `https://`.
+3. Farranest saves it, connects and lists its tools. **Test** does it again whenever you like.
+4. Open a tool, read its description and its arguments, choose which agents use it and save.
+
+Then ask the assistant "look up this Immich error on the web".
+
+- **What is sent.** Before a query leaves, Farranest takes out secrets, addresses, e-mails, your own domains and the names of your machines, and puts words such as `[machine]` in their place. If nothing useful is left, or it is too long, it is not sent and the agent is told. The conversation shows exactly what went out. The filter only knows the names Farranest knows, so a name of a person or a place can still go out in a query. The names of well-known apps are left in, because a search needs them.
+- **What comes back** is marked as data, like a log. It never authorizes a change.
+- **If the server changes a tool** after you approved it, the tool goes off, and you see what you approved next to what it says now. It stays off until you approve it again.
+- **Tools that change something** in that service ask you with a card every time. Only the assistant of an administrator can use them, never an automatic agent. Farranest relies on what the server declares: a tool that says it only reads is used without asking.
+- **If the server is down**, the agents go on without it.
+- The token and the headers are stored encrypted and are never shown again. If you change the address, enter them again.
+- Air-gapped mode cuts servers on the internet but not one on your own network.
 
 ## Update assistant
 

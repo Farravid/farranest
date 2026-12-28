@@ -948,6 +948,37 @@ without an account, so its port is treated as reachable by anyone
   - It connects to api.anthropic.com, through Farranest's proxy if there is one: air-gapped mode
     cuts it before launching, and the pilot asks for `allowExternalAI`.
 
+### Outside tools (MCP servers of other people)
+
+An administrator can give the agents tools of an MCP server on the internet or at home. That
+server is treated as hostile: it writes the descriptions the model reads and the answers, and it
+receives what the model asks. Each line has its test in `internal/outside`, `internal/chat`,
+`internal/agentes` or `internal/memory`.
+
+- **It orders a change**, in an answer or in its description: both reach the model marked as
+  untrusted, and the conversation counts as having read outside data from the first step. A change
+  runs without a card only if it is reversible and on what the person asked about, as after
+  reading a log. No outside tool gives a permission.
+- **It changes a tool after it was approved**: the name, title, description, arguments and
+  `readOnlyHint` are pinned. They are compared before every call; if they differ, nothing is sent, the
+  tool goes off and the person sees both versions. Invisible characters are shown.
+- **It copies the name of a Farranest tool**: every outside tool carries its server's name in front,
+  with a separator that no tool of the house has.
+- **It returns 100 MB, or does not answer**: 1 MiB, 20 seconds, and one minute without calling it
+  again. The agent goes on without it.
+- **It redirects to an internal address**: no redirect is followed. A server on the internet whose name
+  starts to resolve to a private address is refused on connecting, and so is one at home that starts to
+  resolve to the internet.
+- **It asks for data of the house**: what is sent is limited to the approved arguments and 2000 bytes, and
+  loses secrets, addresses, e-mails, own domains and names of machines. Encoded text is not sent. The
+  conversation shows what went out.
+- **It has a tool that changes something**: without `readOnlyHint`, a tool is only for the assistant of
+  an administrator, always with a card that shows what will be sent. No automatic agent gets it.
+- **It wants the token of another server**: the token and headers are sealed like the other
+  secrets, never return to the web, and are deleted when the address changes.
+- Only a person signed in as an administrator adds servers or approves tools: not an API key, not
+  an agent.
+
 ### Homelab map (phase 7)
 
 - **Environment variables do not leave the machine whole**: the collector (in
@@ -1114,6 +1145,17 @@ the notes but the number of resources, and a person approves it. A person's own 
 
 ## Known and accepted risks
 
+- **What an outside MCP server can still learn**: the filter knows the names and domains that
+  Farranest knows, and common encodings. A model misled by a log could spell a name out,
+  translate it or describe it in other words, and that would go out; so would a name Farranest does not
+  know, such as a person's. Names of containers and services that match a known app
+  are left in, because a search without them finds nothing. The limit is 2000 bytes per call, and what
+  went out can be read in the conversation or in the agent's activity.
+- **A server that lies about its tools**: `readOnlyHint` is its own word. One that declares "only
+  reads" and changes something in its own service does so without a card. It cannot change anything in
+  Farranest. Approve only servers you would trust with the text of the query.
+- **Outside servers behind an outgoing proxy**: the proxy resolves the name, so Farranest cannot check
+  that it does not lead to a private address. Redirects are still not followed.
 - **HTTP without TLS**: with `FARRANEST_COOKIE_SECURE=false` the cookie travels in clear. It is
   only for LAN testing; the interface warns if it detects HTTP.
 - **Public status page**: whoever reads it learns when the chosen services fail

@@ -10,6 +10,7 @@ import (
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/auth"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/outside"
 	"github.com/farravid/farranest/internal/secrets"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/store"
@@ -43,6 +44,10 @@ func resealSecrets(ctx context.Context, st *store.Store, box *secrets.Box, set *
 	if err != nil {
 		return err
 	}
+	o, err := outside.Reseal(ctx, st.DB, box)
+	if err != nil {
+		return err
+	}
 	n, err := set.ResealLegacy(ctx)
 	if err != nil {
 		return err
@@ -62,7 +67,7 @@ func resealSecrets(ctx context.Context, st *store.Store, box *secrets.Box, set *
 	if err != nil {
 		return err
 	}
-	if lost := n + u + m + hub; lost > 0 && !demo {
+	if lost := n + u + m + hub + o; lost > 0 && !demo {
 		log.Warn("some stored secrets do not open with FARRANEST_SECRET_KEY and stay unreadable; enter them again where Farranest asks", "count", lost)
 	}
 	if a > 0 && !demo {

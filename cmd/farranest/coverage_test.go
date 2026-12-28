@@ -29,7 +29,7 @@ var noTool = map[string][]string{
 	"gives access to Farranest: only a person does": {"usersList", "usersCreate", "usersDelete", "keysList", "keysCreate", "keysDelete",
 		"machineApprove", "machineReject", "agentsEnroll", "mapToken", "mapPage"},
 	"an approval is a person's yes, so no assistant gives it": {"approvalsApprove", "approvalsReject", "reviewDecide"},
-	"carries or decides where credentials go": {"providersPut", "aiConnsCreate", "aiConnsUpdate", "aiConnsDelete", "aiConnsTest", "proxmoxSettingsPut", "proxmoxTest",
+	"carries or decides where credentials go": {"providersPut", "aiConnsCreate", "aiConnsUpdate", "aiConnsDelete", "aiConnsTest", "outsideList", "outsideCreate", "outsideUpdate", "outsideDelete", "outsideTest", "outsideTool", "proxmoxSettingsPut", "proxmoxTest",
 		"reposCreate", "reposInit", "selfBackupDownload"},
 	"sets what Farranest does without asking, or whom it tells": {"settingsPut", "notificationsGet", "notificationsPut", "notificationsPreview", "notificationsTest",
 		"networkSettingsPut", "updatesPolicy", "updatesSettingsPut", "pilotPut", "pilotRun", "pilotDigestSend", "statusPagePut", "notificationsReport"},

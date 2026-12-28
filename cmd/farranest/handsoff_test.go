@@ -201,7 +201,7 @@ var touchesNothing = set(
 	"notificationsPreview notificationsTest networkSettingsPut updatesSettingsPut proxmoxSettingsPut proxmoxTest statusPagePut",
 	"providersPut mapRegenerate mapToken kumaImportPreview handsOffSet handsOffRemove",
 	// The assistants themselves, their skills and the chat.
-	"aiConnsCreate aiConnsUpdate aiConnsDelete aiConnsTest skillsCreate skillsUpdate skillsDelete skillsEnable agentsUpdate",
+	"aiConnsCreate aiConnsUpdate aiConnsDelete aiConnsTest outsideCreate outsideUpdate outsideDelete outsideTest outsideTool skillsCreate skillsUpdate skillsDelete skillsEnable agentsUpdate",
 	"agentsRestore pilotPut pilotRun pilotDigestSend mcpPost mcpDelete chatCreate chatDeleteAll chatRename chatDelete chatSend",
 	"chatDecide chatStop chatContinue chatSeen houseReviewRun houseReviewKnow houseReviewUnknow",
 	"notesCreate notesUpdate notesAccept notesDelete learnedSkillDecide",

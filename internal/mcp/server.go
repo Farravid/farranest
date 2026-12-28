@@ -414,7 +414,16 @@ type Result struct {
 	Untrusted []string
 	// Trusted: guidance, not data from outside (see ForModel).
 	Trusted bool
+	// Sent are the arguments as an outside server received them, when they left the house.
+	Sent json.RawMessage
 }
+
+// OutsideMark separates, in the name of an outside tool, its server from its
+// own name. No tool of Farranest carries it, so none can be taken for one.
+const OutsideMark = "__"
+
+// Outside: the tool belongs to somebody else's server (internal/outside).
+func Outside(name string) bool { return strings.Contains(name, OutsideMark) }
 
 // ErrTool is an unknown tool or invalid arguments.
 type ErrTool struct{ Msg string }

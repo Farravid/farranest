@@ -1342,6 +1342,112 @@ a.ov-map__name:hover {
     width: 100%;
   }
 }
+/* Settings › AI: the tools of an outside server. */
+.outside-tools {
+  border-top: 1px solid var(--line);
+  padding: var(--s-1) 0;
+}
+.outside-tool > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-height: var(--row-h);
+  padding: 0 var(--s-4);
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+.outside-tool > summary::-webkit-details-marker {
+  display: none;
+}
+.outside-tool > summary:hover {
+  background: var(--surface-2);
+}
+.outside-tool__chev {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--text-3);
+}
+.outside-tool[open] .outside-tool__chev {
+  transform: rotate(90deg);
+}
+.outside-tool__name {
+  overflow-wrap: anywhere;
+}
+.outside-tool__state {
+  margin-left: auto;
+  text-align: right;
+  color: var(--text-3);
+}
+.outside-tool[data-state='on'] .outside-tool__state {
+  color: var(--text);
+}
+.outside-tool[data-state='changed'] .outside-tool__state {
+  color: var(--warn);
+}
+.outside-tool__body {
+  display: grid;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-4) var(--s-4) calc(var(--s-4) + 14px + var(--s-2));
+  font-size: var(--text-sm);
+}
+.outside-tool__alias {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.outside-def {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0;
+}
+.outside-def dt {
+  color: var(--text-3);
+}
+.outside-def dd {
+  margin: 0;
+  max-width: 80ch;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.outside-def dd.outside-def__pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--s-3);
+  max-width: none;
+}
+.outside-def__pair > div {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+}
+.outside-def pre {
+  margin: 0;
+  max-height: 16rem;
+  overflow: auto;
+  padding: var(--s-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  background: var(--bg-sunken);
+  font-size: var(--text-xs);
+}
+.outside-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-4);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.outside-agents legend {
+  padding: 0 0 var(--s-1);
+  color: var(--text-3);
+}
+.outside-agents label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+}
 /* ---------- auth / wizard (frame in the ui2 block below) ---------- */
 .steps {
   display: flex;
