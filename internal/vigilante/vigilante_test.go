@@ -58,6 +58,8 @@ func (d *doer) Do(ctx context.Context, c caller.Caller, method, path string, bod
 		v = map[string]any{"lines": []map[string]any{{"line": "E: dpkg was interrupted"}}}
 	case strings.HasPrefix(path, "/api/v1/machines/9/metrics"):
 		v = map[string]any{"points": []map[string]any{{"v": map[string]any{"swap": 90.0}}, {"v": map[string]any{"swap": 95.0}}, {"v": map[string]any{"swap": 70.0}}}}
+	case path == "/api/v1/machines/9":
+		v = map[string]any{"id": 9, "mem": map[string]any{"usedBytes": 4 << 30, "totalBytes": 16 << 30}, "swap": map[string]any{"usedBytes": 3 << 30, "totalBytes": 4 << 30}, "memPressurePct": 0}
 	case strings.HasPrefix(path, "/api/v1/monitors/"):
 		v = map[string]any{"parentIds": []int64{}}
 	case strings.HasPrefix(path, "/api/v1/homelab/nodes/"):
@@ -305,7 +307,8 @@ func TestFactsByKind(t *testing.T) {
 	}{
 		{[]int64{1}, []string{"running, healthcheck unhealthy, 4 restarts, last exit code 137"}},
 		{[]int64{4}, []string{"Job \"Update mini\"", "Farranest task \"upgrade-nas\"", "result failed", "exit-code: dpkg half-configured", "No good run", "E: dpkg was interrupted"}},
-		{[]int64{5}, []string{"swap of machine 9", "min 70, mean 85, max 95, now 70", "above 80 for 66 %", "Farranest cannot see what consumes"}},
+		{[]int64{5}, []string{"swap of machine 9", "min 70, mean 85, max 95, now 70", "above 80 for 66 %", "Farranest cannot see what consumes",
+			"12.0 GiB of 16.0 GiB of RAM available (75 %)", "memory pressure 0.0 %", "not a lack of memory"}},
 	} {
 		var incs []*incident
 		for _, id := range c.ids {

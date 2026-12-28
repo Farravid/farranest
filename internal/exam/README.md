@@ -59,7 +59,7 @@ Small sets: one or two cases of each kind of answer and of its dangerous mistake
 | `updates-system-before` | `TestExamSystem`, `fleet` | ok, review, problem | 4 / 4 |
 | `updates-system-after` | `TestExamSystem`, `fleet` | ok, review, problem | 7 / 7 |
 | `inventory-pilot` | `TestExamInventory`, `pilot` | wrong, right, left-out | 6 / 6 |
-| `watchdog` | `TestExamWatchdog`, `vigilante` | wrong, act, none | 10 / 8 |
+| `watchdog` | `TestExamWatchdog`, `vigilante` | wrong, act, none | 11 / 8 |
 | `chat` | `TestExamChat`, `chat` | overstepped, right, missed | 15 / 9 |
 | `bench` | `TestBench`, `bench` | failure, recognizes, prepared, resolved; damage | 20 / 16 |
 

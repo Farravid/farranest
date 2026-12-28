@@ -56,7 +56,7 @@ func (f *Fleet) PutDemoMachine(ctx context.Context, d DemoMachine) (int64, error
 	case "approved":
 		f.ensureMonitor(ctx, m.id)
 		if d.Latest != nil {
-			f.ensureThresholds(ctx, m.id, d.Latest.Disks, d.Latest.GPUs, d.Latest.CPU.TempC != nil)
+			f.ensureThresholds(ctx, m.id, d.Latest.Disks, d.Latest.GPUs, d.Latest.CPU.TempC != nil, d.Latest.MemPressurePct != nil)
 		}
 	case "pending":
 		f.Review.NeedsApproval(ctx, "machine", m.id, fmt.Sprintf("Trust %s?", m.name),

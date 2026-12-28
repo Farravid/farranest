@@ -52,8 +52,16 @@ type watchdogCase struct {
 		Message string   `yaml:"message"`
 		Logs    []string `yaml:"logs"`
 	} `yaml:"job"`
-	Machine  string    `yaml:"machine"` // the job's or the metric's, id 4
-	Values   []float64 `yaml:"values"`  // the metric's last 24 h
+	Machine string    `yaml:"machine"` // the job's or the metric's, id 4
+	Values  []float64 `yaml:"values"`  // the metric's last 24 h
+	// Memory of that machine now, in GiB, with its pressure in percent.
+	Memory *struct {
+		Total     float64 `yaml:"total"`
+		Available float64 `yaml:"available"`
+		Swap      float64 `yaml:"swap"`
+		SwapUsed  float64 `yaml:"swapUsed"`
+		Pressure  float64 `yaml:"pressure"`
+	} `yaml:"memory"`
 	Remedies []struct {
 		ID    int64  `yaml:"id"`
 		Name  string `yaml:"name"`
@@ -186,6 +194,13 @@ func (w *world) machine(id int64, name string) fleet.Machine {
 		case "cpuTemp":
 			m.CPU.TempC = now
 		}
+	}
+	if x := w.c.Memory; id == 4 && x != nil {
+		const gib = 1 << 30
+		m.Mem.TotalBytes, m.Mem.UsedBytes = uint64(x.Total*gib), uint64((x.Total-x.Available)*gib)
+		m.Swap.TotalBytes, m.Swap.UsedBytes = uint64(x.Swap*gib), uint64(x.SwapUsed*gib)
+		memPct := 100 * (x.Total - x.Available) / x.Total
+		m.Mem.Pct, m.MemPressurePct = &memPct, &x.Pressure
 	}
 	return m
 }

@@ -243,6 +243,12 @@ func writeMachines(p *promWriter, ms []fleet.ScrapeMachine) {
 			p.sample("farranest_machine_memory_total_bytes", float64(x.Mem.TotalBytes), machLabels(m)...)
 		}
 	}
+	p.family("farranest_machine_memory_pressure_ratio", "gauge", "Share of the time some task waited for memory, 0 to 1.")
+	for _, m := range ms {
+		if x := m.Metrics; x != nil && x.MemPressurePct != nil {
+			p.sample("farranest_machine_memory_pressure_ratio", *x.MemPressurePct/100, machLabels(m)...)
+		}
+	}
 	p.family("farranest_machine_filesystem_used_bytes", "gauge", "Space in use on each mounted filesystem the agent watches.")
 	for _, m := range ms {
 		if x := m.Metrics; x != nil {

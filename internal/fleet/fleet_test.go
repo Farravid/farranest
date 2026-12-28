@@ -448,7 +448,7 @@ func TestMachineViewCarriesItsThresholds(t *testing.T) {
 	ctx := context.Background()
 	f.ensureLocal(ctx)
 	id := f.LocalID()
-	f.ensureThresholds(ctx, id, []agentproto.Disk{{Mount: "/srv", TotalBytes: 8 << 40}}, nil, false)
+	f.ensureThresholds(ctx, id, []agentproto.Disk{{Mount: "/srv", TotalBytes: 8 << 40}}, nil, false, false)
 	var found bool
 	for _, m := range f.Machines() {
 		if m.ID != id {

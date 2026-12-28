@@ -127,16 +127,22 @@ func changed(a, b uptime.Config) (out []string) {
 // like that: whatever machine and number it says, since a rename or an edit of
 // the monitor can have left either behind.
 func follow(machine string, from, to uptime.Config) uptime.Config {
-	mark := " · " + label(from.Metric, thresholdTarget(from)) + " > "
-	i := strings.LastIndex(from.Name, mark)
-	if i < 0 {
-		return to
-	}
-	limit, ok := strings.CutSuffix(from.Name[i+len(mark):], unit(from.Metric))
-	if _, err := strconv.ParseFloat(limit, 64); ok && err == nil {
+	if autoNamed(from) {
 		to.Name = thresholdName(machine, to)
 	}
 	return to
+}
+
+// autoNamed: the threshold has a name like the ones Farranest gives.
+func autoNamed(c uptime.Config) bool {
+	mark := " · " + label(c.Metric, thresholdTarget(c)) + " > "
+	i := strings.LastIndex(c.Name, mark)
+	if i < 0 {
+		return false
+	}
+	limit, ok := strings.CutSuffix(c.Name[i+len(mark):], unit(c.Metric))
+	_, err := strconv.ParseFloat(limit, 64)
+	return ok && err == nil
 }
 
 // FollowName is follow for an edit of the monitor itself.

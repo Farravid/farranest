@@ -972,7 +972,7 @@ function Overview({ m }: { m: Machine }) {
   const [range, setRange] = useState<Range>('24h')
   const incidents = useQuery<Incident[]>(`/incidents?machineId=${m.id}`)
   const ths = useQuery<Threshold[]>(`/machines/${m.id}/thresholds`).data
-  const keys = ['cpu', 'mem', 'cpuTemp', ...m.gpus.flatMap((g) => ['busy', 'mem', 'temp', 'power'].map((k) => `gpu${g.index}.${k}`))]
+  const keys = ['cpu', 'mem', 'memPressure', 'cpuTemp', ...m.gpus.flatMap((g) => ['busy', 'mem', 'temp', 'power'].map((k) => `gpu${g.index}.${k}`))]
   const series = useQuery<MetricSeries>(`/machines/${m.id}/metrics?range=${range}&metrics=${keys.join(',')}`)
   const pick = (k: string) => (series.data?.points ?? []).map((p) => ({ t: p.t, v: p.v[k] ?? null }))
   const live = m.status === 'up' || m.status === 'degraded'
@@ -1001,6 +1001,13 @@ function Overview({ m }: { m: Machine }) {
       format: p,
       max: 100,
       alert: alertAt(ths, 'mem'),
+    },
+    {
+      key: 'memPressure',
+      label: t('metric.memPressure'),
+      format: p,
+      max: 100,
+      alert: alertAt(ths, 'memPressure'),
     },
     {
       key: 'cpuTemp',
@@ -1097,6 +1104,14 @@ function Overview({ m }: { m: Machine }) {
                   total: fmt.bytes(m.swap.totalBytes),
                 })}
               </span>
+            </div>
+          )}
+          {m.memPressurePct != null && (
+            <div>
+              <dt>{t('metric.memPressure')}</dt>
+              <dd className="num">{pct(m.memPressurePct)}</dd>
+              <Bar value={m.memPressurePct} level={levelOf(ths, 'memPressure', null, m.memPressurePct)} label={t('metric.memPressure')} />
+              <span className="figure-row__sub">{t('machine.memPressureHint')}</span>
             </div>
           )}
           <div>

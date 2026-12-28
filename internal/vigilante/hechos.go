@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
 )
@@ -108,7 +109,7 @@ func at(ms int64) string { return time.UnixMilli(ms).In(time.Local).Format("02/0
 func (v *Vigilante) machineDetail(ctx context.Context, m monitor, cts []ctr) string {
 	var b strings.Builder
 	// The metrics the series has under the same name.
-	if key := m.metric; slices.Contains([]string{"cpu", "mem", "swap", "cpuTemp"}, key) {
+	if key := m.metric; slices.Contains([]string{"cpu", "mem", "swap", "memPressure", "cpuTemp"}, key) {
 		var s struct {
 			Points []struct {
 				V map[string]*float64 `json:"v"`
@@ -134,6 +135,14 @@ func (v *Vigilante) machineDetail(ctx context.Context, m monitor, cts []ctr) str
 					fmt.Fprintf(&b, "; above %.0f for %d %% of the time", m.above, over*100/len(xs))
 				}
 				b.WriteString(".\n")
+			}
+		}
+	}
+	if slices.Contains([]string{"mem", "swap", "memPressure"}, m.metric) {
+		var now fleet.Machine
+		if v.get(ctx, fmt.Sprintf("/api/v1/machines/%d", m.machineID), &now) == nil {
+			if facts := now.MemoryFacts(); facts != "" {
+				b.WriteString("  Memory now: " + facts + ".\n")
 			}
 		}
 	}

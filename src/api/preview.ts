@@ -1157,7 +1157,7 @@ const machines: Machine[] = [
     power: 'always', status: 'up', statusSince: iso(now() - 12 * DAY), lastSeen: iso(now() - 8000), uptimeSeconds: 12 * 86400 + 3 * 3600, local: true, checks: 'ready', look: 'ready', edit: 'ready', commands: 'ready', fingerprint: 'SHA256:q3Vt…F8a1',
     cpu: { pct: 23, load1: 1.71, cores: 16, tempC: 64 },
     mem: { usedBytes: 35 * GB, totalBytes: 64 * GB, pct: 54.7 },
-    swap: { usedBytes: 0.3 * GB, totalBytes: 8 * GB, pct: 3.8 },
+    swap: { usedBytes: 0.3 * GB, totalBytes: 8 * GB, pct: 3.8 }, memPressurePct: 0.4,
     disks: [
       { mount: '/', usedBytes: 412 * GB, totalBytes: 954 * GB, pct: 43.2, readBps: 1.2e6, writeBps: 3.4e6 },
       { mount: '/srv', usedBytes: 7.28 * 1024 * GB, totalBytes: 8 * 1024 * GB, pct: 91, readBps: 18e6, writeBps: 2.1e6 },
@@ -1172,7 +1172,7 @@ const machines: Machine[] = [
     power: 'intermittent', status: 'off', statusSince: iso(now() - 7 * HOUR), lastSeen: iso(now() - 7 * HOUR), uptimeSeconds: null, local: false, checks: 'offline', look: 'offline', edit: 'offline', commands: 'offline', fingerprint: 'SHA256:Lm0p…7Qe2',
     cpu: { pct: null, load1: null, cores: 24, tempC: null },
     mem: { usedBytes: 0, totalBytes: 64 * GB, pct: null },
-    swap: { usedBytes: 0, totalBytes: 16 * GB, pct: null },
+    swap: { usedBytes: 0, totalBytes: 16 * GB, pct: null }, memPressurePct: null,
     disks: [{ mount: 'C:', usedBytes: 1.2 * 1024 * GB, totalBytes: 2 * 1024 * GB, pct: 60, readBps: null, writeBps: null }],
     net: { rxBps: null, txBps: null },
     gpus: [{ index: 0, vendor: 'nvidia', name: 'NVIDIA GeForce RTX 4080', busyPct: null, vramUsed: null, vramTotal: 16 * GB, gttUsed: null, gttTotal: null, powerW: null, tempC: null, stale: false }],
@@ -1182,7 +1182,7 @@ const machines: Machine[] = [
   {
     id: 3, name: 'portatil-sam', hostname: 'portatil-sam', os: 'linux', osVersion: 'Fedora 43', chassis: 'laptop', arch: 'amd64', agentVersion: '0.2.0',
     power: 'intermittent', status: 'pending', statusSince: iso(now() - 25 * MIN), lastSeen: iso(now() - 30000), uptimeSeconds: 5400, local: false, checks: 'disabled', look: 'ready', edit: 'disabled', commands: 'disabled', fingerprint: 'SHA256:9cRz…kT40',
-    cpu: { pct: 8, load1: 0.4, cores: 16, tempC: 48 }, mem: { usedBytes: 9 * GB, totalBytes: 32 * GB, pct: 28 }, swap: { usedBytes: 0, totalBytes: 0, pct: 0 },
+    cpu: { pct: 8, load1: 0.4, cores: 16, tempC: 48 }, mem: { usedBytes: 9 * GB, totalBytes: 32 * GB, pct: 28 }, swap: { usedBytes: 0, totalBytes: 0, pct: 0 }, memPressurePct: 0,
     disks: [], net: { rxBps: 0, txBps: 0 }, gpus: [], series: { cpu: [], mem: [] }, alerts: 0,
   },
 ]
@@ -1247,7 +1247,7 @@ const thresholds: Record<number, Threshold[]> = {
   1: [
     { id: 1, metric: 'cpu', target: null, above: 90, window: 5, severity: 'warning', enabled: true, status: 'up' },
     { id: 2, metric: 'mem', target: null, above: 92, window: 10, severity: 'warning', enabled: true, status: 'up' },
-    { id: 3, metric: 'swap', target: null, above: 50, window: 15, severity: 'warning', enabled: true, status: 'up' },
+    { id: 3, metric: 'memPressure', target: null, above: 10, window: 10, severity: 'warning', enabled: true, status: 'up' },
     { id: 4, metric: 'disk', target: '/', above: 90, window: 15, severity: 'warning', enabled: true, status: 'up' },
     { id: 5, metric: 'disk', target: '/srv', above: 90, window: 15, severity: 'warning', enabled: true, status: 'degraded' },
     { id: 6, metric: 'disk', target: '/srv', above: 97, window: 15, severity: 'critical', enabled: true, status: 'up' },
@@ -1284,6 +1284,7 @@ function series(m: Machine, range: Range, keys: string[]) {
       v[key] =
         key === 'cpu' ? wave(m.id === 1 ? 24 : 18, 12, i, 48)
         : key === 'mem' ? wave(m.id === 1 ? 55 : 40, 4, i, 96)
+        : key === 'memPressure' && m.memPressurePct != null ? wave(0.6, 0.6, i, 60)
         : key === 'cpuTemp' ? wave(62, 6, i, 48)
         : key.endsWith('.busy') ? wave(m.id === 1 ? 35 : 20, 25, i, 30)
         : key.endsWith('.mem') ? wave(m.id === 1 ? 35 : 30, 5, i, 200)

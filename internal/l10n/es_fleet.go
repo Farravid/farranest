@@ -61,7 +61,9 @@ func init() {
 		// Thresholds
 		"Not enough data yet for the last %d min":            "Aún no hay datos suficientes de los últimos %d min",
 		"%s: %.0f%s on average over %d min (threshold %g%s)": "%s: %.0f%s de media en %d min (umbral %g%s)",
-		"Disk %s":            "Disco %s",
+		"Disk %s":         "Disco %s",
+		"Memory pressure": "Presión de memoria",
+		"“%s” now reports its memory pressure: a threshold on it replaces the one on swap": "«%s» ya informa de su presión de memoria: un umbral sobre ella sustituye al de swap",
 		"CPU temperature":    "Temperatura de la CPU",
 		"GPU temperature %s": "Temperatura de la GPU %s",
 		"GPU memory %s":      "Memoria de la GPU %s",
@@ -69,6 +71,7 @@ func init() {
 
 		// Monitor names: "<machine> · <piece>"; each piece translates on its own.
 		"disk %s > %s":            "disco %s > %s",
+		"memory pressure > %s":    "presión de memoria > %s",
 		"CPU temperature > %s":    "temperatura de la CPU > %s",
 		"GPU temperature %s > %s": "temperatura de la GPU %s > %s",
 		"GPU memory %s > %s":      "memoria de la GPU %s > %s",

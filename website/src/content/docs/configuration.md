@@ -131,11 +131,16 @@ Machine thresholds alert on the average over a window, not on a spike, and go th
 |---|---|---|---|
 | CPU | 90 % | 5 min | warning |
 | RAM | 92 % | 10 min | warning |
-| Swap | 50 % | 15 min | warning |
+| Memory pressure | 10 % | 10 min | warning |
+| Swap, only where memory pressure isn't measured | 50 % | 15 min | warning |
 | Disk (each mount) | 90 % and 97 % | 15 min | warning, critical |
 | CPU temperature | 90 °C | 3 min | critical |
 | GPU temperature | 90 °C | 3 min | critical |
 | GPU memory | 95 % | 10 min | warning |
+
+Memory pressure is the share of the time in which some task is stopped waiting for memory. Linux measures it (kernel 4.20 or later, with [PSI](https://docs.kernel.org/accounting/psi.html) enabled). It tells a machine that is short of memory from one that only has swap in use: the kernel moves pages nobody asks for to swap and leaves them there, so swap can stay full with RAM to spare.
+
+A machine that sends its memory pressure gets that threshold and not the one on swap. On Windows, on a kernel without PSI and with an older agent, Farranest watches swap instead. When a machine starts sending it, for example after its agent is updated, the swap threshold Farranest had created is replaced once, and the change is noted in the audit log. If you had changed that swap threshold in any way, it stays. You can add either of them by hand on the same page.
 
 ## Docker labels
 

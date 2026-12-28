@@ -48,6 +48,7 @@ Every series is a gauge. Times are Unix seconds, durations are seconds, sizes ar
 | `farranest_machine_load1` | `machine_id`, `machine` | One-minute load average |
 | `farranest_machine_cpu_temperature_celsius` | `machine_id`, `machine` | CPU temperature |
 | `farranest_machine_memory_used_bytes`, `farranest_machine_memory_total_bytes` | `machine_id`, `machine` | Memory |
+| `farranest_machine_memory_pressure_ratio` | `machine_id`, `machine` | Share of the time some task waited for memory. Only from Linux machines whose kernel measures it |
 | `farranest_machine_filesystem_used_bytes`, `farranest_machine_filesystem_size_bytes` | `machine_id`, `machine`, `mount` | Each filesystem the agent watches |
 | `farranest_machine_containers` | `machine_id`, `machine`, `state` | Containers by Docker state (`running`, `exited`, `restarting`…, and `other`) |
 | `farranest_machine_packages_pending` | `machine_id`, `machine` | System packages with an update |

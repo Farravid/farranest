@@ -61,11 +61,12 @@ func atlasMetrics(t time.Time) (agentproto.Metrics, bool) {
 	cpu := clamp(wave(t, 20+evening, 9, 37, 0), 2, 98)
 	busy := clamp(wave(t, 30+evening*2, 22, 11, 1), 0, 100)
 	m := agentproto.Metrics{
-		At:            t.UnixMilli(),
-		UptimeSeconds: i64(12*86400 + 3*3600),
-		CPU:           agentproto.CPU{Pct: f64(cpu), Load1: f64(cpu / 100 * 16 * 0.45), Cores: 16, TempC: f64(clamp(wave(t, 58+cpu/5, 4, 23, 2), 35, 95))},
-		Mem:           agentproto.Mem{UsedBytes: uint64(clamp(wave(t, 35, 2, 140, 0.4), 20, 60) * gib), TotalBytes: 64 * gib},
-		Swap:          agentproto.Mem{UsedBytes: 300 * mib, TotalBytes: 8 * gib},
+		At:             t.UnixMilli(),
+		UptimeSeconds:  i64(12*86400 + 3*3600),
+		CPU:            agentproto.CPU{Pct: f64(cpu), Load1: f64(cpu / 100 * 16 * 0.45), Cores: 16, TempC: f64(clamp(wave(t, 58+cpu/5, 4, 23, 2), 35, 95))},
+		Mem:            agentproto.Mem{UsedBytes: uint64(clamp(wave(t, 35, 2, 140, 0.4), 20, 60) * gib), TotalBytes: 64 * gib},
+		Swap:           agentproto.Mem{UsedBytes: 300 * mib, TotalBytes: 8 * gib},
+		MemPressurePct: f64(clamp(wave(t, 0.8, 1.4, 90, 0.4), 0, 100)),
 		Disks: []agentproto.Disk{
 			{Mount: "/", UsedBytes: 412 * gib, TotalBytes: 954 * gib, ReadBps: f64(1.1e6), WriteBps: f64(3.2e6)},
 			{Mount: "/srv", UsedBytes: 7455 * gib, TotalBytes: 8192 * gib, ReadBps: f64(clamp(wave(t, 15e6, 9e6, 7, 0), 0, 1e9)), WriteBps: f64(2e6)},
@@ -133,11 +134,12 @@ func towerMetrics(off time.Time) func(t time.Time) (agentproto.Metrics, bool) {
 		}
 		busy := clamp(wave(t, 55, 35, 17, 0.5), 0, 100)
 		m := agentproto.Metrics{At: t.UnixMilli(),
-			CPU:   agentproto.CPU{Pct: f64(clamp(wave(t, 25, 15, 21, 0), 1, 100)), Cores: 24},
-			Mem:   agentproto.Mem{UsedBytes: uint64((16 + busy/100*14) * gib), TotalBytes: 64 * gib},
-			Swap:  agentproto.Mem{UsedBytes: 1 * gib, TotalBytes: 16 * gib},
-			Disks: []agentproto.Disk{{Mount: "/", UsedBytes: 1229 * gib, TotalBytes: 2048 * gib, Pct: 60}},
-			Net:   agentproto.Net{RxBps: f64(6e6), TxBps: f64(4e5)},
+			CPU:            agentproto.CPU{Pct: f64(clamp(wave(t, 25, 15, 21, 0), 1, 100)), Cores: 24},
+			Mem:            agentproto.Mem{UsedBytes: uint64((16 + busy/100*14) * gib), TotalBytes: 64 * gib},
+			Swap:           agentproto.Mem{UsedBytes: 1 * gib, TotalBytes: 16 * gib},
+			MemPressurePct: f64(0),
+			Disks:          []agentproto.Disk{{Mount: "/", UsedBytes: 1229 * gib, TotalBytes: 2048 * gib, Pct: 60}},
+			Net:            agentproto.Net{RxBps: f64(6e6), TxBps: f64(4e5)},
 			GPUs: []agentproto.GPU{{Index: 0, Vendor: "nvidia", Name: "NVIDIA GeForce RTX 4080", BusyPct: f64(busy),
 				VRAMUsed: u64(uint64(clamp(busy/100*14, 1, 15.5) * gib)), VRAMTotal: u64(16 * gib), PowerW: f64(40 + busy*2.6), TempC: f64(38 + busy*0.35)}},
 		}
@@ -668,11 +670,12 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 			return err
 		}
 		sam := agentproto.Metrics{At: now.UnixMilli(),
-			CPU:   agentproto.CPU{Pct: f64(12), Load1: f64(0.8), Cores: 8, TempC: f64(52)},
-			Mem:   agentproto.Mem{UsedBytes: 9 * gib, TotalBytes: 16 * gib, Pct: f64(56.25)},
-			Swap:  agentproto.Mem{TotalBytes: 4 * gib, Pct: f64(0)},
-			Disks: []agentproto.Disk{{Mount: "/", UsedBytes: 210 * gib, TotalBytes: 512 * gib, Pct: 41}},
-			Net:   agentproto.Net{RxBps: f64(2e5), TxBps: f64(5e4)}}
+			CPU:            agentproto.CPU{Pct: f64(12), Load1: f64(0.8), Cores: 8, TempC: f64(52)},
+			Mem:            agentproto.Mem{UsedBytes: 9 * gib, TotalBytes: 16 * gib, Pct: f64(56.25)},
+			Swap:           agentproto.Mem{TotalBytes: 4 * gib, Pct: f64(0)},
+			MemPressurePct: f64(0),
+			Disks:          []agentproto.Disk{{Mount: "/", UsedBytes: 210 * gib, TotalBytes: 512 * gib, Pct: 41}},
+			Net:            agentproto.Net{RxBps: f64(2e5), TxBps: f64(5e4)}}
 		if _, err := f.PutDemoMachine(ctx, fleet.DemoMachine{Name: "sam-laptop", Hostname: "sam-laptop", OS: "linux", OSVersion: "Fedora 43", Chassis: "laptop", Arch: "amd64",
 			Power: "intermittent", Approval: "pending", AgentVersion: "0.2.0", Fingerprint: "SHA256:9cRzdemoanakT40", LastSeen: now.Add(-30 * time.Second), Latest: &sam}); err != nil {
 			return err

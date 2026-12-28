@@ -129,6 +129,7 @@ type mstate struct {
 	knocked                                               time.Time // a pending agent's last attempt; not stored
 	nextMessage                                           time.Time // throttle's allowance
 	monitorCapSaid                                        bool
+	pressureSet                                           bool            // pressureKey is in kv
 	conn                                                  *conn           // the open connection, also after a goodbye
 	disputes                                              []string        // address disputes not yet in the audit log
 	disputeSaid                                           map[string]bool // those already there
@@ -439,16 +440,18 @@ type Machine struct {
 	Local         bool       `json:"local"`
 	Fingerprint   string     `json:"fingerprint"`
 	// SameNameAs: a pending machine calls itself like this approved one.
-	SameNameAs string            `json:"sameNameAs,omitempty"`
-	CPU        agentproto.CPU    `json:"cpu"`
-	Mem        agentproto.Mem    `json:"mem"`
-	Swap       agentproto.Mem    `json:"swap"`
-	Disks      []agentproto.Disk `json:"disks"`
-	Net        agentproto.Net    `json:"net"`
-	GPUs       []agentproto.GPU  `json:"gpus"`
-	Series     Series            `json:"series"`
-	Alerts     int               `json:"alerts"`
-	MonitorID  int64             `json:"monitorId,omitempty"`
+	SameNameAs string         `json:"sameNameAs,omitempty"`
+	CPU        agentproto.CPU `json:"cpu"`
+	Mem        agentproto.Mem `json:"mem"`
+	Swap       agentproto.Mem `json:"swap"`
+	// MemPressurePct: null when the machine doesn't measure it.
+	MemPressurePct *float64          `json:"memPressurePct"`
+	Disks          []agentproto.Disk `json:"disks"`
+	Net            agentproto.Net    `json:"net"`
+	GPUs           []agentproto.GPU  `json:"gpus"`
+	Series         Series            `json:"series"`
+	Alerts         int               `json:"alerts"`
+	MonitorID      int64             `json:"monitorId,omitempty"`
 	// Phase 7: addresses and default gateway the agent reports.
 	Addrs   []agentproto.Addr `json:"addrs"`
 	Gateway string            `json:"gateway,omitempty"`
@@ -480,7 +483,7 @@ func (f *Fleet) view(m *mstate, status string, alerts int, smartMons map[string]
 		v.LastSeen = &t
 	}
 	if l := m.latest; l != nil {
-		v.UptimeSeconds, v.CPU, v.Mem, v.Swap, v.Net = l.UptimeSeconds, l.CPU, l.Mem, l.Swap, l.Net
+		v.UptimeSeconds, v.CPU, v.Mem, v.Swap, v.MemPressurePct, v.Net = l.UptimeSeconds, l.CPU, l.Mem, l.Swap, l.MemPressurePct, l.Net
 		if l.Disks != nil {
 			v.Disks = l.Disks
 		}
@@ -489,7 +492,7 @@ func (f *Fleet) view(m *mstate, status string, alerts int, smartMons map[string]
 		}
 		if status == "off" || status == "down" {
 			// Last known values stay visible but are not "now".
-			v.UptimeSeconds, v.CPU.Pct, v.Net = nil, nil, agentproto.Net{}
+			v.UptimeSeconds, v.CPU.Pct, v.MemPressurePct, v.Net = nil, nil, nil, agentproto.Net{}
 		}
 	}
 	from := len(m.samples) - 30
@@ -793,6 +796,30 @@ func (f *Fleet) Forget(ctx context.Context, id int64) error {
 	return err
 }
 
+// MemoryFacts tells a model how short of memory m is. Swap in use alone does
+// not say it: the kernel sets aside pages nobody asks for and leaves them there.
+// Empty when the RAM isn't known.
+func (m Machine) MemoryFacts() string {
+	if m.Mem.TotalBytes == 0 {
+		return ""
+	}
+	const gib = 1 << 30
+	free := float64(m.Mem.TotalBytes) - float64(m.Mem.UsedBytes)
+	pct := 100 * free / float64(m.Mem.TotalBytes)
+	s := fmt.Sprintf("%.1f GiB of %.1f GiB of RAM available (%.0f %%)", free/gib, float64(m.Mem.TotalBytes)/gib, pct)
+	if m.Swap.TotalBytes > 0 {
+		s += fmt.Sprintf(", %.1f GiB of %.1f GiB of swap in use", float64(m.Swap.UsedBytes)/gib, float64(m.Swap.TotalBytes)/gib)
+	}
+	if m.MemPressurePct == nil {
+		return s + "; its memory pressure is not measured"
+	}
+	s += fmt.Sprintf("; memory pressure %.1f %% (share of the time some task waits for memory)", *m.MemPressurePct)
+	if m.Swap.UsedBytes > 0 && pct >= 10 && *m.MemPressurePct < 1 {
+		s += ". The swap in use is pages set aside that nobody is asking for, not a lack of memory"
+	}
+	return s
+}
+
 func (f *Fleet) deleteRow(ctx context.Context, id int64) error {
 	tx, err := f.DB.BeginTx(ctx, nil)
 	if err != nil {
@@ -803,6 +830,9 @@ func (f *Fleet) deleteRow(ctx context.Context, id int64) error {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM machines WHERE id=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM kv WHERE key=?`, pressureKey(id)); err != nil {
 		return err
 	}
 	return tx.Commit()

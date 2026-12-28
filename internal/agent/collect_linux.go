@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -26,6 +27,8 @@ type Linux struct {
 	prevCPU  [2]uint64 // busy, total
 	prevDisk map[string][2]uint64
 	prevNet  [2]uint64
+	// prevStall is the kernel's count of microseconds waiting for memory.
+	prevStall *uint64
 }
 
 func NewSystem() System {
@@ -115,6 +118,7 @@ func (l *Linux) Sample() agentproto.Metrics {
 		used := t - mi["SwapFree"]
 		m.Swap = agentproto.Mem{UsedBytes: used, TotalBytes: t, Pct: f64(100 * float64(used) / float64(t))}
 	}
+	m.MemPressurePct = l.pressure(readFile("/proc/pressure/memory"), dt)
 
 	io := diskIO()
 	if l.prevDisk == nil {
@@ -186,6 +190,25 @@ func procStat() (busy, total uint64, ok bool) {
 		}
 	}
 	return busy, total, true
+}
+
+// pressure is the share of the last dt seconds in which some task was stalled
+// on memory, from the text of /proc/pressure/memory (nothing without PSI). The
+// "some" line, not "full": that one only counts when every task is stalled, too
+// late for a warning. The first sample has nothing to compare with and takes
+// the kernel's own average of the last minute.
+func (l *Linux) pressure(text string, dt float64) *float64 {
+	var pct float64
+	var total uint64
+	if n, _ := fmt.Sscanf(text, "some avg10=%f avg60=%f avg300=%f total=%d", new(float64), &pct, new(float64), &total); n != 4 {
+		l.prevStall = nil
+		return nil
+	}
+	if p := l.prevStall; p != nil && total >= *p && dt > 0 {
+		pct = min(100*float64(total-*p)/1e6/dt, 100)
+	}
+	l.prevStall = &total
+	return &pct
 }
 
 func meminfo() map[string]uint64 {

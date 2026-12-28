@@ -280,7 +280,7 @@ var baseTools = []tool{
 			return call{Method: "GET", Path: "/api/v1/machines/" + id(a, "machineId") + "/smart" + q}
 		}},
 	{Name: "machine_metrics", Title: "Metrics history", Scopes: read, Class: Look, Idempotent: true,
-		Description: "Time series of a machine's metrics. Keys: cpu, mem, swap, load1, cpuTemp, netRx, netTx, disk:<mount>, gpu<N>.busy|mem|power|temp. A null value means \"no reading\", not zero.",
+		Description: "Time series of a machine's metrics. Keys: cpu, mem, swap, memPressure (percent of the time some task waited for memory), load1, cpuTemp, netRx, netTx, disk:<mount>, gpu<N>.busy|mem|power|temp. A null value means \"no reading\", not zero.",
 		Params: []param{pMachine(true),
 			{Name: "range", Type: "string", Desc: "Period (default 24h).", Enum: []string{"24h", "7d", "30d", "1y"}},
 			{Name: "metrics", Type: "string", Desc: "Comma-separated keys (default cpu,mem)."}},

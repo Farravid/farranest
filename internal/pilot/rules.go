@@ -72,7 +72,7 @@ func VendorName(vendor, ip string) string {
 
 // percentMetrics are threshold metrics measured in %; the others (temperatures)
 // get a longer window instead of a higher limit.
-var percentMetrics = map[string]bool{"cpu": true, "mem": true, "swap": true, "disk": true, "gpuMem": true, "gpu": true}
+var percentMetrics = map[string]bool{"cpu": true, "mem": true, "swap": true, "memPressure": true, "disk": true, "gpuMem": true, "gpu": true}
 
 // Tune is the change thresholds.tune makes to a noisy monitor.
 type Tune struct {
