@@ -27,15 +27,6 @@ func (s *Server) repoRoutes() []Route {
 	}
 }
 
-func repoID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, ok := pathID(r)
-	if !ok {
-		writeErr(w, 400, "bad_id", "")
-		return 0, false
-	}
-	return id, true
-}
-
 func (s *Server) reposList(w http.ResponseWriter, r *http.Request, c *req) {
 	out, err := s.Fleet.Repos(r.Context())
 	s.answer(w, 200, out, err)
@@ -60,7 +51,7 @@ func (s *Server) reposInit(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) reposGet(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := repoID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -69,7 +60,7 @@ func (s *Server) reposGet(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) reposDelete(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := repoID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -81,7 +72,7 @@ func (s *Server) reposDelete(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) reposRefresh(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := repoID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -94,7 +85,7 @@ func (s *Server) reposRefresh(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) reposSnapshots(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := repoID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -103,7 +94,7 @@ func (s *Server) reposSnapshots(w http.ResponseWriter, r *http.Request, c *req) 
 }
 
 func (s *Server) reposLs(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := repoID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -114,7 +105,7 @@ func (s *Server) reposLs(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) reposCheck(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := repoID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -129,7 +120,7 @@ func (s *Server) reposCheck(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) reposRestore(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := repoID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}

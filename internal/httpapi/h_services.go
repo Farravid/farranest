@@ -339,9 +339,8 @@ type loginUndo struct {
 }
 
 func (s *Server) servicesPatch(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := pathID(r)
+	id, ok := idOf(w, r)
 	if !ok {
-		writeErr(w, 400, "bad_id", "")
 		return
 	}
 	ctx := r.Context()
@@ -448,9 +447,8 @@ type serviceSnap struct {
 }
 
 func (s *Server) servicesDelete(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := pathID(r)
+	id, ok := idOf(w, r)
 	if !ok {
-		writeErr(w, 400, "bad_id", "")
 		return
 	}
 	ctx := r.Context()
@@ -499,9 +497,8 @@ func (s *Server) discoveredByID(ctx context.Context, id int64) (discovery.Discov
 }
 
 func (s *Server) discoveredAccept(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := pathID(r)
+	id, ok := idOf(w, r)
 	if !ok {
-		writeErr(w, 400, "bad_id", "")
 		return
 	}
 	var body struct {
@@ -943,9 +940,8 @@ func httpTarget(raw string) bool {
 }
 
 func (s *Server) discoveredDismiss(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := pathID(r)
+	id, ok := idOf(w, r)
 	if !ok {
-		writeErr(w, 400, "bad_id", "")
 		return
 	}
 	ctx := r.Context()
@@ -1030,9 +1026,8 @@ func (s *Server) servicesUnarchive(w http.ResponseWriter, r *http.Request, c *re
 }
 
 func (s *Server) serviceArchiveRoute(w http.ResponseWriter, r *http.Request, c *req, archived bool) {
-	id, ok := pathID(r)
+	id, ok := idOf(w, r)
 	if !ok {
-		writeErr(w, 400, "bad_id", "")
 		return
 	}
 	ctx := r.Context()

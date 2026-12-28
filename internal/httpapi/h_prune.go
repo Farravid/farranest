@@ -12,9 +12,8 @@ import (
 // cache. Asked with an API key it never reaches here without a person's
 // approval (the route is Destructive).
 func (s *Server) dockerPrune(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := pathID(r)
+	id, ok := idOf(w, r)
 	if !ok {
-		writeErr(w, 400, "bad_id", "")
 		return
 	}
 	if id != s.Fleet.LocalID() {

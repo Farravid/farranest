@@ -33,17 +33,8 @@ func (s *Server) jobsList(w http.ResponseWriter, r *http.Request, c *req) {
 	writeJSON(w, 200, s.Fleet.Jobs(kind))
 }
 
-func jobID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, ok := pathID(r)
-	if !ok {
-		writeErr(w, 400, "bad_id", "")
-		return 0, false
-	}
-	return id, true
-}
-
 func (s *Server) jobsGet(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := jobID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -58,7 +49,7 @@ func (s *Server) jobsGet(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) jobLogs(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := jobID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -69,7 +60,7 @@ func (s *Server) jobLogs(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) jobRun(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := jobID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -88,7 +79,7 @@ func (s *Server) packagesList(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) machinePackages(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}

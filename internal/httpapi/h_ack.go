@@ -51,9 +51,8 @@ func (s *Server) incidentSilence(w http.ResponseWriter, r *http.Request, c *req)
 }
 
 func (s *Server) setIncidentMute(w http.ResponseWriter, r *http.Request, c *req, q string, args func(int64) []any, action, summary string) {
-	id, ok := pathID(r)
+	id, ok := idOf(w, r)
 	if !ok {
-		writeErr(w, 400, "bad_id", "")
 		return
 	}
 	was, _ := s.incidentMute(r.Context(), id, action != "incident.silence")

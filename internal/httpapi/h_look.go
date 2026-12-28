@@ -62,7 +62,7 @@ func (s *Server) lookAnswer(w http.ResponseWriter, v any, err error) {
 }
 
 func (s *Server) machineLogs(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -73,49 +73,49 @@ func (s *Server) machineLogs(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) machineProcesses(w http.ResponseWriter, r *http.Request, c *req) {
-	if id, ok := machineID(w, r); ok {
+	if id, ok := idOf(w, r); ok {
 		v, err := s.Fleet.LookProcesses(r.Context(), id)
 		s.lookAnswer(w, v, err)
 	}
 }
 
 func (s *Server) machineStorage(w http.ResponseWriter, r *http.Request, c *req) {
-	if id, ok := machineID(w, r); ok {
+	if id, ok := idOf(w, r); ok {
 		v, err := s.Fleet.LookDisk(r.Context(), id)
 		s.lookAnswer(w, v, err)
 	}
 }
 
 func (s *Server) machineStorageUsage(w http.ResponseWriter, r *http.Request, c *req) {
-	if id, ok := machineID(w, r); ok {
+	if id, ok := idOf(w, r); ok {
 		v, err := s.Fleet.LookUsage(r.Context(), id, r.URL.Query().Get("path"))
 		s.lookAnswer(w, v, err)
 	}
 }
 
 func (s *Server) machineSystemd(w http.ResponseWriter, r *http.Request, c *req) {
-	if id, ok := machineID(w, r); ok {
+	if id, ok := idOf(w, r); ok {
 		v, err := s.Fleet.LookUnits(r.Context(), id, agentproto.LookUnitsArgs{State: r.URL.Query().Get("state"), Type: r.URL.Query().Get("type")})
 		s.lookAnswer(w, v, err)
 	}
 }
 
 func (s *Server) machineSystemdUnit(w http.ResponseWriter, r *http.Request, c *req) {
-	if id, ok := machineID(w, r); ok {
+	if id, ok := idOf(w, r); ok {
 		v, err := s.Fleet.LookUnit(r.Context(), id, r.PathValue("unit"))
 		s.lookAnswer(w, v, err)
 	}
 }
 
 func (s *Server) machinePorts(w http.ResponseWriter, r *http.Request, c *req) {
-	if id, ok := machineID(w, r); ok {
+	if id, ok := idOf(w, r); ok {
 		v, err := s.Fleet.LookPorts(r.Context(), id)
 		s.lookAnswer(w, v, err)
 	}
 }
 
 func (s *Server) machineCheck(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}

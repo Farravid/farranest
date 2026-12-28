@@ -65,9 +65,8 @@ var scopeAudit = map[string]string{
 }
 
 func (s *Server) keysDelete(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := pathID(r)
+	id, ok := idOf(w, r)
 	if !ok {
-		writeErr(w, 400, "bad_id", "")
 		return
 	}
 	k, err := s.Auth.KeyByID(r.Context(), id)

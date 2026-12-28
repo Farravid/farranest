@@ -67,15 +67,6 @@ func (s *Server) answer(w http.ResponseWriter, status int, v any, err error) {
 	writeJSON(w, status, v)
 }
 
-func taskID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, ok := pathID(r)
-	if !ok {
-		writeErr(w, 400, "bad_id", "")
-		return 0, false
-	}
-	return id, true
-}
-
 func (s *Server) tasksList(w http.ResponseWriter, r *http.Request, c *req) {
 	var machine int64
 	if v := r.URL.Query().Get("machine"); v != "" {
@@ -93,7 +84,7 @@ func (s *Server) tasksList(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) tasksGet(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := taskID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -102,7 +93,7 @@ func (s *Server) tasksGet(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) tasksVersion(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := taskID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -177,7 +168,7 @@ func (s *Server) tasksScript(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) taskSave(w http.ResponseWriter, r *http.Request, c *req, keepScript bool) {
-	id, ok := taskID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -200,7 +191,7 @@ func (s *Server) taskSave(w http.ResponseWriter, r *http.Request, c *req, keepSc
 }
 
 func (s *Server) tasksRestore(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := taskID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -221,7 +212,7 @@ func (s *Server) tasksRestore(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) tasksDelete(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := taskID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -235,7 +226,7 @@ func (s *Server) tasksDelete(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) jobsAdopt(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := jobID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -262,7 +253,7 @@ type adoptProposal struct {
 }
 
 func (s *Server) tasksRun(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := taskID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}

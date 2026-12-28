@@ -203,9 +203,8 @@ func (s *Server) alertBody(event string, d *alertDetail) map[string]any {
 }
 
 func (s *Server) incidentGet(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := pathID(r)
+	id, ok := idOf(w, r)
 	if !ok {
-		writeErr(w, 400, "bad_id", "")
 		return
 	}
 	lines := 0

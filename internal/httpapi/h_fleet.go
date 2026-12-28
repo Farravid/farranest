@@ -27,15 +27,6 @@ import (
 
 // Phase 2 routes (ARCHITECTURE.md).
 
-func machineID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, ok := pathID(r)
-	if !ok {
-		writeErr(w, 400, "bad_id", "")
-		return 0, false
-	}
-	return id, true
-}
-
 // machineChanged: SQLite gives the id of a pending machine that gave up its
 // place to the next one, so the id alone could approve another agent.
 const machineChanged = "This is no longer the machine you were looking at: another agent took its place in the queue. Reload and check its fingerprint again"
@@ -92,7 +83,7 @@ func (s *Server) machinesList(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) machinesGet(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -105,7 +96,7 @@ func (s *Server) machinesGet(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) machinesPatch(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -130,7 +121,7 @@ func (s *Server) machinesPatch(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) machinesMetrics(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -139,7 +130,7 @@ func (s *Server) machinesMetrics(w http.ResponseWriter, r *http.Request, c *req)
 }
 
 func (s *Server) machinesSmart(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -154,7 +145,7 @@ func (s *Server) machinesSmart(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) thresholdsGet(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -166,7 +157,7 @@ func (s *Server) thresholdsGet(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) thresholdsPut(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -212,7 +203,7 @@ func (s *Server) isCommand(ctx context.Context, reviewID int64) bool {
 }
 
 func (s *Server) unitsList(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -262,7 +253,7 @@ func shapeLine(l agentproto.LogLine) logLine {
 }
 
 func (s *Server) unitLogs(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -273,7 +264,7 @@ func (s *Server) unitLogs(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) unitRestart(w http.ResponseWriter, r *http.Request, c *req) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
@@ -299,7 +290,7 @@ func (s *Server) machineReject(w http.ResponseWriter, r *http.Request, c *req) {
 // machineDecide resolves the machine's open approval through the review
 // store, so the review list and the machine stay consistent.
 func (s *Server) machineDecide(w http.ResponseWriter, r *http.Request, c *req, verb string) {
-	id, ok := machineID(w, r)
+	id, ok := idOf(w, r)
 	if !ok {
 		return
 	}
