@@ -1,4 +1,4 @@
-import { Activity, AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronDown, EyeOff, LayoutGrid, MessageSquare, MoreHorizontal, Pencil, Plus, Radar, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { Activity, AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronDown, EyeOff, ImageUp, LayoutGrid, MessageSquare, MoreHorizontal, Pencil, Plus, Radar, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { ApiError, api } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, Field, LiveDot, LoginMark, Menu, PageHeader, Sk
 import { useI18n, type Key } from '../i18n'
 import { openChat } from '../lib/chat'
 import { ServiceIcon } from '../lib/icons'
+import { MAX_IMAGE, readImage } from '../lib/ownImage'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
 import { groupRank } from '../lib/groups'
@@ -305,7 +306,7 @@ function Services({ onEdit }: { onEdit: (s: Service) => void }) {
                   return (
                     <li className="ov-svc__cell" key={s.id} data-status={s.status}>
                       <LiveDot status={s.status} />
-                      <ServiceIcon icon={s.icon} name={s.name} size="sm" />
+                      <ServiceIcon icon={s.icon} name={s.name} image={s.image} size="sm" />
                       <div className="ov-svc__main">
                         <div className="ov-svc__top">
                           <a className="ov-strong truncate" href={s.url || undefined} target="_blank" rel="noopener noreferrer" title={t('home.open', { name: s.name })}>
@@ -407,7 +408,7 @@ function ArchivedServices({ onError }: { onError: (e: unknown) => void }) {
           <div className="tray__list">
             {list.map((s) => (
               <div className="tray__item" key={s.id}>
-                <ServiceIcon icon={s.icon} name={s.name} size="sm" />
+                <ServiceIcon icon={s.icon} name={s.name} image={s.image} size="sm" />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="tray__name">
                     <span className="truncate">{s.name}</span>
@@ -503,6 +504,11 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
   }
   const [form, setForm] = useState(initial)
   const [login, setLogin] = useState<'auto' | 'with' | 'none'>(!initial.loginSet ? 'auto' : initial.loginSet === 'none' ? 'none' : 'with')
+  // The image picked, null to remove the one it has, undefined to leave it as it is.
+  const [picked, setPicked] = useState<{ file: File; src: string } | null>()
+  const image = picked === undefined ? service?.image : picked?.src
+  // What the server has: after a failed upload, trying again must not add the card twice.
+  const saved = useRef(service && { id: service.id, values: initial })
   const [err, setErr] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
@@ -512,6 +518,21 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
 
   const set = (k: keyof typeof form) => (e: ChangeEvent<HTMLInputElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }))
+
+  const pick = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    let problem = ''
+    if (file.size > MAX_IMAGE) problem = t('form.imageTooLarge')
+    else
+      try {
+        setPicked({ file, src: await readImage(file) })
+      } catch {
+        problem = t('form.imageBad')
+      }
+    setErr((prev) => ({ ...prev, image: problem }))
+  }
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -530,20 +551,40 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
     const values = { ...form, loginSet: login === 'with' ? form.loginSet.trim() : login === 'none' ? 'none' : '' }
     // Only what changed: the server tells a change of the sign-in alone from an
     // edit, and the group shown may be a translation of the stored one.
-    const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== initial[k as keyof typeof initial]))
+    const before = saved.current?.values ?? initial
+    const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== before[k as keyof typeof before]))
+    const newImage = picked !== undefined && (!!picked || !!service?.image)
+    const edited = Object.keys(changed).length > 0 || !newImage
     try {
-      if (service) await api.patch(`/services/${service.id}`, changed)
-      else await api.post('/services', values)
+      let id = saved.current?.id
+      if (id === undefined) id = (await api.post<Service>('/services', values)).id
+      else if (edited) await api.patch(`/services/${id}`, changed)
+      saved.current = { id, values }
       invalidate('/services')
       invalidate('/monitors')
+      if (newImage) {
+        if (picked) {
+          const body = new FormData()
+          body.append('file', picked.file)
+          await api.upload(`/services/${id}/image`, body)
+        } else await api.del(`/services/${id}/image`)
+        invalidate('/services')
+      }
       toast({
         text: service ? t('home.saved', { name: form.name }) : t('home.added', { name: form.name }),
-        undo: { action: !service ? 'service.create' : Object.keys(changed).join() === 'loginSet' ? 'service.login' : 'service.update', target: form.name },
+        // Fields and image are two entries of the audit log, and this undoes one.
+        undo:
+          service && newImage && edited
+            ? undefined
+            : { action: !service ? 'service.create' : newImage ? 'service.image' : Object.keys(changed).join() === 'loginSet' ? 'service.login' : 'service.update', target: form.name },
       })
       ref.current?.close()
       onClose()
-    } catch {
-      setErr({ form: t('error.generic.title') })
+    } catch (e) {
+      const code = e instanceof ApiError ? e.code : ''
+      if (code === 'too_large') setErr({ image: t('form.imageTooLarge') })
+      else if (code === 'bad_image') setErr({ image: t('form.imageBad') })
+      else setErr({ form: t('error.generic.title') })
     } finally {
       setBusy(false)
     }
@@ -583,6 +624,29 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
             </Field>
             <Field label={t('form.description')}>
               {(id) => <input id={id} className="input" value={form.description} onChange={set('description')} />}
+            </Field>
+            <Field label={t('form.image')} hint={t('form.imageHint')} error={err.image} className="span-2">
+              {(id, d) => (
+                <div className="row">
+                  {image && <ServiceIcon icon="" name="" image={image} />}
+                  <label className="btn btn--sm import-file">
+                    <ImageUp /> {image ? t('form.imageChange') : t('form.imageUpload')}
+                    <input id={id} aria-describedby={d} aria-invalid={!!err.image} type="file" className="sr-only" accept=".svg,.png,.jpg,.jpeg,.webp" onChange={pick} />
+                  </label>
+                  {image && (
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--sm"
+                      onClick={() => {
+                        setPicked(null)
+                        setErr((prev) => ({ ...prev, image: '' }))
+                      }}
+                    >
+                      {t('form.imageRemove')}
+                    </button>
+                  )}
+                </div>
+              )}
             </Field>
             <Field label={t('form.login')} hint={t('form.loginHint')} className={login === 'with' ? undefined : 'span-2'}>
               {(id, d) => (

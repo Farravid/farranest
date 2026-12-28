@@ -52,7 +52,7 @@ import { resolveLogo } from './logos'
 // A service shows its own logo when Farranest ships one (src/lib/logos.ts, files in
 // public/icons), in its colours inside a neutral tile. Without one it gets a
 // neutral drawn glyph, and unknown names a monogram: colour on Inicio is
-// otherwise reserved for status.
+// otherwise reserved for status. An image a person uploads goes before all that.
 const SET: Record<string, LucideIcon> = {
   jellyfin: Clapperboard,
   plex: Clapperboard,
@@ -145,12 +145,19 @@ export function resolveIcon(icon: string, name: string): { Icon?: LucideIcon; le
   return { letters }
 }
 
-export function ServiceIcon({ icon, name, size = 'md' }: { icon: string; name: string; size?: 'sm' | 'md' }) {
+export function ServiceIcon({ icon, name, image, size = 'md' }: { icon: string; name: string; image?: string; size?: 'sm' | 'md' }) {
   const logo = resolveLogo(icon, name)
   const [broken, setBroken] = useState<string | null>(null)
   const cls = `svc-icon${size === 'sm' ? ' svc-icon--sm' : ''}`
+  const px = size === 'sm' ? 20 : 24
+  if (image && broken !== image) {
+    return (
+      <span className={`${cls} svc-icon--logo`} aria-hidden="true">
+        <img className="svc-logo" src={image} alt="" width={px} height={px} loading="lazy" decoding="async" onError={() => setBroken(image)} />
+      </span>
+    )
+  }
   if (logo && broken !== logo.src) {
-    const px = size === 'sm' ? 20 : 24
     const img = (file: string, variant: string) => (
       <img className={`svc-logo ${variant}`} src={`icons/${file}`} alt="" width={px} height={px} loading="lazy" decoding="async" onError={() => setBroken(logo.src)} />
     )

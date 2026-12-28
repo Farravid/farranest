@@ -53,7 +53,9 @@ func install(t *testing.T, dir string, bx *secrets.Box) *store.Store {
 		INSERT INTO sessions(token_hash,user_id,csrf,created_at,last_seen,expires_at) VALUES(x'01',1,'c',1,1,9999999999999)`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DB.Exec(`INSERT INTO monitors(config,created_at) VALUES('{"name":"Shop","type":"http","target":"https://shop.example.com"}',1)`); err != nil {
+	if _, err := st.DB.Exec(`INSERT INTO monitors(config,created_at) VALUES('{"name":"Shop","type":"http","target":"https://shop.example.com"}',1);
+		INSERT INTO services(id,name,created_at) VALUES(1,'Shop',1);
+		INSERT INTO service_images(service_id,hash,type,data) VALUES(1,'h','image/png',x'89504e470d0a1a0a00ff')`); err != nil {
 		t.Fatal(err)
 	}
 	return st
@@ -75,6 +77,9 @@ func dump(t *testing.T, db *sql.DB) map[string]string {
 	var n string
 	db.QueryRow(`SELECT group_concat(config) FROM monitors`).Scan(&n)
 	out["monitors"] = n
+	n = ""
+	db.QueryRow(`SELECT group_concat(service_id||' '||hash||' '||type||' '||hex(data)) FROM service_images`).Scan(&n)
+	out["images"] = n
 	return out
 }
 

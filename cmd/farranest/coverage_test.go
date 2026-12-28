@@ -33,6 +33,7 @@ var noTool = map[string][]string{
 		"reposCreate", "reposInit", "selfBackupDownload"},
 	"sets what Farranest does without asking, or whom it tells": {"settingsPut", "notificationsGet", "notificationsPut", "notificationsPreview", "notificationsTest",
 		"networkSettingsPut", "updatesPolicy", "updatesSettingsPut", "pilotPut", "pilotRun", "pilotDigestSend", "statusPagePut", "notificationsReport"},
+	"a picture on a card, for a person to look at and choose":                                                {"servicesImage", "servicesImageSet", "servicesImageDelete"},
 	"writes what the assistants are told: only a person does":                                                {"skillsCreate", "skillsUpdate", "skillsDelete", "skillsEnable"},
 	"shows a change before making it: edit_app_config asks it by itself, and gives what it says in its card": {"containerFilePreview"},
 	"a file for the person to keep: list_monitors and get_monitor give what it holds":                        {"configFileExport"},

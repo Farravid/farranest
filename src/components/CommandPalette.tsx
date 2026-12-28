@@ -108,7 +108,7 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
         label: s.name,
         hint: s.url.replace(/^https?:\/\//, ''),
         keywords: s.group,
-        icon: <ServiceIcon icon={s.icon} name={s.name} size="sm" />,
+        icon: <ServiceIcon icon={s.icon} name={s.name} image={s.image} size="sm" />,
         run: () => window.open(s.url, '_blank', 'noopener'),
       })
     for (const m of monitors ?? [])

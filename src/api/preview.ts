@@ -82,6 +82,7 @@ import type {
   Status,
   User,
 } from './types'
+import { readImage } from '../lib/ownImage'
 
 let seed = 7
 function rand() {
@@ -594,6 +595,21 @@ on('PATCH', '/services/{id}', (m, b) => {
   if (Object.keys(b).join() === 'loginSet') record('service.login', s.name, 'Edited the service', () => Object.assign(s, { login: before.login, loginSet: before.loginSet }))
   else record('service.update', s.name, 'Edited the service', () => Object.assign(s, before))
   return s
+})
+on('POST', '/services/{id}/image', async (m, b) => {
+  const s = services.find((x) => x.id === +m[1]) ?? fail(404, 'not_found')
+  const image = await readImage(b.get('file')).catch(() => fail(400, 'bad_image'))
+  const before = s.image
+  s.image = image
+  record('service.image', s.name, 'Changed the image of the service', () => (s.image = before))
+  return { image }
+})
+on('DELETE', '/services/{id}/image', (m) => {
+  const s = services.find((x) => x.id === +m[1]) ?? fail(404, 'not_found')
+  const before = s.image
+  s.image = undefined
+  record('service.image', s.name, 'Removed the image of the service', () => (s.image = before))
+  return {}
 })
 on('DELETE', '/services/{id}', (m) => {
   const i = services.findIndex((x) => x.id === +m[1])

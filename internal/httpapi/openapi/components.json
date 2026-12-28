@@ -388,9 +388,22 @@
       }
     }
   },
+  "ServiceImage": {
+    "type": "object",
+    "properties": {
+      "image": {
+        "type": "string",
+        "description": "its address, relative to Farranest's; it changes with the image"
+      }
+    }
+  },
   "Service": {
     "type": "object",
     "properties": {
+      "image": {
+        "type": "string",
+        "description": "address of the image a person gave it, relative to Farranest's; absent without one"
+      },
       "id": {
         "type": "integer"
       },

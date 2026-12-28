@@ -39,6 +39,8 @@ export interface Service {
   /** group as stored (untranslated), to group by. */
   groupKey?: string
   icon: string
+  /** Address of the image a person gave it, instead of its icon; it changes with the image. */
+  image?: string
   description: string
   source: Source
   sourceRef: string

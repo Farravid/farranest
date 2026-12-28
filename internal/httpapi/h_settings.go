@@ -799,6 +799,9 @@ func (s *Server) registerUndo() {
 			s.warnKept(ctx, fmt.Sprintf("monitor:%d", d.Monitor.Config.ID), kept, cleared)
 		}
 		_, err := s.saveService(ctx, &d.Service)
+		if err == nil && d.Image != nil {
+			err = s.putServiceImage(ctx, d.Service.ID, d.Image)
+		}
 		if d.Monitor != nil {
 			s.giveBack(ctx, *d.Monitor)
 		}
@@ -807,6 +810,7 @@ func (s *Server) registerUndo() {
 		}
 		return err
 	})
+	s.registerImageUndo()
 	s.Audit.HandleBack("service.login", func(ctx context.Context, data json.RawMessage) *audit.Undo {
 		var d loginUndo
 		json.Unmarshal(data, &d)
