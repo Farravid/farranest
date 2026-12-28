@@ -202,7 +202,7 @@ Desktops and laptops start as *Sometimes off*: turning one off is not a failure 
 
 The options are those of the Linux script that apply here: `-Name`, `-Version`, `-FromHub`, `-Sha256` (a single hash) and `-Binary`.
 
-To update the agent, copy a new command from *Add machine*, delete `-Token` and its value, and run the rest. It keeps `agent.yml` and the machine stays the same one.
+To update the agent, copy a new command from *Add machine*, delete `-Token` and its value, and run the rest. It keeps `agent.yml` and the machine stays the same one. If the update fails, the previous agent starts again. The exception is a link (a junction or a symbolic link) inside the `data` folder: the agent never makes one, so the script says where it is and leaves the service stopped.
 
 These commands, in PowerShell as administrator, show the agent's messages and its fingerprint:
 

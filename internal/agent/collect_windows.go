@@ -171,9 +171,10 @@ func (w *Windows) Sample() agentproto.Metrics {
 	return m
 }
 
-// winNet sums the octets of the connected network cards. Only hardware: what
-// goes through a VPN or a virtual switch leaves through a card too, and would
-// count twice.
+// winNet sums the octets of the network cards. Only hardware: what goes through
+// a VPN or a virtual switch leaves through a card too, and would count twice.
+// Connected or not: a card that came and went from the sum would show all it
+// ever carried as traffic of that moment.
 func winNet() (rx, tx uint64, ok bool) {
 	var size uint32 = 15000
 	for i := 0; i < 3; i++ {
@@ -187,9 +188,6 @@ func winNet() (rx, tx uint64, ok bool) {
 			return 0, 0, false
 		}
 		for a := first; a != nil; a = a.Next {
-			if a.OperStatus != windows.IfOperStatusUp {
-				continue
-			}
 			row := windows.MibIfRow2{InterfaceLuid: a.Luid}
 			const hardware, filter = 1, 2 // bits of InterfaceAndOperStatusFlags
 			if windows.GetIfEntry2Ex(windows.MibIfEntryNormal, &row) == nil && row.InterfaceAndOperStatusFlags&(hardware|filter) == hardware {

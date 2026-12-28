@@ -56,6 +56,8 @@ type Agent struct {
 
 	mu       sync.Mutex
 	sess     *agentproto.Session
+	suspend  chan struct{} // closed by Suspend; each session makes its own
+	resume   chan struct{} // closed by Resume; nil when the machine is not suspended
 	streams  map[string]context.CancelFunc
 	watched  map[string]bool
 	reportCt bool
@@ -121,9 +123,13 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	backoff := firstBackoff
 	for {
+		a.untilResume(ctx)
 		accepted, err := a.once(ctx)
 		if ctx.Err() != nil {
 			return nil
+		}
+		if a.untilResume(ctx) {
+			continue
 		}
 		var p pendingErr
 		if errors.As(err, &p) {
@@ -271,7 +277,65 @@ func (a *Agent) Bye(reason string) {
 	a.send(agentproto.Msg("bye", map[string]string{"reason": reason}))
 }
 
+// Suspend says goodbye and ends the session. Until Resume the agent does not
+// connect or measure: a machine takes a while to fall asleep, and anything
+// sent after the goodbye would make its silence look like an outage.
+func (a *Agent) Suspend() {
+	a.mu.Lock()
+	if a.resume == nil {
+		a.resume = make(chan struct{})
+		if a.suspend != nil {
+			close(a.suspend)
+			a.suspend = nil
+		}
+	}
+	a.mu.Unlock()
+	// Windows waits about two seconds for a service before it suspends.
+	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		a.mu.Lock()
+		over := a.sess == nil
+		a.mu.Unlock()
+		if over {
+			return
+		}
+	}
+}
+
+// Resume undoes Suspend. Windows may announce the same resume twice.
+func (a *Agent) Resume() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.resume != nil {
+		close(a.resume)
+		a.resume = nil
+	}
+}
+
+// untilResume waits while the machine is suspended, and says whether it was.
+func (a *Agent) untilResume(ctx context.Context) bool {
+	a.mu.Lock()
+	resume := a.resume
+	a.mu.Unlock()
+	if resume == nil {
+		return false
+	}
+	select {
+	case <-ctx.Done():
+	case <-resume:
+	}
+	return true
+}
+
 func (a *Agent) serve(ctx context.Context, sess *agentproto.Session) error {
+	a.mu.Lock()
+	if a.resume != nil { // suspended while it was connecting
+		a.mu.Unlock()
+		a.Bye("suspend")
+		return nil
+	}
+	suspend := make(chan struct{})
+	a.suspend = suspend
+	a.mu.Unlock()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	errc := make(chan error, 1)
@@ -293,6 +357,9 @@ func (a *Agent) serve(ctx context.Context, sess *agentproto.Session) error {
 		select {
 		case <-ctx.Done():
 			a.Bye("stop")
+			return nil
+		case <-suspend:
+			a.Bye("suspend")
 			return nil
 		case err := <-errc:
 			return err

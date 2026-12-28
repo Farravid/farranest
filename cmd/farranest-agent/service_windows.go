@@ -51,8 +51,11 @@ func (h handler) Execute(_ []string, req <-chan svc.ChangeRequest, status chan<-
 			}
 			return false, 0
 		case svc.PowerEvent:
-			if c.EventType == 4 { // PBT_APMSUSPEND
-				h.a.Bye("suspend")
+			switch c.EventType {
+			case 4: // PBT_APMSUSPEND
+				h.a.Suspend()
+			case 7, 18: // PBT_APMRESUMESUSPEND, PBT_APMRESUMEAUTOMATIC
+				h.a.Resume()
 			}
 		}
 	}

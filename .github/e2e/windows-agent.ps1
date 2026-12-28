@@ -71,10 +71,50 @@ Check ($svc.State -eq 'Running' -and $svc.ProcessId -ne $before) 'an update star
 Check ((Get-Content -Raw -LiteralPath "$data\agent.yml") -ceq $yml) 'an update keeps agent.yml'
 Check ((Get-FileHash -LiteralPath "$data\state\identity.json").Hash -eq $identity) 'an update keeps the identity'
 
-# What the docs say to remove it.
+# What someone who controls the service can do with the only folder it writes
+# in: put a link there, to the program's folder, and wait for an update. The
+# machine's private key was then written there, where every user reads it.
+$state = "$data\state"
+foreach ($link in $state, "$state\deep\link") {
+  Stop-Service farranest-agent
+  Get-Process farranest-agent -ErrorAction SilentlyContinue | Wait-Process -Timeout 30
+  if ($link -eq $state) { Move-Item -LiteralPath $state -Destination "$env:TEMP\state" }
+  else { New-Item -ItemType Directory -Path "$state\deep" | Out-Null }
+  New-Item -ItemType Junction -Path $link -Value $dir | Out-Null
+  # The real agent cannot start without its identity, which the first link hides.
+  if ($link -ne $state) { Start-Service farranest-agent }
+  Rejected @{ Binary = $Binary; Sha256 = $hash } "found a link where the agent keeps its files: $link"
+  Check (-not (Test-Path -LiteralPath "$dir\identity.json")) 'nothing is written through the link'
+  Check ((Get-Service farranest-agent).Status -eq 'Stopped') 'and leaves the service stopped'
+  [IO.Directory]::Delete($link)   # the link alone
+  if ($link -eq $state) { Move-Item -LiteralPath "$env:TEMP\state" -Destination $state }
+  else { Remove-Item -LiteralPath "$state\deep" }
+  Install @{ Binary = $Binary; Sha256 = $hash }
+  Check ((Get-Service farranest-agent).Status -eq 'Running') 'without the link it updates'
+}
+
+# An update that fails halfway: with a program in place that is no agent, and
+# with the old one impossible to move.
+function StillThere([string]$what) {
+  Check ((Get-Service farranest-agent).Status -eq 'Running') "$what leaves the service running"
+  Check ((Get-FileHash -Algorithm SHA256 -LiteralPath "$dir\farranest-agent.exe").Hash -eq $hash) "$what leaves the previous agent"
+  Check (@(Get-ChildItem -LiteralPath $dir -Filter *.exe).Count -eq 1) "$what leaves no other program"
+}
+Rejected @{ Binary = "$env:SystemRoot\System32\where.exe" } 'the previous agent is running again'
+StillThere 'an update to a program that fails'
+$held = [IO.File]::Open("$dir\farranest-agent.exe", 'Open', 'Read', 'Read')
+try { Rejected @{ Binary = $Binary; Sha256 = $hash } 'the previous agent is running again' } finally { $held.Close() }
+StillThere 'an update that cannot move the agent'
+
+# What the docs say to remove it, with a link to a folder that is not the agent's.
+$other = Join-Path $env:TEMP 'other'
+New-Item -ItemType Directory -Path $other | Out-Null
+Set-Content -LiteralPath "$other\keep.txt" -Value 'keep'
+New-Item -ItemType Junction -Path "$state\link" -Value $other | Out-Null
 & "$dir\farranest-agent.exe" uninstall
 Check ($LASTEXITCODE -eq 0) 'uninstall'
 Get-Process farranest-agent -ErrorAction SilentlyContinue | Wait-Process -Timeout 30
 Check (-not (Get-Service farranest-agent -ErrorAction SilentlyContinue)) 'no service is left'
-Remove-Item -Recurse -Force -LiteralPath $dir
+Remove-Item -Recurse "$dir"
 Check (-not (Test-Path -LiteralPath $dir)) 'no file is left'
+Check (Test-Path -LiteralPath "$other\keep.txt") 'removing it does not follow a link'
