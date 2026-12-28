@@ -220,6 +220,10 @@ func (r *run) beside(how string, c seen) bool {
 	if c.d == nil {
 		now += ", as its machine last reported"
 	}
+	in := depends
+	if how == sameProject {
+		in = project
+	}
 	suspect, stopped := false, time.Time{}
 	if c.d != nil && c.State != "running" {
 		stopped = halted(c.d)
@@ -235,7 +239,7 @@ func (r *run) beside(how string, c seen) bool {
 		case is:
 			r.bad(rank, s.at, "container "+c.ID, s.text)
 		case s.weight != over:
-			r.add(item{in: depends, drop: useful, at: s.at, source: "container " + c.ID, text: s.text})
+			r.add(item{in: in, drop: useful, at: s.at, source: "container " + c.ID, text: s.text})
 		}
 	}
 	if all != nil { // one line for each, so that they all fit
@@ -264,9 +268,9 @@ func (r *run) beside(how string, c seen) bool {
 	case suspect && !running:
 		r.bad(rank, stopped, source, now+r.away(stopped))
 	case running && c.d != nil && len(bad) == 0 && did == nil:
-		r.add(item{in: working, drop: healthy, text: source + ": " + state(c.ContainerView)})
+		r.add(item{in: working, drop: healthy, text: how + ": container " + c.ID + ": " + state(c.ContainerView)})
 	default:
-		r.add(item{in: depends, drop: useful, at: stopped, source: source, text: now})
+		r.add(item{in: in, drop: useful, at: stopped, source: source, text: now})
 	}
 	return suspect || !running && how != sameProject && !r.past
 }

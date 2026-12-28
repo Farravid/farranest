@@ -64,7 +64,12 @@ type subject struct {
 	dated   bool
 	t0, end time.Time
 
-	links  []link
+	links []link
+	// log is that of the container or service asked about.
+	log struct {
+		machine      int64
+		source, path string
+	}
 	mounts []agentproto.LookMount
 
 	once    sync.Once
@@ -145,7 +150,7 @@ func (r *run) collect(s Subject) error {
 		fs = append(fs, r.unitOrJob)
 	}
 	together(fs...)
-	fs = []func(){r.topology}
+	fs = []func(){r.topology, r.day}
 	if r.container != nil {
 		fs = append(fs, func() { r.files(*r.container) })
 	}
@@ -504,7 +509,7 @@ func verdictOf(good, bad bool) verdict {
 func (r *run) dependency(source, how, now string, since time.Time, v verdict) {
 	switch v {
 	case fine:
-		r.add(item{in: working, drop: healthy, text: source + ": " + now})
+		r.add(item{in: working, drop: healthy, text: how + ": " + source + ": " + now})
 	case unsure:
 		r.add(item{in: depends, drop: useful, at: since, source: source, text: how + ": " + now})
 	case wrong:
@@ -848,6 +853,7 @@ func (r *run) topology() {
 // inside reads the subject and the moment it failed.
 func (r *run) inside(c fleet.ContainerView) {
 	source := "container " + c.ID
+	r.log.machine, r.log.source, r.log.path = c.MachineID, source, "/containers/"+escape(c.ID)+"/logs/search"
 	if r.offline() {
 		r.add(item{in: about, drop: signal, source: source, text: state(c) + " the last time its machine answered"})
 		return
@@ -883,7 +889,7 @@ func (r *run) inside(c fleet.ContainerView) {
 				r.mounts = c.d.Mounts
 			}
 		},
-		func() { r.readLogs(c.MachineID, source, "/containers/"+escape(c.ID)+"/logs/search", 5) })
+		func() { r.readLogs(c.MachineID, source, r.log.path, 5) })
 }
 
 // offline: its machine does not answer, and every read inside it would wait
@@ -1123,7 +1129,11 @@ func (r *run) failedUnits() {
 }
 
 func (r *run) unitLog(machine int64, unit string) {
-	r.readLogs(machine, unit, fmt.Sprintf("/machines/%d/logs?unit=%s", machine, url.QueryEscape(unit)), 3)
+	r.readLogs(machine, unit, unitLogPath(machine, unit), 3)
+}
+
+func unitLogPath(machine int64, unit string) string {
+	return fmt.Sprintf("/machines/%d/logs?unit=%s", machine, url.QueryEscape(unit))
 }
 
 // unitOrJob reads the task or the systemd service behind a monitor.
@@ -1160,6 +1170,7 @@ func (r *run) unitOrJob() {
 }
 
 func (r *run) unit(machine int64, name string) {
+	r.log.machine, r.log.source, r.log.path = machine, name, unitLogPath(machine, name)
 	together(
 		func() {
 			var u agentproto.LookUnit

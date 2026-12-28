@@ -60,7 +60,7 @@ The assistant opens from its button in the top bar, or from the command palette 
 - The audit log records every change under your name, marked as done through the AI chat.
 - It keeps looking for as long as it finds something new, without a fixed number of steps. When it repeats itself, or its time is running out (15 minutes for one message), it stops and answers with what it has. On a connection that costs money, it also does so when one message has used 500,000 tokens, some 20 steps, counting what it used before a card. If the provider does not report tokens, Farranest estimates them from the length of the text.
 - If the model only writes an action in its answer instead of asking for it, it is told to ask for it, and you get a card. If it still does not, the chat tells you that what it wrote was not run.
-- **Diagnose**, on a monitor, a container, a machine or an open incident, opens a new conversation with that one as the case. It works with nothing broken too.
+- **Diagnose**, on a monitor, a container, a machine or an open incident, opens a new conversation with that one as the case. With nothing broken, it says so and tells you the errors and warnings that the app wrote in its log in the last 24 hours, with how many times and when.
 - It answers in the language of your last message.
 - Conversations are stored in your Farranest, and each person sees only their own.
 - Temperature is 0 for tool use and the agent loop, so decisions repeat.

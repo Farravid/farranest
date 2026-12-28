@@ -25,6 +25,7 @@ type proof struct {
 	Abnormal []string `yaml:"abnormal"`
 	Logs     []string `yaml:"logs"`
 	Changes  []string `yaml:"changes"`
+	LastDay  []string `yaml:"lastDay"`
 	// Container is the one to ask about, when it is not that of the first
 	// monitor. That monitor is not asked about then.
 	Container string `yaml:"container"`
@@ -47,6 +48,7 @@ var proofs = map[string]proof{
 	"budget.yaml":    {About: []string{"“Budget” · up since then", "budget · running"}},
 	"forecast.yaml":  {Logs: []string{"402 Payment Required", "subscription ended on 2026-11-30"}},
 	"tickets.yaml":   {Logs: []string{"every worker is busy"}},
+	"magazine.yaml":  {LastDay: []string{"15 times, the first at ", "[error] Import of issue ", "29 times, the first at ", "[warn] Download "}},
 }
 
 // TestDiagnose breaks each homelab and asks the diagnose tool about it, without
@@ -183,7 +185,7 @@ func diagnosed(t *testing.T, c *Case, want proof) (text string, faults []fault) 
 		for _, part := range []struct {
 			name       string
 			want, said []string
-		}{{"about", want.About, rep.About}, {"abnormal", want.Abnormal, rep.Abnormal}, {"logs", want.Logs, rep.Logs}, {"changes", want.Changes, rep.Changes}} {
+		}{{"about", want.About, rep.About}, {"abnormal", want.Abnormal, rep.Abnormal}, {"logs", want.Logs, rep.Logs}, {"changes", want.Changes, rep.Changes}, {"errorsLast24h", want.LastDay, rep.LastDay}} {
 			for _, p := range part.want {
 				if !strings.Contains(strings.Join(part.said, "\n"), p) {
 					bad(part.name, "without %q", p)
