@@ -3,53 +3,22 @@ package main
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"path"
 	"strings"
 	"time"
 
-	"github.com/farravid/farranest/internal/agentes"
-	"github.com/farravid/farranest/internal/audit"
-	"github.com/farravid/farranest/internal/caller"
-	"github.com/farravid/farranest/internal/config"
 	"github.com/farravid/farranest/internal/demo"
-	"github.com/farravid/farranest/internal/discovery"
-	"github.com/farravid/farranest/internal/events"
-	"github.com/farravid/farranest/internal/fleet"
-	"github.com/farravid/farranest/internal/handsoff"
-	"github.com/farravid/farranest/internal/homelab"
 	"github.com/farravid/farranest/internal/hostcompose"
 	"github.com/farravid/farranest/internal/httpapi"
-	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilot"
-	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/schedule"
 	"github.com/farravid/farranest/internal/settings"
-	"github.com/farravid/farranest/internal/store"
 )
 
-type pilotDeps struct {
-	cfg     *config.Config
-	st      *store.Store
-	set     *settings.Service
-	agents  *agentes.Runner
-	out     *outbound.Registry
-	fl      *fleet.Fleet
-	disc    *discovery.Runner
-	doer    caller.Doer
-	hub     *events.Hub
-	audit   *audit.Log
-	rev     *review.Store
-	marks   *handsoff.Marks
-	disp    *notify.Dispatcher
-	homelab *homelab.Service
-	log     *slog.Logger
-}
-
 // newPilot wires phase 8 (ARCHITECTURE.md, phase 8, the autopilot).
-func newPilot(ctx context.Context, d pilotDeps) *pilot.Pilot {
+func newPilot(ctx context.Context, d deps) *pilot.Pilot {
 	set := d.set
 	p := &pilot.Pilot{DB: d.st.DB, Doer: d.doer, ReadOnly: d.cfg.ReadOnly, Review: d.rev, HandsOff: d.marks, Audit: d.audit, Log: d.log,
 		Settings: func() settings.Pilot { return set.Get().Pilot },

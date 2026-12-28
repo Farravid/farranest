@@ -3,42 +3,36 @@ package main
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 
-	"github.com/farravid/farranest/internal/agentes"
 	"github.com/farravid/farranest/internal/archify"
-	"github.com/farravid/farranest/internal/config"
 	"github.com/farravid/farranest/internal/diagrams"
 	"github.com/farravid/farranest/internal/fleet"
-	"github.com/farravid/farranest/internal/homelab"
 	"github.com/farravid/farranest/internal/schedule"
-	"github.com/farravid/farranest/internal/settings"
-	"github.com/farravid/farranest/internal/store"
 )
 
 // newMap wires the homelab map's diagrams (internal/diagrams): drawn from
 // the homelab graph by rules, or by the diagrams agent when it has a model,
 // and rendered by the optional farranest-archify container.
-func newMap(cfg *config.Config, st *store.Store, set *settings.Service, agents *agentes.Runner, hl *homelab.Service, fl *fleet.Fleet, log *slog.Logger) *diagrams.Service {
+func newMap(d deps) *diagrams.Service {
 	m := &diagrams.Service{
-		Store:    diagrams.Store{S: st},
-		Renderer: archify.New(cfg.ArchifySocket),
-		Graph:    hl.Graph,
-		Jobs:     func(ctx context.Context) ([]diagrams.Job, []diagrams.BackupStore) { return mapJobs(ctx, fl) },
-		Lang:     func() string { return set.Get().General.Lang() },
-		Agents:   agents,
+		Store:    diagrams.Store{S: d.st},
+		Renderer: archify.New(d.cfg.ArchifySocket),
+		Graph:    d.homelab.Graph,
+		Jobs:     func(ctx context.Context) ([]diagrams.Job, []diagrams.BackupStore) { return mapJobs(ctx, d.fl) },
+		Lang:     func() string { return d.set.Get().General.Lang() },
+		Agents:   d.agents,
 		AIOn: func() bool {
-			e := agents.Endpoint("diagrams")
+			e := d.agents.Endpoint("diagrams")
 			return e.Enabled && e.Model != ""
 		},
 		Daily: func() schedule.Daily {
-			return agents.Store.Daily("diagrams", schedule.Location(set.Get().General.Timezone))
+			return d.agents.Store.Daily("diagrams", schedule.Location(d.set.Get().General.Timezone))
 		},
-		Log: log,
+		Log: d.log,
 	}
-	if cfg.Demo {
+	if d.cfg.Demo {
 		// The demo's homelab changes on its own: show a redraw soon.
 		m.Settle, m.Tick = 30*time.Second, 10*time.Second
 	}

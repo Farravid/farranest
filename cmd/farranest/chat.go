@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"net"
 	"net/url"
 	"strconv"
@@ -12,41 +11,19 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/agentes"
-	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/chat"
-	"github.com/farravid/farranest/internal/config"
 	"github.com/farravid/farranest/internal/demo"
-	"github.com/farravid/farranest/internal/events"
-	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/notify"
-	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
-	"github.com/farravid/farranest/internal/store"
 )
-
-type chatDeps struct {
-	cfg    *config.Config
-	st     *store.Store
-	set    *settings.Service
-	agents *agentes.Runner
-	out    *outbound.Registry
-	fl     *fleet.Fleet
-	doer   caller.Doer
-	tools  chat.Tools
-	hub    *events.Hub
-	disp   *notify.Dispatcher
-	audit  *audit.Log
-	rev    *review.Store
-	log    *slog.Logger
-}
 
 // newChat wires phase 6 (ARCHITECTURE.md, «Chat») and returns the chat and a start
 // func that looks for an AI on the network; it calls the API, so it runs after AddRoutes.
-func newChat(ctx context.Context, d chatDeps) (*chat.Service, func(context.Context)) {
+func newChat(ctx context.Context, d deps) (*chat.Service, func(context.Context)) {
 	set := d.set
 	svc := &chat.Service{DB: d.st.DB, Tools: d.tools, Publish: d.hub.Publish, PublishTo: d.hub.PublishTo, Ctx: ctx, Log: d.log, Agents: d.agents.Store}
 	svc.Notify = func(n notify.Notification) {
@@ -131,7 +108,7 @@ func newChat(ctx context.Context, d chatDeps) (*chat.Service, func(context.Conte
 
 // aiCandidates lists the servers on the network that may be an AI endpoint:
 // containers and systemd units of every machine, then Home's services.
-func aiCandidates(ctx context.Context, d chatDeps) []chat.Candidate {
+func aiCandidates(ctx context.Context, d deps) []chat.Candidate {
 	var out []chat.Candidate
 	seen := map[string]bool{}
 	add := func(base, label string) {
@@ -204,7 +181,7 @@ func urlHost(base string) string {
 
 // aiTester is "Test" of a connection of Settings › AI: the chat's client,
 // so the same switch, airgap and gate apply.
-func aiTester(d chatDeps) func(context.Context, settings.AIConn) settings.AITest {
+func aiTester(d deps) func(context.Context, settings.AIConn) settings.AITest {
 	return func(ctx context.Context, c settings.AIConn) settings.AITest {
 		p, info := chatProvider(d, perfiles.Conn(d.set.Get().AI.Enabled, c))
 		return chat.Test(ctx, p, info)
@@ -213,7 +190,7 @@ func aiTester(d chatDeps) func(context.Context, settings.AIConn) settings.AITest
 
 // chatProvider is the chat's client for endpoint a (key sealed), or nil
 // with the reason (chat.Open).
-func chatProvider(d chatDeps, a perfiles.Endpoint) (llm.Provider, chat.Info) {
+func chatProvider(d deps, a perfiles.Endpoint) (llm.Provider, chat.Info) {
 	p, info := chat.Open(a, d.set.Get().Airgap, func(s string) string { return d.set.Reveal(settings.FieldAIKey, s) }, func(c llm.Conn) (llm.Provider, error) {
 		if d.cfg.Demo {
 			return demo.ChatProvider{}, nil

@@ -3,46 +3,19 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
 	"time"
 
-	"github.com/farravid/farranest/internal/agentes"
 	"github.com/farravid/farranest/internal/agentproto"
-	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/caller"
-	"github.com/farravid/farranest/internal/config"
 	"github.com/farravid/farranest/internal/demo"
-	"github.com/farravid/farranest/internal/discovery"
-	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/fleet"
-	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/homelab"
-	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/proxmox"
-	"github.com/farravid/farranest/internal/review"
-	"github.com/farravid/farranest/internal/settings"
-	"github.com/farravid/farranest/internal/store"
 )
-
-type homelabDeps struct {
-	cfg    *config.Config
-	st     *store.Store
-	set    *settings.Service
-	agents *agentes.Runner
-	out    *outbound.Registry
-	fl     *fleet.Fleet
-	disc   *discovery.Runner
-	doer   caller.Doer
-	hub    *events.Hub
-	audit  *audit.Log
-	rev    *review.Store
-	marks  *handsoff.Marks
-	log    *slog.Logger
-}
 
 // newHomelab wires phase 7 (ARCHITECTURE.md, «Homelab facts»). It starts after
 // AddRoutes, because it calls the API.
-func newHomelab(d homelabDeps) *homelab.Service {
+func newHomelab(d deps) *homelab.Service {
 	if d.cfg.Demo {
 		demo.SeedRoutes(d.disc)
 	}
@@ -57,7 +30,7 @@ func newHomelab(d homelabDeps) *homelab.Service {
 
 // homelabFacts gathers what the map is built from: the fleet directly, the
 // rest through the API as Farranest itself (read only).
-func homelabFacts(ctx context.Context, d homelabDeps) (homelab.Facts, error) {
+func homelabFacts(ctx context.Context, d deps) (homelab.Facts, error) {
 	f := homelab.Facts{Now: time.Now(), Containers: map[int64][]fleet.ContainerView{}, Units: map[int64][]agentproto.Unit{}, Monitors: map[int64]homelab.Monitor{}}
 	f.Machines = d.fl.Machines()
 	for _, m := range f.Machines {

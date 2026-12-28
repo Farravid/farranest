@@ -3,44 +3,21 @@ package main
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 
-	"github.com/farravid/farranest/internal/agentes"
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/appedit"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/diagnose"
 	"github.com/farravid/farranest/internal/fleet"
-	"github.com/farravid/farranest/internal/homelab"
 	"github.com/farravid/farranest/internal/housereview"
-	"github.com/farravid/farranest/internal/network"
-	"github.com/farravid/farranest/internal/notify"
-	"github.com/farravid/farranest/internal/proxmox"
 	"github.com/farravid/farranest/internal/schedule"
-	"github.com/farravid/farranest/internal/settings"
-	"github.com/farravid/farranest/internal/store"
-	"github.com/farravid/farranest/internal/uptime"
 	"github.com/farravid/farranest/internal/vigilante"
 )
 
-type reviewDeps struct {
-	st      *store.Store
-	set     *settings.Service
-	agents  *agentes.Runner
-	doer    caller.Doer
-	fl      *fleet.Fleet
-	engine  *uptime.Engine
-	px      *proxmox.Service
-	homelab *homelab.Service
-	netw    *network.Service
-	disp    *notify.Dispatcher
-	log     *slog.Logger
-}
-
 // newReview wires the house review (internal/housereview).
-func newReview(d reviewDeps) *housereview.Service {
+func newReview(d deps) *housereview.Service {
 	who := caller.Agent(housereview.Agent, "read", "logs")
 	diag := diagnose.New(d.doer, time.Now)
 	return &housereview.Service{
@@ -92,7 +69,7 @@ func newReview(d reviewDeps) *housereview.Service {
 	}
 }
 
-func gatherHouse(ctx context.Context, d reviewDeps) housereview.House {
+func gatherHouse(ctx context.Context, d deps) housereview.House {
 	backups, px := d.fl.Backups(), d.px.View(ctx)
 	h := housereview.House{Machines: d.fl.Machines(), Containers: d.fl.Containers(0), Monitors: d.engine.Views(),
 		Jobs: backups.Jobs, Stores: backups.Stores, BackupErrors: backups.Errors, Proxmox: px.State, Guests: px.Guests}
