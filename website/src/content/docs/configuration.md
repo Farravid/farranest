@@ -214,7 +214,7 @@ labels:
   farranest.update.min-age: "3"          # minimum age in days
 ```
 
-Without labels Farranest picks a strategy from the tag: `latest` follows the digest, `v2.2.3` follows semver `^2.2.3`, a database's `16.4` follows patches only, and an image pinned by `@sha256:` is never touched. Labels from What's Up Docker (`wud.watch`, `wud.tag.include`, `wud.tag.transform`, `wud.trigger.include`) are read too, so a homelab coming from WUD keeps its settings.
+Without labels Farranest picks a strategy from the tag: `latest` follows the digest, `v2.2.3` follows semver `^2.2.3`, a database's `16.4` follows patches only, and an image pinned by `@sha256:` is never touched. Labels from What's Up Docker (`wud.watch`, `wud.tag.include`, `wud.trigger.include`) are read too, so a homelab coming from WUD keeps those settings.
 
 The newest version in the registry still shows on the container when its strategy does not offer it, as *outside the rule*, with a button to update to it by hand. This includes tags that follow a digest: an image on `v3` shows `v4.0.0` when it is released. A tag with one or two numbers already moves to the releases under it, so `v3` does not report `v3.4.3` and `3.4` does not report `3.4.7`. Tags that are not versions, such as `latest` or `stable`, have nothing to compare.
 

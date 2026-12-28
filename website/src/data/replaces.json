@@ -1,0 +1,50 @@
+[
+  {
+    "name": "Uptime Kuma",
+    "does": "Uptime monitoring and status pages",
+    "feature": "Monitors and the status page",
+    "page": "uptime-kuma"
+  },
+  {
+    "name": "Beszel",
+    "does": "Server and container metrics",
+    "feature": "Machines and containers",
+    "page": "beszel"
+  },
+  {
+    "name": "What's Up Docker",
+    "does": "Container image update watcher",
+    "feature": "Updates",
+    "page": "wud"
+  },
+  {
+    "name": "Diun",
+    "does": "Image update notifications",
+    "feature": "Updates, notify only",
+    "page": "diun"
+  },
+  {
+    "name": "Watchtower",
+    "does": "Automatic container updates",
+    "feature": "Updates",
+    "page": "watchtower"
+  },
+  {
+    "name": "WatchYourLAN",
+    "does": "New devices on the LAN",
+    "feature": "Network",
+    "page": "watchyourlan"
+  },
+  {
+    "name": "Backrest",
+    "does": "Web UI for restic",
+    "feature": "Backups",
+    "page": "backrest"
+  },
+  {
+    "name": "Cronicle",
+    "does": "Scheduled scripts",
+    "feature": "Tasks",
+    "page": "cronicle"
+  }
+]

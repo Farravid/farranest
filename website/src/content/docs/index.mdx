@@ -13,6 +13,7 @@ hero:
       variant: minimal
 ---
 
+import replaces from '../../data/replaces.json';
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
 ```sh
@@ -45,6 +46,16 @@ Then open `http://127.0.0.1:8080` on that host. The full steps are on the [Insta
     Bring a local model, an OpenAI-compatible server, the Anthropic API or your own Claude Code binary. With none configured, nothing is sent anywhere.
   </Card>
 </CardGrid>
+
+## What it replaces
+
+<ul>
+  {replaces.map((r) => (
+    <li><a href={`compare/${r.page}/`}>{r.name}</a>: {r.does}.</li>
+  ))}
+</ul>
+
+Each name links to a comparison that also lists what is missing. [Compare](compare/) has the tools Farranest works alongside.
 
 Farranest is free software under the AGPL-3.0, written in Go and React, and runs as one small container with a SQLite database. It sends no telemetry.
 

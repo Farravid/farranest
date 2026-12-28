@@ -85,23 +85,22 @@ On any other machine, Linux or Windows, first set the address other machines use
 
 The hub never mounts `docker.sock`: each Docker capability (read, start/stop/restart, prune, update in place) goes through its own socket proxy, and the in-place updater is off until you enable it. More in [Architecture](https://farravid.github.io/farranest/architecture/) and [ARCHITECTURE.md](ARCHITECTURE.md).
 
-## What it covers
+## What it replaces
 
-Farranest does the main job of these tools, not every feature. Each page lists what matches and what is missing, so you can decide whether to keep the other tool.
+Farranest does the job people install these tools for. Each comparison also lists what is missing.
 
-| Tool | Farranest | Details |
+| Tool | What it does | Details |
 |---|---|---|
-| Uptime Kuma | Covers the core of | [Comparison](https://farravid.github.io/farranest/compare/uptime-kuma/) · [Import](https://farravid.github.io/farranest/migrate-uptime-kuma/) |
-| Beszel | Covers the core of | [Comparison](https://farravid.github.io/farranest/compare/beszel/) |
-| What's Up Docker | Covers the core of | [Comparison](https://farravid.github.io/farranest/compare/wud/) |
-| Diun | Covers the core of | [Comparison](https://farravid.github.io/farranest/compare/diun/) |
-| Watchtower | Covers the core of | [Comparison](https://farravid.github.io/farranest/compare/watchtower/) |
-| WatchYourLAN | Covers the core of | [Comparison](https://farravid.github.io/farranest/compare/watchyourlan/) |
-| Backrest | Covers the core of | [Comparison](https://farravid.github.io/farranest/compare/backrest/) |
-| Cronicle | Covers the core of | [Comparison](https://farravid.github.io/farranest/compare/cronicle/) |
-| systemd timers | Front end, not a replacement | [Comparison](https://farravid.github.io/farranest/compare/systemd-timers/) |
+| Uptime Kuma | Uptime monitoring and status pages | [Comparison](https://farravid.github.io/farranest/compare/uptime-kuma/) · [Import](https://farravid.github.io/farranest/migrate-uptime-kuma/) |
+| Beszel | Server and container metrics | [Comparison](https://farravid.github.io/farranest/compare/beszel/) |
+| What's Up Docker | Container image update watcher | [Comparison](https://farravid.github.io/farranest/compare/wud/) |
+| Diun | Image update notifications | [Comparison](https://farravid.github.io/farranest/compare/diun/) |
+| Watchtower | Automatic container updates | [Comparison](https://farravid.github.io/farranest/compare/watchtower/) |
+| WatchYourLAN | New devices on the LAN | [Comparison](https://farravid.github.io/farranest/compare/watchyourlan/) |
+| Backrest | Web UI for restic | [Comparison](https://farravid.github.io/farranest/compare/backrest/) |
+| Cronicle | Scheduled scripts | [Comparison](https://farravid.github.io/farranest/compare/cronicle/) |
 
-"Replaces" is reserved for a tool whose main features Farranest matches entirely. None qualifies yet.
+It also works alongside Scrutiny, Dozzle, Healthchecks, NetAlertX, Portainer, Dockge and start pages such as Homepage. See [Compare](https://farravid.github.io/farranest/compare/), including [similar panels](https://farravid.github.io/farranest/compare/similar/).
 
 ## Documentation
 
