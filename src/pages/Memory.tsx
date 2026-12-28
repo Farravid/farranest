@@ -66,7 +66,7 @@ function NoteForm({ note, onDone }: { note?: Note; onDone: () => void }) {
         </Field>
       )}
       <Field label={t('memory.text')} hint={t('memory.textHint')}>
-        {(id, h) => <textarea id={id} aria-describedby={h} className="input" value={text} onChange={(e) => setText(e.target.value)} maxLength={MAX} rows={note ? 7 : 3} required />}
+        {(id, h) => <textarea id={id} aria-describedby={h} className="textarea" value={text} onChange={(e) => setText(e.target.value)} maxLength={MAX} rows={note ? 7 : 3} required />}
       </Field>
       {err && (
         <div className="callout" data-tone="error" role="alert">

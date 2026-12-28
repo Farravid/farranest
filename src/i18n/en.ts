@@ -765,7 +765,7 @@ export const en: Record<keyof typeof es, string> = {
   'memory.doubtful': 'Doubtful',
   'memory.doubtfulWhy': 'It was applied and did not work, so it is no longer used. Edit it to put it back in use, or delete it.',
   'memory.byAgent': 'Written by Farranest, {when}',
-  'memory.byPerson': 'Written by you, {when}',
+  'memory.byPerson': 'Written by a person, {when}',
   'memory.used': 'Last used {when} (times: {n})',
   'memory.unused': 'Never used',
   'memory.incident': 'Incident {id}',

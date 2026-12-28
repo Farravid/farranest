@@ -763,7 +763,7 @@ export const es = {
   'memory.doubtful': 'Dudosa',
   'memory.doubtfulWhy': 'Se aplicó y no funcionó, así que ya no se usa. Edítala para volver a usarla o bórrala.',
   'memory.byAgent': 'Escrita por Farranest, {when}',
-  'memory.byPerson': 'Escrita por ti, {when}',
+  'memory.byPerson': 'Escrita por una persona, {when}',
   'memory.used': 'Último uso: {when} (veces: {n})',
   'memory.unused': 'Sin usar',
   'memory.incident': 'Incidencia {id}',
