@@ -3,6 +3,7 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/farravid/farranest/internal/auth"
@@ -62,5 +63,42 @@ func TestDisableTOTPRateLimited(t *testing.T) {
 	// The login is not locked by guesses made inside a session.
 	if _, err := m.Authenticate(ctx, "admin", "a-long-password", "", "192.0.2.20"); err != nil {
 		t.Fatalf("login locked by session guesses: %v", err)
+	}
+}
+
+// Guesses sent all at once get the same 5 tries as guesses sent one by one,
+// at the login and inside a session.
+func TestSimultaneousGuessesShareTheLimit(t *testing.T) {
+	ctx := context.Background()
+	m := newManager(t)
+	u, err := m.CreateFirstAdmin(ctx, "admin", "a-long-password", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, guess := range map[string]func() error{
+		"login": func() error {
+			_, err := m.Authenticate(ctx, "admin", "wrong-password", "", "192.0.2.66")
+			return err
+		},
+		"session": func() error { return m.DisableTOTP(ctx, u.ID, "wrong-password") },
+	} {
+		errs := make([]error, 20)
+		var wg sync.WaitGroup
+		for i := range errs {
+			wg.Go(func() { errs[i] = guess() })
+		}
+		wg.Wait()
+		tried := 0
+		for _, err := range errs {
+			var rl *auth.RateLimitError
+			if errors.Is(err, auth.ErrInvalidCredentials) {
+				tried++
+			} else if !errors.As(err, &rl) {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+		if tried != 5 {
+			t.Errorf("%s: %d guesses were answered, want 5", name, tried)
+		}
 	}
 }
