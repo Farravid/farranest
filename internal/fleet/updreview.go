@@ -27,6 +27,8 @@ const (
 	reviewBefore = 3 * time.Hour  // the "before" review, this long before the next run
 	reviewAfter  = 48 * time.Hour // finished runs older than this are not reviewed
 	reviewEvery  = 5 * time.Minute
+	// The "after" review waits this long, to count what falls after the run.
+	reviewSettle = 30 * time.Minute
 	// A job that runs more often than this gets no "before" review.
 	reviewBeforePeriod = 6 * time.Hour
 )
@@ -73,11 +75,11 @@ func (f *Fleet) reviewUpdates(ctx context.Context) {
 			if j.Kind != "update" || j.gone(m) {
 				continue
 			}
-			// The last run, and those that ended since the previous pass: a
+			// Once settled: the last run, and those that did since the previous pass: a
 			// job may run more than once between two.
 			for i, r := range j.Runs {
 				age := now.Sub(time.UnixMilli(r.End))
-				if r.End > 0 && age < reviewAfter && (i == len(j.Runs)-1 || age < 2*reviewEvery) {
+				if r.End > 0 && age >= reviewSettle && age < reviewAfter && (i == len(j.Runs)-1 || age < reviewSettle+2*reviewEvery) {
 					rc := r
 					due = append(due, reviewWork{mid, m.name, j.Job, j.dbID, "after", r.ID, &rc})
 				}
@@ -218,7 +220,7 @@ func (f *Fleet) factsAfter(ctx context.Context, w reviewWork) (facts string, qui
 	// Monitors down now, and which of them fell during the run or in the 30
 	// min after it (later falls are not this update's). Job monitors are left
 	// out: they judge tasks, not services.
-	from, to := time.UnixMilli(r.Start), time.UnixMilli(r.End).Add(30*time.Minute)
+	from, to := time.UnixMilli(r.Start), time.UnixMilli(r.End).Add(reviewSettle)
 	var fell, already []string
 	for _, v := range f.Engine.Views() {
 		if v.Status != uptime.StatusDown || v.ArchivedAt != nil || v.Paused || v.Type == "job" {

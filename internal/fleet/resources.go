@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -546,7 +547,7 @@ func (f *Fleet) ContainerAction(ctx context.Context, id, action, actor string) (
 	now := f.clock()
 	mons := f.linkedMonitors(t)
 	if action != "stop" {
-		f.closeStoppedWindows(ctx, t.name)
+		f.closeStoppedWindows(ctx, t.name, mons)
 	}
 	var window int64
 	if len(mons) > 0 {
@@ -612,13 +613,15 @@ func doneAction(action, name, result string) string {
 	return fmt.Sprintf("Restarted “%s”: %s", name, result)
 }
 
-func (f *Fleet) closeStoppedWindows(ctx context.Context, name string) {
+// closeStoppedWindows only closes those of these monitors: another machine may
+// have a container with the same name.
+func (f *Fleet) closeStoppedWindows(ctx context.Context, name string, mons []int64) {
 	ws, err := uptime.ListWindows(ctx, f.DB, f.clock())
 	if err != nil {
 		return
 	}
 	for _, w := range ws {
-		if w.Name == windowName("stop", name) {
+		if w.Name == windowName("stop", name) && slices.ContainsFunc(w.MonitorIDs, func(id int64) bool { return slices.Contains(mons, id) }) {
 			f.Engine.CloseWindow(ctx, w.ID)
 		}
 	}

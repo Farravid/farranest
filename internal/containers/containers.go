@@ -30,7 +30,10 @@ type Collector struct {
 	mu      sync.Mutex
 	prev    map[string]sample
 	digests map[string][]string // image id → repo digests (images don't change)
-	nets    netCache
+	// The last count read of each container: a poll whose inspect fails keeps
+	// it, because a 0 would read as restarts when the next one works.
+	restarts map[string]int
+	nets     netCache
 }
 
 func (c *Collector) Snapshot(ctx context.Context) ([]agentproto.Container, error) {
@@ -112,6 +115,16 @@ func (c *Collector) fill(ctx context.Context, ct *agentproto.Container, dc docke
 	if in, err := c.Client.Inspect(ictx, dc.ID); err == nil {
 		ApplyInspect(ct, in)
 		ApplyFacts(ct, in, nets, names)
+		c.mu.Lock()
+		if c.restarts == nil {
+			c.restarts = map[string]int{}
+		}
+		c.restarts[ct.ID] = ct.RestartCount
+		c.mu.Unlock()
+	} else {
+		c.mu.Lock()
+		ct.RestartCount = c.restarts[ct.ID]
+		c.mu.Unlock()
 	}
 	ct.ImageDigests = c.imageDigests(ictx, dc.ImageID)
 	if ct.State != "running" {
@@ -196,6 +209,11 @@ func (c *Collector) forget(list []dockerapi.Container) {
 	for id := range c.prev {
 		if !keep[id] {
 			delete(c.prev, id)
+		}
+	}
+	for id := range c.restarts {
+		if !keep[id] {
+			delete(c.restarts, id)
 		}
 	}
 	c.mu.Unlock()

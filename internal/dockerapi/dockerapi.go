@@ -384,7 +384,7 @@ func ReadLogStream(r io.Reader, fn func(t time.Time, stream, line string)) error
 		}
 		size := binary.BigEndian.Uint32(hdr[4:8])
 		if size > 1<<20 {
-			return errors.New("docker logs: trama demasiado grande")
+			return errors.New("docker logs: frame too large")
 		}
 		buf := make([]byte, size)
 		if _, err := io.ReadFull(br, buf); err != nil {

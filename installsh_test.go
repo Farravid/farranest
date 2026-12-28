@@ -252,3 +252,49 @@ func TestInstallScriptKeepsSmartConf(t *testing.T) {
 		}
 	}
 }
+
+// An agent.yml with tasks off stays as it is, so --tasks has to say that the
+// machine still takes no tasks.
+func TestInstallScriptTasksAlreadyConfigured(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh")
+	}
+	b, err := os.ReadFile("deploy/agent/install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, ok := strings.Cut(string(b), "\nif [ \"$TASKS\" -eq 1 ]; then\n")
+	block, _, ok2 := strings.Cut(rest, "\nfi\n")
+	if !ok || !ok2 {
+		t.Fatal("install.sh has no --tasks block")
+	}
+	const on = "tasks:\n  enabled: true\n"
+	for name, tc := range map[string]struct {
+		before string
+		warns  bool
+	}{
+		"no section": {"url: https://farranest.example.com\n", false},
+		"on":         {on, false},
+		"off":        {"tasks:\n  enabled: false\nchecks:\n  enabled: true\n", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			conf := filepath.Join(dir, "agent.yml")
+			if err := os.WriteFile(conf, []byte(tc.before), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			script := "set -eu\ninstall() { :; }\n" + strings.NewReplacer("/etc/farranest", dir, "/etc/systemd/system", dir).Replace(block) + "\n"
+			out, err := exec.Command("sh", "-c", script).CombinedOutput()
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			if warned := strings.Contains(string(out), "WARNING"); warned != tc.warns {
+				t.Errorf("warned %v:\n%s", warned, out)
+			}
+			got, _ := os.ReadFile(conf)
+			if !strings.HasPrefix(string(got), tc.before) || !strings.Contains(string(got), "tasks:") {
+				t.Errorf("agent.yml:\n%s", got)
+			}
+		})
+	}
+}

@@ -27,7 +27,7 @@ func main() {
 		cmd, args = args[0], args[1:]
 	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
-	cfgPath := fs.String("config", agent.DefaultPath(), "ruta de agent.yml")
+	cfgPath := fs.String("config", agent.DefaultPath(), "path to agent.yml")
 	fs.Parse(args)
 
 	switch cmd {
@@ -131,7 +131,7 @@ func main() {
 		}
 		a.Run(ctx)
 	default:
-		fmt.Fprintln(os.Stderr, "uso: farranest-agent [run|fingerprint|polkit|smart|jobs|packages|tasks|restic|install|uninstall|version] [-config RUTA]")
+		fmt.Fprintln(os.Stderr, "usage: farranest-agent [run|fingerprint|polkit|smart|jobs|packages|tasks|restic|install|uninstall|version] [-config PATH]")
 		os.Exit(2)
 	}
 }
@@ -181,12 +181,12 @@ func tasksCmd(cfgPath string, args []string) error {
 		}
 		return nil
 	}
-	return fmt.Errorf("uso: farranest-agent tasks list | farranest-agent tasks inspect UNIDAD.service | farranest-agent tasks apply FICHERO.json")
+	return fmt.Errorf("usage: farranest-agent tasks list | farranest-agent tasks inspect UNIT.service | farranest-agent tasks apply FILE.json")
 }
 
 func resticCmd(cfgPath string, args []string) error {
 	if len(args) != 2 {
-		return fmt.Errorf("uso: farranest-agent restic snapshots|stats|ls|check|restore|init ARGS.json")
+		return fmt.Errorf("usage: farranest-agent restic snapshots|stats|ls|check|restore|init ARGS.json")
 	}
 	cfg, err := agent.LoadConfig(cfgPath)
 	if err != nil {
