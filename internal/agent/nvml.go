@@ -2,6 +2,7 @@ package agent
 
 import (
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/farravid/farranest/internal/agentproto"
@@ -50,21 +51,26 @@ func (api *nvmlAPI) vram(h uintptr) (used, total uint64, ok bool) {
 
 // NVIDIA samples every GPU NVML reports.
 type NVIDIA struct {
-	once sync.Once
-	api  *nvmlAPI
+	mu    sync.Mutex
+	lib   *nvmlAPI  // the library, once found
+	tried time.Time // the last attempt to start it
+	api   *nvmlAPI  // the library, once started
 }
 
 func (n *NVIDIA) load() *nvmlAPI {
-	n.once.Do(func() {
-		api, err := loadNVML()
-		if err != nil || api == nil {
-			return
-		}
-		if api.init() != 0 {
-			return
-		}
-		n.api = api
-	})
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	// At boot the agent can start before the driver is ready.
+	if n.api != nil || time.Since(n.tried) < 5*time.Minute {
+		return n.api
+	}
+	n.tried = time.Now()
+	if n.lib == nil {
+		n.lib, _ = loadNVML()
+	}
+	if n.lib != nil && n.lib.init() == 0 {
+		n.api = n.lib
+	}
 	return n.api
 }
 

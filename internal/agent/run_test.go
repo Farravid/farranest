@@ -183,6 +183,16 @@ func TestSuspendedAgentStaysQuiet(t *testing.T) {
 	case <-time.After(4 * time.Second):
 		t.Fatal("no goodbye from a session opened while suspended")
 	}
+
+	// Resumed while it still says goodbye, it connects at once, without the
+	// wait that follows a connection that failed.
+	admitting.Store(nil)
+	a.Resume()
+	for range 20 {
+		until("connection")
+		suspend()
+		a.Resume()
+	}
 }
 
 type bigSys struct{ stubSys }

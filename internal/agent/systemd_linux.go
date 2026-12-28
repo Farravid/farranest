@@ -151,11 +151,13 @@ func (s *Systemd) Logs(ctx context.Context, unit string, lines int, follow bool,
 	if lines <= 0 || lines > 2000 {
 		lines = 200
 	}
-	args := []string{"--no-pager", "-o", "json", "-n", strconv.Itoa(lines), "-u", unit}
+	args := []string{"--no-pager", "--all", "-o", "json", "-n", strconv.Itoa(lines), "-u", unit}
 	if follow {
 		args = append(args, "-f")
 	}
-	cmd := exec.CommandContext(ctx, "journalctl", args...)
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	cmd := exec.CommandContext(run, "journalctl", args...)
 	cmd.Env = []string{"LANG=C.UTF-8", "SYSTEMD_COLORS=0"}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -173,9 +175,15 @@ func (s *Systemd) Logs(ctx context.Context, unit string, lines int, follow bool,
 		}
 		fn(agentproto.LogLine{T: journalTime(e["__REALTIME_TIMESTAMP"]), Line: journalMessage(e["MESSAGE"]), Stream: "journal"})
 	}
+	if sc.Err() != nil {
+		stop() // nobody reads it any more: it would never end
+	}
 	err = cmd.Wait()
 	if ctx.Err() != nil {
 		return nil
+	}
+	if sc.Err() != nil {
+		return sc.Err()
 	}
 	return err
 }

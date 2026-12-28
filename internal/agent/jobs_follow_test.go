@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -19,12 +21,13 @@ func TestJobsFollowReportsTheEndOfARun(t *testing.T) {
 			}
 			return []timerInfo{{Timer: "backup-photos.timer", Service: "backup-photos.service", ActiveState: state, Invocation: "aaa"}}, nil
 		},
-		Journal: func(context.Context, ...string) ([]byte, error) {
+		Journal: func(_ context.Context, read func(io.Reader), _ ...string) error {
 			start := `{"__REALTIME_TIMESTAMP":"1796093444786043","MESSAGE_ID":"` + msgStarting + `","INVOCATION_ID":"aaa","_PID":"1"}` + "\n"
 			if reads > 2 {
 				start += `{"__REALTIME_TIMESTAMP":"1796093449786043","MESSAGE_ID":"` + msgDeactivated + `","INVOCATION_ID":"aaa","_PID":"1"}` + "\n"
 			}
-			return []byte(start), nil
+			read(strings.NewReader(start))
+			return nil
 		},
 	}
 	done := make(chan struct{})

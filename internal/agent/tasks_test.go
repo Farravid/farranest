@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -535,7 +536,7 @@ func TestJobsReportsTasksAndHandTimers(t *testing.T) {
 			}, nil
 		},
 		UnitState: func(_ context.Context, t *timerInfo) { t.ActiveState = "inactive" },
-		Journal:   func(context.Context, ...string) ([]byte, error) { return nil, nil },
+		Journal:   func(context.Context, func(io.Reader), ...string) error { return nil },
 		StartUnit: func(_ context.Context, u string) error { started = u; return nil },
 	}
 	j.publish(j.Collect(context.Background()))
@@ -586,7 +587,7 @@ func TestJobsReportsPathBootAndManual(t *testing.T) {
 			}, nil
 		},
 		UnitState: func(_ context.Context, t *timerInfo) { t.ActiveState = "inactive" },
-		Journal:   func(context.Context, ...string) ([]byte, error) { return nil, nil },
+		Journal:   func(context.Context, func(io.Reader), ...string) error { return nil },
 		StartUnit: func(_ context.Context, u string) error { started = u; return nil },
 	}
 	j.publish(j.Collect(context.Background()))

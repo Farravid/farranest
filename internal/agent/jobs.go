@@ -2,11 +2,14 @@ package agent
 
 import (
 	"bufio"
-	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -42,8 +45,8 @@ type Jobs struct {
 	Cfg *Config
 	// Timers lists the systemd timers with their service (D-Bus on Linux).
 	Timers func(ctx context.Context) ([]timerInfo, error)
-	// Journal runs journalctl with fixed arguments and returns its JSON.
-	Journal func(ctx context.Context, args ...string) ([]byte, error)
+	// Journal runs journalctl with fixed arguments and gives its JSON to read.
+	Journal func(ctx context.Context, read func(io.Reader), args ...string) error
 	// StartUnit starts a service now (jobs.run).
 	StartUnit func(ctx context.Context, unit string) error
 	// UnitState fills in the state of t.Service: a Farranest task with its timer
@@ -91,12 +94,23 @@ func NewJobs(cfg *Config) *Jobs {
 	return j
 }
 
-func runJournalctl(ctx context.Context, args ...string) ([]byte, error) {
+func runJournalctl(ctx context.Context, read func(io.Reader), args ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "journalctl", args...)
 	cmd.Env = []string{"LANG=C.UTF-8", "SYSTEMD_COLORS=0", "PATH=/usr/bin:/bin"}
-	return cmd.Output()
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	read(out)
+	if err := cmd.Wait(); err != nil {
+		return cmp.Or(ctx.Err(), err)
+	}
+	return nil
 }
 
 func pidAlive(pid int) bool {
@@ -310,6 +324,7 @@ const (
 type unitJournal struct {
 	cursor string
 	inv    map[string]*invocation
+	cut    bool // the last reading did not reach the end
 }
 
 // invocation accumulates one run of a service.
@@ -416,21 +431,22 @@ func (j *Jobs) unitJob(ctx context.Context, now time.Time, t timerInfo, kind str
 		j.units[t.Service] = uj
 	}
 	j.mu.Unlock()
-	args := []string{"--no-pager", "-o", "json", "-u", t.Service}
+	args := []string{"--no-pager", "--all", "-o", "json", "-u", t.Service}
 	if uj.cursor != "" && journalCursor.MatchString(uj.cursor) {
 		args = append(args, "--after-cursor="+uj.cursor)
 	} else {
 		args = append(args, "--since=@"+strconv.FormatInt(now.Add(-jobsKeep).Unix(), 10))
 	}
-	if data, err := j.Journal(ctx, args...); err != nil {
+	from := uj.cursor
+	err := j.Journal(ctx, uj.read, args...)
+	uj.cut = err != nil
+	if err != nil {
 		errMsg = "journalctl " + t.Service + ": " + err.Error()
-		if uj.cursor != "" {
+		if uj.cursor == from && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
 			// The cursor may point to a journal file already vacuumed:
 			// read the whole window again next time.
 			uj.cursor, uj.inv = "", map[string]*invocation{}
 		}
-	} else {
-		uj.read(data)
 	}
 	uj.prune(now.Add(-jobsKeep))
 	job := agentproto.Job{ID: "systemd:" + t.Service, Kind: kind, Source: "systemd", Tool: guessTool(kind, t.Service, t.Description),
@@ -447,12 +463,13 @@ func (j *Jobs) unitJob(ctx context.Context, now time.Time, t timerInfo, kind str
 }
 
 // read folds journalctl -o json output into the runs.
-func (u *unitJournal) read(data []byte) {
-	sc := bufio.NewScanner(bytes.NewReader(data))
-	sc.Buffer(make([]byte, 64<<10), 4<<20)
-	for sc.Scan() {
+func (u *unitJournal) read(r io.Reader) {
+	br := bufio.NewReaderSize(r, 64<<10)
+	for more := true; more; {
+		line, _, err := readLine(br, 4<<20)
+		more = err == nil
 		var e map[string]any
-		if json.Unmarshal(sc.Bytes(), &e) != nil {
+		if json.Unmarshal(line, &e) != nil {
 			continue
 		}
 		if c, ok := e["__CURSOR"].(string); ok {
@@ -468,6 +485,9 @@ func (u *unitJournal) read(data []byte) {
 		}
 		in := u.inv[id]
 		if in == nil {
+			if len(u.inv) >= 2*JobsMaxRuns {
+				u.prune(time.Time{})
+			}
 			in = &invocation{}
 			u.inv[id] = in
 		}
@@ -524,9 +544,17 @@ func (u *unitJournal) read(data []byte) {
 	}
 }
 
+// prune keeps the last JobsMaxRuns runs since before. One without a start is
+// never reported.
 func (u *unitJournal) prune(before time.Time) {
 	for id, in := range u.inv {
-		if !in.start.IsZero() && in.start.Before(before) {
+		if in.start.IsZero() || in.start.Before(before) {
+			delete(u.inv, id)
+		}
+	}
+	if n := len(u.inv) - JobsMaxRuns; n > 0 {
+		ids := slices.SortedFunc(maps.Keys(u.inv), func(a, b string) int { return u.inv[a].start.Compare(u.inv[b].start) })
+		for _, id := range ids[:n] {
 			delete(u.inv, id)
 		}
 	}
@@ -557,6 +585,8 @@ func (u *unitJournal) runs(t timerInfo) []agentproto.JobRun {
 			r.Result = "ok"
 		case id == t.Invocation && activeState(t.ActiveState):
 			r.Result = "running"
+		case u.cut:
+			continue // its end may be in what is still to be read
 		default:
 			r.Result = "failed"
 			r.Message = "It did not finish: the machine shut down or rebooted midway"

@@ -5,8 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -65,7 +67,7 @@ func TestClassifyJob(t *testing.T) {
 
 func TestJournalRunsFromRealJournal(t *testing.T) {
 	u := &unitJournal{inv: map[string]*invocation{}}
-	u.read(readFixture(t, "jobs/journal-backup-photos.json"))
+	u.read(bytes.NewReader(readFixture(t, "jobs/journal-backup-photos.json")))
 	runs := u.runs(timerInfo{ActiveState: "inactive"})
 	if len(runs) != 3 {
 		t.Fatalf("%d runs, want 3: %+v", len(runs), runs)
@@ -98,12 +100,12 @@ func TestJournalRunsFromRealJournal(t *testing.T) {
 func TestJournalIncrementalReadMatchesFull(t *testing.T) {
 	data := readFixture(t, "jobs/journal-backup-photos.json")
 	full := &unitJournal{inv: map[string]*invocation{}}
-	full.read(data)
+	full.read(bytes.NewReader(data))
 	lines := bytes.SplitAfter(data, []byte("\n"))
 	for cut := 1; cut < len(lines); cut += 37 {
 		part := &unitJournal{inv: map[string]*invocation{}}
-		part.read(bytes.Join(lines[:cut], nil))
-		part.read(bytes.Join(lines[cut:], nil))
+		part.read(bytes.NewReader(bytes.Join(lines[:cut], nil)))
+		part.read(bytes.NewReader(bytes.Join(lines[cut:], nil)))
 		a, b := full.runs(timerInfo{}), part.runs(timerInfo{})
 		if len(a) != len(b) {
 			t.Fatalf("corte %d: %d frente a %d", cut, len(a), len(b))
@@ -122,7 +124,7 @@ func TestJournalRunningAndUnfinished(t *testing.T) {
 {"__REALTIME_TIMESTAMP":"1796000000000000","MESSAGE_ID":"7d4958e842da4a758f6c1cdc7b36dcc5","INVOCATION_ID":"bbb","_PID":"1","MESSAGE":"Starting x"}
 `)
 	u := &unitJournal{inv: map[string]*invocation{}}
-	u.read(data)
+	u.read(bytes.NewReader(data))
 	runs := u.runs(timerInfo{ActiveState: "activating", Invocation: "aaa"})
 	if len(runs) != 2 || runs[1].Result != "running" || runs[1].End != 0 {
 		t.Fatalf("the current one should be running: %+v", runs)
@@ -139,7 +141,7 @@ func TestJournalRemainAfterExit(t *testing.T) {
 	}
 	runs := func(info timerInfo, entries ...string) []agentproto.JobRun {
 		u := &unitJournal{inv: map[string]*invocation{}}
-		u.read([]byte(strings.Join(entries, "")))
+		u.read(strings.NewReader(strings.Join(entries, "")))
 		return u.runs(info)
 	}
 	const end = int64(1796000130) * 1000
@@ -320,21 +322,23 @@ func TestSystemdJobsAndRunCommand(t *testing.T) {
 				{Timer: "apt-daily.timer", Service: "apt-daily.service", Description: "Daily apt download activities"},
 			}, nil
 		},
-		Journal: func(_ context.Context, args ...string) ([]byte, error) {
+		Journal: func(_ context.Context, read func(io.Reader), args ...string) error {
 			last := args[len(args)-1]
-			if args[len(args)-2] != "backup-photos.service" {
+			// Without --all journalctl gives null for a field over 4096 bytes.
+			if args[len(args)-2] != "backup-photos.service" || !slices.Contains(args, "--all") {
 				t.Errorf("journalctl arguments: %v", args)
 			}
 			if strings.HasPrefix(last, "--after-cursor=") {
 				if last != "--after-cursor=s=abc;i=1" {
 					t.Errorf("cursor: %v", args)
 				}
-				return nil, nil // nothing new since the last read
+				return nil // nothing new since the last read
 			}
 			if !strings.HasPrefix(last, "--since=@") {
 				t.Errorf("the first read uses --since: %v", args)
 			}
-			return append(readFixture(t, "jobs/journal-backup-photos.json"), []byte(`{"__CURSOR":"s=abc;i=1","MESSAGE":"x"}`+"\n")...), nil
+			read(bytes.NewReader(append(readFixture(t, "jobs/journal-backup-photos.json"), `{"__CURSOR":"s=abc;i=1","MESSAGE":"x"}`+"\n"...)))
+			return nil
 		},
 		StartUnit: func(_ context.Context, u string) error { started = u; return nil },
 	}
@@ -381,7 +385,7 @@ func TestFailureReasonSkipsCleanup(t *testing.T) {
 		line(id, `"MESSAGE_ID":"d9b373ed55a64feb8242e02dbe79a49c","_PID":"1","UNIT_RESULT":"exit-code"`)
 	}
 	u := &unitJournal{inv: map[string]*invocation{}}
-	u.read([]byte(b.String()))
+	u.read(strings.NewReader(b.String()))
 	runs := u.runs(timerInfo{})
 	msgs := map[string]string{}
 	for _, r := range runs {
@@ -399,9 +403,49 @@ func TestCopySaysWhatItCopied(t *testing.T) {
 		b, _ := json.Marshal(map[string]string{"_SYSTEMD_INVOCATION_ID": "c1", "_PID": "50", "__REALTIME_TIMESTAMP": "1773108010000000", "MESSAGE": line})
 		start := `{"INVOCATION_ID":"c1","_PID":"1","__REALTIME_TIMESTAMP":"1773108009000000","JOB_TYPE":"start","MESSAGE_ID":"7d4958e842da4a758f6c1cdc7b36dcc5","MESSAGE":"Starting"}`
 		u := &unitJournal{inv: map[string]*invocation{}}
-		u.read([]byte(start + "\n" + string(b) + "\n"))
+		u.read(strings.NewReader(start + "\n" + string(b) + "\n"))
 		if rs := u.runs(timerInfo{}); len(rs) != 1 || rs[0].Copied != n {
 			t.Errorf("%q: %+v, want %d", line, rs, n)
 		}
+	}
+}
+
+// A service that runs every minute fills more journal than a minute reads:
+// each reading goes on from the last one, and only the latest runs stay in
+// memory.
+func TestJournalCutShortGoesOn(t *testing.T) {
+	entry := func(i int, sec int, msg string) string {
+		return fmt.Sprintf(`{"__CURSOR":"s=abc;i=%d","__REALTIME_TIMESTAMP":"%d000000","MESSAGE_ID":"%s","INVOCATION_ID":"run%d","_PID":"1"}`+"\n", i, 1796000000+i*60+sec, msg, i)
+	}
+	var b strings.Builder
+	for i := range 2000 {
+		b.WriteString(entry(i, 0, msgStarting) + entry(i, 5, msgDeactivated))
+	}
+	b.WriteString(entry(2000, 0, msgStarting) + `{"__CURSOR":"s=ab`)
+	var from string
+	j := &Jobs{Cfg: &Config{}, Now: func() time.Time { return time.Unix(1796000000+2001*60, 0) }, units: map[string]*unitJournal{}}
+	j.Journal = func(_ context.Context, read func(io.Reader), args ...string) error {
+		if from = args[len(args)-1]; strings.HasPrefix(from, "--since") {
+			read(strings.NewReader(b.String()))
+			return context.DeadlineExceeded
+		}
+		read(strings.NewReader(entry(2000, 5, msgDeactivated)))
+		return nil
+	}
+	info := timerInfo{Service: "backup-photos.service"}
+	job, errMsg := j.unitJob(context.Background(), j.Now(), info, "backup")
+	if errMsg == "" {
+		t.Error("a reading cut short says nothing")
+	}
+	// The end of the last run is still to be read: it is not a failure.
+	if n := len(job.Runs); n < JobsMaxRuns-1 || job.Runs[n-1].ID != "run1999" || job.Runs[n-1].Result != "ok" {
+		t.Fatalf("%d runs", n)
+	}
+	if n := len(j.units[info.Service].inv); n > JobsMaxRuns {
+		t.Errorf("%d runs in memory", n)
+	}
+	job, errMsg = j.unitJob(context.Background(), j.Now(), info, "backup")
+	if n := len(job.Runs); errMsg != "" || from != "--after-cursor=s=abc;i=2000" || job.Runs[n-1].ID != "run2000" || job.Runs[n-1].Result != "ok" {
+		t.Errorf("second reading from %s: %s, %d runs", from, errMsg, n)
 	}
 }

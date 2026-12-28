@@ -67,6 +67,8 @@ func NewCompose(cfg *Config) *Compose {
 
 func runProgram(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env, cmd.WaitDelay = dockerEnv(os.Environ()), 2*time.Second
+	killWhole(cmd)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
@@ -285,17 +287,17 @@ func (c *Compose) Write(args agentproto.ComposeWriteArgs) (map[string]string, er
 	}
 	for i, t := range list {
 		// The new content too: Restore needs it to recognise a write cut short.
-		if err := os.WriteFile(filepath.Join(dir, strconv.Itoa(i)), t.old, 0o600); err != nil {
+		if err := writeSynced(filepath.Join(dir, strconv.Itoa(i)), t.old, 0o600); err != nil {
 			os.RemoveAll(dir)
 			return nil, err
 		}
-		if err := os.WriteFile(filepath.Join(dir, strconv.Itoa(i)+".new"), t.new, 0o600); err != nil {
+		if err := writeSynced(filepath.Join(dir, strconv.Itoa(i)+".new"), t.new, 0o600); err != nil {
 			os.RemoveAll(dir)
 			return nil, err
 		}
 	}
 	man, _ := json.Marshal(saved)
-	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), man, 0o600); err != nil {
+	if err := writeSynced(filepath.Join(dir, "manifest.json"), man, 0o600); err != nil {
 		os.RemoveAll(dir)
 		return nil, err
 	}
@@ -356,6 +358,9 @@ func (c *Compose) Restore(args agentproto.ComposeRestoreArgs) error {
 		old, err := os.ReadFile(filepath.Join(dir, strconv.Itoa(i)))
 		if err != nil {
 			return err
+		}
+		if sum(old) != s.Before {
+			return fmt.Errorf("the saved copy of %s is damaged: left alone", s.Path)
 		}
 		cur, err := c.readReal(s.Real)
 		if err != nil {
