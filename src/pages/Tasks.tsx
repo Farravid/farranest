@@ -7,8 +7,9 @@ import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
 import { Link, navigate } from '../lib/router'
+import { jobPath } from '../lib/routes'
 import { useReadOnly, useSession } from '../session'
-import { ADOPT_KEY, BackupsErrors, BackupsFoot, jobPath, jobTitle, periodLabel, RunStrip } from './Backups'
+import { ADOPT_KEY, BackupsErrors, BackupsFoot, jobTitle, periodLabel, RunStrip } from './Backups'
 
 const DAYS: Record<string, Key> = { mon: 'tk.day.mon', tue: 'tk.day.tue', wed: 'tk.day.wed', thu: 'tk.day.thu', fri: 'tk.day.fri', sat: 'tk.day.sat', sun: 'tk.day.sun' }
 

@@ -1,18 +1,21 @@
 import { Activity, Boxes, Ellipsis, Info, LayoutGrid, Lock, LogOut, MessageSquare, Moon, Pause, Search, Server, Settings as SettingsIcon, Sun, User as UserIcon, Workflow, type LucideIcon } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { isPreview } from '../api/client'
 import { useQuery } from '../api/store'
 import type { Incident, Monitor, NewVersion, PilotStatus, ReviewItem } from '../api/types'
 import { useI18n } from '../i18n'
-import { openChat } from '../lib/chat'
+import { closeChat, openChat, useChatDrawer, useChatStatus } from '../lib/chat'
 import { FarranestMark } from '../lib/icons'
 import { Link } from '../lib/router'
 import { SECTIONS, sectionOf, viewOf, type SectionId } from '../lib/routes'
 import { applyTheme, getThemePref, resolveTheme } from '../lib/theme'
 import { READ_ONLY_NOTE, useSession } from '../session'
-import { ChatDrawer, useChatStatus } from './Chat'
-import { CommandPalette } from './CommandPalette'
+import { useFeedback } from './feedback'
+import { Lazy, lazyNamed } from './Lazy'
 import { Menu, StatusDot } from './ui'
+
+const ChatDrawer = lazyNamed(() => import('./Chat'), 'ChatDrawer')
+const CommandPalette = lazyNamed(() => import('./CommandPalette'), 'CommandPalette')
 
 const ICONS: Record<SectionId, LucideIcon> = {
   overview: LayoutGrid,
@@ -62,6 +65,11 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
   const decisions = useDecisions()
   const { data: pilot } = useQuery<PilotStatus>('/pilot')
   const chat = useChatStatus()
+  // Once opened it stays, closed, with what was being written.
+  const drawer = useRef(false)
+  drawer.current = useChatDrawer().open || drawer.current
+  const { toast } = useFeedback()
+  const failed = () => toast({ text: t('error.network.title'), tone: 'error' })
   const [announce, setAnnounce] = useState('')
   const section = sectionOf(path)
   const view = viewOf(section, path)
@@ -251,8 +259,27 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
       <div className="sr-only" aria-live="assertive">
         {announce}
       </div>
-      {chat.data?.enabled && <ChatDrawer />}
-      {palette && <CommandPalette onClose={() => setPalette(false)} onToggleTheme={toggleTheme} />}
+      {chat.data?.enabled && drawer.current && (
+        <Lazy
+          onError={() => {
+            drawer.current = false
+            closeChat()
+            failed()
+          }}
+        >
+          <ChatDrawer />
+        </Lazy>
+      )}
+      {palette && (
+        <Lazy
+          onError={() => {
+            setPalette(false)
+            failed()
+          }}
+        >
+          <CommandPalette onClose={() => setPalette(false)} onToggleTheme={toggleTheme} />
+        </Lazy>
+      )}
     </>
   )
 }

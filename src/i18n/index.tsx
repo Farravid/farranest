@@ -1,10 +1,15 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
-import { es } from './es'
-import { en } from './en'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { importChunk } from '../lib/chunk'
+import type { es } from './es'
 
 export type Lang = 'es' | 'en'
 export type Key = keyof typeof es
-const dicts: Record<Lang, Record<Key, string>> = { es, en }
+type Dict = Record<Key, string>
+// Only the language in use is downloaded.
+const dicts: Record<Lang, () => Promise<Dict>> = {
+  es: () => import('./es').then((m) => m.es),
+  en: () => import('./en').then((m) => m.en),
+}
 
 function initialLang(): Lang {
   const v = localStorage.getItem('farranest.lang') ?? navigator.language.slice(0, 2)
@@ -110,20 +115,30 @@ interface Ctx {
 const I18nCtx = createContext<Ctx | null>(null)
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(initialLang)
+  const [loaded, setLoaded] = useState<{ lang: Lang; dict: Dict }>()
+  const wanted = useRef<Lang>(undefined)
+  const show = useCallback((lang: Lang) => {
+    wanted.current = lang
+    importChunk(dicts[lang]).then(
+      (dict) => wanted.current === lang && setLoaded({ lang, dict }),
+      () => {}, // no connection: it stays in the language it was in
+    )
+  }, [])
+  useEffect(() => show(initialLang()), [show])
   const setLang = useCallback((l: Lang) => {
     localStorage.setItem('farranest.lang', l)
     setLangCookie(l)
     document.documentElement.lang = l
-    setLangState(l)
-  }, [])
-  const value = useMemo<Ctx>(() => {
-    const d = dicts[lang]
+    show(l)
+  }, [show])
+  const value = useMemo<Ctx | null>(() => {
+    if (!loaded) return null
+    const { lang, dict: d } = loaded
     const plural = new Intl.PluralRules(lang === 'es' ? 'es-ES' : 'en-GB')
     // A count in vars.n picks the `<key>_one` form when the language has one.
     const t: T = (key, vars) => {
       const form = typeof vars?.n === 'number' ? d[`${key}_${plural.select(vars.n)}` as Key] : undefined
-      let s = form ?? d[key] ?? en[key]
+      let s = form ?? d[key]
       // Keys built at run time (`bk.source.${x}`) can miss; show nothing rather than the raw key.
       if (s == null) {
         if (import.meta.env.DEV) console.warn('missing i18n key', key)
@@ -133,7 +148,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       return s
     }
     return { lang, setLang, t, fmt: makeFmt(lang) }
-  }, [lang, setLang])
+  }, [loaded, setLang])
+  if (!value) return null
   return <I18nCtx.Provider value={value}>{children}</I18nCtx.Provider>
 }
 

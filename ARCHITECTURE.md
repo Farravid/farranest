@@ -123,10 +123,21 @@ message, never "down".
   `go:embed` (`web.go`). No external router or state library: a small hash
   router (`src/lib/router.tsx`) and an own query cache invalidated by SSE
   (`src/api/store.ts`). Fonts, Lucide icons and SVG charts are bundled. UI
-  strings live in `src/i18n/en.ts` and `src/i18n/es.ts`.
+  strings live in `src/i18n/en.ts` and `src/i18n/es.ts`. The first download is
+  the home page and the language in use; the other pages, the chat and the
+  command palette are fetched when they open (`src/components/Lazy.tsx`). A tab
+  open since before an update asks for files that are gone: the hub answers 404
+  and the page reloads itself once, on the same route (`src/lib/chunk.ts`). The
+  build leaves a `.gz` next to each text file and the hub serves that one to a
+  browser that accepts it.
 - **Real time**: Server-Sent Events (`/api/v1/events`). The flow is
   server→client only; actions are normal requests with CSRF. SSE needs no
-  protocol upgrade and crosses reverse proxies without configuration.
+  protocol upgrade and crosses reverse proxies without configuration. Only the
+  visible tab keeps the stream open, because a browser allows six connections
+  per host without HTTPS; on coming back it connects and refetches. A
+  `heartbeat` or `monitor` event with `same: true` (the check changed nothing)
+  updates that monitor in place, and the lists are refetched every 15 s at most;
+  any other event refetches at once (`src/lib/live.ts`).
 
 Rejected alternatives:
 

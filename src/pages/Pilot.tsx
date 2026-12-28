@@ -1,38 +1,18 @@
 import { ChevronRight, Pause, Play, Send } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { ApiError, api } from '../api/client'
-import { invalidate, setQueryData } from '../api/store'
-import type { PilotActionState, PilotMode, PilotPolicy, PilotSettingsInput, PilotStatus } from '../api/types'
+import { invalidate } from '../api/store'
+import type { PilotActionState, PilotMode, PilotPolicy, PilotStatus } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { Field, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
+import { useSavePilot } from '../lib/savePilot'
 import { useSession } from '../session'
 
 /** The pilot's actions on the page: the plain rules, and the watchdog's, whose own page sets them all at
  * once. thresholds.tune goes to the self-improvement, so it doesn't show. */
 const RULES = ['services.accept', 'services.classify', 'devices.name', 'updates.patch', 'monitors.archive']
 const WATCHDOG = ['runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'config.edit', 'command.run']
-
-export function useSavePilot() {
-  const { t } = useI18n()
-  const { toast } = useFeedback()
-  const [busy, setBusy] = useState(false)
-  const save = async (patch: PilotSettingsInput, ok?: string) => {
-    setBusy(true)
-    try {
-      setQueryData('/pilot', await api.put<PilotStatus>('/pilot', patch))
-      invalidate('/pilot/')
-      toast({ text: ok ?? t('pilot.saved') })
-      return true
-    } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
-      return false
-    } finally {
-      setBusy(false)
-    }
-  }
-  return { save, busy }
-}
 
 export const STATE_TONE: Record<PilotActionState, string | undefined> = {
   applying: 'pending',

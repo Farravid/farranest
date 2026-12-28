@@ -8,6 +8,7 @@ import { useFeedback } from '../components/feedback'
 import { ErrorState, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
 import { Link, navigate, usePath } from '../lib/router'
+import { jobPath } from '../lib/routes'
 import { useReadOnly, useSession } from '../session'
 import { LogViewer, Meter } from './Machines'
 import { ReposPanel } from './Repos'
@@ -59,9 +60,6 @@ export function periodLabel(t: T, fmt: Fmt, sec: number) {
 export function everyLabel(t: T, fmt: Fmt, j: Job) {
   return j.periodSec > 0 ? periodLabel(t, fmt, j.periodSec) : null
 }
-
-/** A backup opens under the Backups tab, every other job under Tasks. */
-export const jobPath = (j: { id: number; kind: string }) => `/automation/${j.kind === 'backup' ? 'backups' : 'tasks'}/${j.id}`
 
 // ---------- the 35-day strip ----------
 

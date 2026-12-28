@@ -28,7 +28,6 @@ import type {
   Machine,
   Settings as SettingsT,
   Status,
-  UpdateChange,
   UpdateDetail,
   UpdateFix,
   UpdateDatabase,
@@ -47,8 +46,9 @@ import { nextSort, sortGroups, sortRows, type Sort, type SortKey } from '../lib/
 import { revertBody } from '../lib/revertBody'
 import { Link, navigate } from '../lib/router'
 import { useReadOnly, useSession } from '../session'
-import { ChatText, useChatStatus } from '../components/Chat'
-import { openChat } from '../lib/chat'
+import { ChangeBadge, shortDigest } from '../components/ChangeBadge'
+import { ChatText } from '../components/Chat'
+import { openChat, useChatStatus } from '../lib/chat'
 import { SystemFigures, SystemUpdates } from './SystemUpdates'
 
 // ---------- shared helpers ----------
@@ -88,7 +88,6 @@ const STEP_DOT = { pending: 'unknown', running: 'pending', ok: 'up', failed: 'do
 const KNOWN_STEPS = ['review', 'hook', 'maintenance', 'backup', 'pull', 'compose', 'commit', 'pr', 'merge', 'deploy', 'recreate', 'verify', 'review_after', 'revert', 'notify', 'review_day']
 
 const imageBase = (image: string) => image.replace(/@sha256:[0-9a-f]+$/, '').replace(/:[^/:]+$/, '')
-export const shortDigest = (d: string) => (d ? d.replace(/^sha256:/, '').slice(0, 12) : '')
 const registryOf = (image: string) => {
   const first = image.split('/')[0]
   return image.includes('/') && /[.:]/.test(first) ? first : 'Docker Hub'
@@ -101,11 +100,6 @@ function useVerifyDefault() {
 
 /** «Home Assistant» and «homeassistant» name the same thing; the app beside its container would repeat it. */
 const sameName = (a: string, b: string) => a.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '') === b.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
-
-export function ChangeBadge({ change }: { change: UpdateChange }) {
-  const { t } = useI18n()
-  return <span className="badge">{t(`upd.change.${change}` as Key)}</span>
-}
 
 export function RiskBadge({ a }: { a: Assessment }) {
   const { t } = useI18n()
