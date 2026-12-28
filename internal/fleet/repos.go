@@ -549,6 +549,15 @@ func (f *Fleet) StartRepoOp(ctx context.Context, id int64, kind string, args age
 	return op, nil
 }
 
+// failCutRepoOps closes the checks and restores a restart cut short: nobody
+// waits for them now, and a check left running blocks the next one.
+func (f *Fleet) failCutRepoOps(ctx context.Context) {
+	if _, err := f.DB.ExecContext(ctx, `UPDATE repo_cache SET data=json_set(data,'$.state','failed','$.error','Farranest restarted during it','$.ended',?)
+		WHERE (what='check' OR what LIKE 'restore:%') AND json_extract(data,'$.state')='running'`, f.clock().Format(time.RFC3339Nano)); err != nil {
+		f.Log.Warn("closing the repository operations a restart cut short", "err", err)
+	}
+}
+
 func (f *Fleet) forgetRepos(ctx context.Context, machine int64) {
 	f.DB.ExecContext(ctx, `DELETE FROM repo_cache WHERE repo IN (SELECT id FROM backup_repos WHERE machine_id=?)`, machine)
 	f.DB.ExecContext(ctx, `DELETE FROM backup_repos WHERE machine_id=?`, machine)

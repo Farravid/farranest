@@ -183,6 +183,7 @@ func (f *Fleet) Start(ctx context.Context) error {
 		return err
 	}
 	f.dropPlanInit(ctx)
+	f.failCutRepoOps(ctx)
 	if f.Audit != nil {
 		f.registerUndo()
 	}

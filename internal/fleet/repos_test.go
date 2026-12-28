@@ -141,6 +141,36 @@ func TestReposReadCheckRestore(t *testing.T) {
 	}
 }
 
+// A check or restore under way when Farranest restarts has nobody left to
+// close it, and a check left "running" stopped every later one.
+func TestRestartFailsCutRepoOps(t *testing.T) {
+	f, c := newFleet(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "pve", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "cut", LastSeen: c.now()})
+	res, err := f.DB.ExecContext(ctx, `INSERT INTO backup_repos(machine_id,name,url,password_file,options,lock,created_by,created_at) VALUES(?,'Host config','rclone:remote:backups/host','/root/pw','[]','','sam',0)`, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, _ := res.LastInsertId()
+	old := RepoOp{ID: "old", State: "running", Started: c.now(), By: "sam"}
+	f.cache(ctx, repo, "check", old)
+	f.cache(ctx, repo, "restore:old", old)
+	if err := f.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, err := f.Repo(ctx, repo)
+	if err != nil || got.Check == nil || got.Check.State != "failed" || got.Check.Error == "" || got.Check.Ended == nil ||
+		len(got.Restores) != 1 || got.Restores[0].State != "failed" {
+		t.Fatalf("after a restart: %v %+v %+v", err, got.Check, got.Restores)
+	}
+	f.AttachPeer(ctx, id, &resticPeer{})
+	op, err := f.StartRepoOp(ctx, repo, "check", agentproto.ResticArgs{}, "sam")
+	if err != nil || op.ID == "old" {
+		t.Fatalf("a new check: %+v %v", op, err)
+	}
+}
+
 // A stale repository is read at any hour: with no Lock, restic's own
 // non-exclusive locks cover concurrent reads.
 func TestReposReadAnyHour(t *testing.T) {
