@@ -1931,21 +1931,23 @@ func (e *Engine) Summary(ctx context.Context) Summary {
 	return s
 }
 
-// Latencies returns the last n latencies of a monitor, oldest first (sparklines).
-func (e *Engine) Latencies(ctx context.Context, id int64, n int) []float64 {
-	rows, err := e.DB.QueryContext(ctx, `SELECT coalesce(latency,0) FROM heartbeats WHERE monitor_id=? ORDER BY t DESC LIMIT ?`, id, n)
-	out := []float64{}
+// Latencies returns the last n latencies of each monitor, oldest first
+// (sparklines). One query for all of them; a monitor with none is absent.
+func (e *Engine) Latencies(ctx context.Context, ids []int64, n int) map[int64][]float64 {
+	out := map[int64][]float64{}
+	list, _ := json.Marshal(ids)
+	rows, err := e.DB.QueryContext(ctx, `SELECT h.monitor_id, coalesce(h.latency,0) FROM json_each(?) j
+		JOIN heartbeats h ON h.rowid IN (SELECT rowid FROM heartbeats WHERE monitor_id=j.value ORDER BY t DESC LIMIT ?)
+		ORDER BY h.monitor_id, h.t`, string(list), n)
 	if err != nil {
 		return out
 	}
 	defer rows.Close()
 	for rows.Next() {
+		var id int64
 		var v float64
-		rows.Scan(&v)
-		out = append(out, v)
-	}
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
+		rows.Scan(&id, &v)
+		out[id] = append(out[id], v)
 	}
 	return out
 }

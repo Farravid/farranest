@@ -586,7 +586,7 @@ func (x *exec) waitContainer(ctx context.Context, i int, w *WaitContainerStep) (
 			json.Unmarshal(resp, &c)
 			healthy := c.Health == nil || *c.Health == "healthy"
 			if c.State == "running" && healthy {
-				return w.Name + " en marcha y sano", nil
+				return w.Name + " running and healthy", nil
 			}
 			last = c.State
 			if c.Health != nil {

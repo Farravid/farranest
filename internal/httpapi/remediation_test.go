@@ -201,3 +201,32 @@ func TestBorrowedRunbookRunDoesNotDodgeTheCap(t *testing.T) {
 		}
 	}
 }
+
+// A restart on another machine is not an attempt on the hub's unit of the
+// same name.
+func TestUnitRestartElsewhereKeepsTheHubsAttempts(t *testing.T) {
+	c, _, local := newFleetServer(t)
+	c.setup()
+	inc := openIncident(t, c)
+	res, err := c.srv.Store.DB.Exec(`INSERT INTO services(name,source,source_ref,created_at) VALUES('Caddy','systemd','caddy.service',1)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, _ := res.LastInsertId()
+	if _, err := c.srv.Store.DB.Exec(`UPDATE monitors SET config=json_set(config,'$.serviceId',?) WHERE id=(SELECT monitor_id FROM incidents WHERE id=?)`, svc, inc); err != nil {
+		t.Fatal(err)
+	}
+	tok := c.newKey("hermes", []string{"read", "restart"}, false)
+	for range maxAttempts {
+		c.srv.Store.DB.Exec(`INSERT INTO incident_remediations(incident_id,actor,action,at,check_at) VALUES(?,'key:hermes','x',1,2)`, inc)
+	}
+	restart := func(machine int64) int {
+		return c.keyCall(tok, "POST", fmt.Sprintf("/api/v1/machines/%d/units/caddy.service/restart", machine), map[string]any{}, nil)
+	}
+	if st := restart(local); st != http.StatusTooManyRequests {
+		t.Fatalf("setup: the hub's own unit is out of attempts, got %d", st)
+	}
+	if st := restart(local + 1000); st == http.StatusTooManyRequests {
+		t.Fatal("another machine's restart was counted against the hub's incident")
+	}
+}

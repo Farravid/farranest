@@ -204,6 +204,10 @@ func (s *Server) targetIncident(r *http.Request, rt Route, actor string) int64 {
 			}
 		}
 	case "unitRestart":
+		// Systemd services, and so their incidents, are those of the hub's host.
+		if mid, ok := pathID(r); !ok || s.Fleet == nil || mid != s.Fleet.LocalID() {
+			return 0
+		}
 		var id int64
 		s.Store.DB.QueryRowContext(ctx, `SELECT i.id FROM incidents i JOIN monitors m ON m.id=i.monitor_id
 			WHERE i.ended_at IS NULL AND json_extract(m.config,'$.serviceId') IN (SELECT id FROM services WHERE source='systemd' AND source_ref=?)
@@ -435,7 +439,7 @@ func (s *Server) decorate(n *notify.Notification) {
 		}
 	}
 	if len(parts) > 0 {
-		n.Message += "\nTras: " + strings.Join(parts, "; ") + "."
+		n.Message += "\nAfter: " + strings.Join(parts, "; ") + "."
 	}
 }
 
