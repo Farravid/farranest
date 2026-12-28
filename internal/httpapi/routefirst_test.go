@@ -431,3 +431,25 @@ func TestPathRouteCardTakesNoContainer(t *testing.T) {
 		t.Fatalf("the wiki keeps its container and its check: %+v", mons)
 	}
 }
+
+// A card called as generically as its route has no better name to take: each
+// pass wrote the same change in the audit again.
+func TestGenericNameOfTheRouteIsKept(t *testing.T) {
+	c, run, pass := lateServer(t)
+	run(lateContainer{id: "a", project: "app", name: "app", port: 8090})
+	pass()
+	setCaddyfile(t, c, "app.home.arpa {\n\treverse_proxy http://127.0.0.1:8090\n}\n")
+	pass()
+	links := func() (n int) {
+		c.srv.Store.DB.QueryRow(`SELECT count(*) FROM audit WHERE action='service.link'`).Scan(&n)
+		return n
+	}
+	svcs, before := services(c, ""), links()
+	if len(svcs) != 1 || svcs[0]["name"] != "App" || svcs[0]["url"] != "https://app.home.arpa" || before == 0 {
+		t.Fatalf("the card has the route's link: %v, %d changes", svcs, before)
+	}
+	pass()
+	if after := links(); after != before {
+		t.Fatalf("a pass that changes nothing wrote %d changes in the audit", after-before)
+	}
+}

@@ -541,8 +541,7 @@ func (s *Server) linkService(ctx context.Context, id int64, link, label string, 
 	if name := trimGeneric(row.Name); name != row.Name {
 		why = append(why, fmt.Sprintf("name from “%s” to “%s”", row.Name, name))
 		row.Name = name
-	} else if genericName(row.Name) {
-		name := prettyLabel(label)
+	} else if name := prettyLabel(label); genericName(row.Name) && name != row.Name {
 		why = append(why, fmt.Sprintf("name from “%s” to “%s”", row.Name, name))
 		row.Name = name
 	}
