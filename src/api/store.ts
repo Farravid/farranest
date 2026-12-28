@@ -47,7 +47,7 @@ export async function load(key: string) {
     cache.set(key, { data: patches.reduce((d, patch) => patch(d), data), loading: false, stale, again, version: e.version + 1, at: Date.now() })
   } catch (err) {
     const error = err instanceof ApiError ? err : new ApiError(0, { error: 'unknown' })
-    cache.set(key, { ...entry(key), error, loading: false, at: Date.now() })
+    cache.set(key, { ...entry(key), error, loading: false, stale: true, at: Date.now() })
   }
   emit(key)
   if (entry(key).again && listeners.get(key)?.size) void load(key)

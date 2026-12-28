@@ -5,7 +5,7 @@ import { clearCache, due, entry, invalidate, load, startLiveUpdates, watch } fro
 // The real cache and client on a pretend hub: each request waits until the test answers it.
 interface Asked {
   path: string
-  answer: (body: unknown) => Promise<void>
+  answer: (body: unknown, status?: number) => Promise<void>
 }
 let asked: Asked[] = []
 let source: FakeSource
@@ -32,8 +32,8 @@ Object.assign(globalThis, {
   document: Object.assign(new EventTarget(), { hidden: false }),
   fetch: (url: string) =>
     new Promise((resolve) => {
-      const answer = (body: unknown) => {
-        resolve({ status: 200, headers: new Headers({ 'content-type': 'application/json' }), json: async () => body })
+      const answer = (body: unknown, status = 200) => {
+        resolve({ status, headers: new Headers({ 'content-type': 'application/json' }), json: async () => body })
         return flush()
       }
       asked.push({ path: url.replace('api/v1', ''), answer })
@@ -153,6 +153,13 @@ test('what changes while it is being fetched is fetched again', async () => {
   await asked[1].answer(['after'])
   assert.equal(asked.length, 2)
   assert.deepEqual(entry('/audit').data, ['after'])
+})
+
+test('what failed to load is asked for again by whoever shows it next', async () => {
+  void load('/audit')
+  await asked[0].answer({ error: 'internal' }, 500)
+  assert.equal(entry('/audit').error?.status, 500)
+  assert.equal(entry('/audit').stale, true)
 })
 
 test('an event refreshes the page of the thing it is about', async () => {
