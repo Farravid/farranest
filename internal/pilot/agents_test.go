@@ -3,6 +3,7 @@ package pilot
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -202,5 +203,34 @@ func TestAskNotifyLabelsAIReason(t *testing.T) {
 	if !strings.HasPrefix(m, "Action: Try incident:1.") || !strings.Contains(m, "According to the AI") ||
 		strings.Index(m, "According to the AI") > strings.Index(m, "Routine and safe") {
 		t.Fatalf("message: %q", m)
+	}
+}
+
+// A person who undoes an action while it is being verified has the last word.
+func TestUndoneWhileVerifying(t *testing.T) {
+	for name, verdict := range map[string]error{"it worked": nil, "it did not work": errors.New("still down"), "nothing to do": pilotgate.ErrSkipped} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			ctx := context.Background()
+			h := w.p.handler("test.act")
+			h.Verify = func(ctx context.Context, p *Pilot, a *Action) (bool, string, error) {
+				if err := p.UndoAction(ctx, a.ID, "sam"); err != nil {
+					t.Error(err)
+				}
+				return false, "", verdict
+			}
+			told := false
+			w.p.Verified = func(context.Context, int64) { told = true }
+			w.p.Unfixed = func(context.Context, int64) { told = true }
+			d := w.p.Submit(ctx, req("app"))
+			w.now = w.now.Add(2 * time.Minute)
+			w.p.verifyDue(ctx)
+			if a := w.action(t, d.ID); a.State != "undone" || a.Note == nil || *a.Note != "Undone by sam" {
+				t.Fatalf("%+v", a)
+			}
+			if told || len(w.notified) != 0 {
+				t.Errorf("told as if nobody had undone it: %v", w.notified)
+			}
+		})
 	}
 }

@@ -746,6 +746,18 @@ func (p *Pilot) verifyDue(ctx context.Context) {
 	}
 }
 
+// fromVerifying changes an action only if it still waits for its verification:
+// a person may undo it while it is being checked.
+func (p *Pilot) fromVerifying(ctx context.Context, id int64, set string, args ...any) bool {
+	res, err := p.DB.ExecContext(ctx, `UPDATE pilot_actions SET `+set+` WHERE id=? AND state='verifying'`, append(args, id)...)
+	if err != nil {
+		p.log().Error("pilot: could not record a verification", "action", id, "err", err)
+		return false
+	}
+	n, _ := res.RowsAffected()
+	return n == 1
+}
+
 func (p *Pilot) verifyOne(ctx context.Context, id int64) {
 	a, ok := p.get(ctx, id)
 	if !ok || a.State != "verifying" {
@@ -760,29 +772,35 @@ func (p *Pilot) verifyOne(ctx context.Context, id int64) {
 	now := p.now()
 	switch {
 	case pending:
-		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET verify_at=? WHERE id=?`, now.Add(30*time.Second).UnixMilli(), id)
+		p.fromVerifying(ctx, id, `verify_at=?`, now.Add(30*time.Second).UnixMilli())
 		return
 	case err == nil:
-		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='done', verified_at=?, result=? WHERE id=?`, now.UnixMilli(), nullable(result), id)
+		if !p.fromVerifying(ctx, id, `state='done', verified_at=?, result=?`, now.UnixMilli(), nullable(result)) {
+			return
+		}
 		p.publish(map[string]any{"id": id})
 		if p.Verified != nil {
 			p.Verified(ctx, id)
 		}
 		return
 	case errors.Is(err, pilotgate.ErrSkipped):
-		p.skipped(ctx, a, err)
+		if p.fromVerifying(ctx, id, `state='skipped'`) {
+			p.skipped(ctx, a, err)
+		}
 		return
 	}
 	res := err.Error()
-	p.DB.ExecContext(ctx, `UPDATE pilot_actions SET verified_at=?, result=? WHERE id=?`, now.UnixMilli(), res, id)
+	if !p.fromVerifying(ctx, id, `verified_at=?, result=?`, now.UnixMilli(), res) {
+		return
+	}
 	a.Result = &res
 	if p.Unfixed != nil {
 		p.Unfixed(ctx, id)
 	}
 	if h.Undo != nil && len(a.undo) > 0 {
 		uerr := p.undo(ctx, id, autoUndo, true)
-		if cur, ok := p.get(ctx, id); uerr == nil && ok && (cur.Note == nil || *cur.Note != pilotgate.UndoneByPilot) {
-			return // a person had put it back already
+		if cur, ok := p.get(ctx, id); ok && cur.State == "undone" && (cur.Note == nil || *cur.Note != pilotgate.UndoneByPilot) {
+			return // a person had put it back already, or did meanwhile
 		}
 		if uerr == nil {
 			p.notify(notify.Notification{Kind: "pilot.undone", Title: "The pilot undid a change",
