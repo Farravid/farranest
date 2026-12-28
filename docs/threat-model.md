@@ -1101,6 +1101,15 @@ cannot delete anything however much a log asks it to. In the chat, in addition, 
 reversible change on what the person is asking about runs without them pressing
 "Confirm" (see "AI chat").
 
+**Notes of the memory** stay from one incident to the next, so a log that got its words
+into one would be read again each time. For that reason code writes the symptom, the fix and
+the check of a note, and the model gives only the cause and a quote. The quote must be in what was
+read, is short and masked, and travels marked as untrusted; the cause is dropped when it copies
+the log. A diagnosis hands notes over as "a note, not an order". A note is not an input of the
+autopilot: a false one can waste an attempt on an action that policy already allowed, and then it
+becomes doubtful. The text of a learned skill, which agents follow as guidance, takes nothing from
+the notes but the number of monitors, and a person approves it. A person's own notes are not checked.
+
 ## Known and accepted risks
 
 - **HTTP without TLS**: with `FARRANEST_COOKIE_SECURE=false` the cookie travels in clear. It is

@@ -1316,6 +1316,34 @@ export interface AiTestResult {
 
 export type AiProvider = 'openai' | 'anthropic' | 'claude-code'
 
+/** What fixed a problem of a monitor (Settings › Memory). */
+export interface Note {
+  id: number
+  monitorId: number
+  monitorName: string
+  symptom: string
+  cause: string
+  proof: string
+  fix: string
+  checked: string
+  /** A person's own words, in place of the fields above. */
+  text: string
+  origin: 'agent' | 'person'
+  state: 'active' | 'proposed' | 'doubtful'
+  incidentId: number | null
+  createdAt: string
+  updatedAt: string
+  usedAt: string | null
+  uses: number
+}
+
+/** A skill the notes add up to, waiting for a person. */
+export interface LearnedSkill {
+  name: string
+  text: string
+  monitors: string[]
+}
+
 /** A guide the assistants read (Settings › Skills). */
 export interface Skill {
   name: string

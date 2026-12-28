@@ -1848,6 +1848,29 @@ outside data. Their errors are wrapped like any other.
   tool («Action classes») decides, whatever a skill says.
 - Every tool a built-in skill names must exist (`internal/mcp/knowledge_test.go`).
 
+### Memory
+
+`internal/memory` keeps notes of what fixed each problem (`notes`), for the next
+diagnosis. The resource of a note is the incident's monitor.
+
+- **Who writes what**: the pilot calls `Learn` when it verifies an action by code. Code
+  writes the symptom (`symptomOf`), the fix and the check. The watchdog's profile in
+  mode `note` gives only the cause, a log quote, and which existing note is the same
+  problem. A quote that is not in what was read is dropped. Without AI, the cause
+  is the one of the saved diagnosis.
+- **Fixed by a person**: `Sweep` finds closed incidents with an audited action of a
+  person and leaves a `proposed` note. A discarded one stays as a hidden row, so the
+  incident is not proposed again.
+- **In doubt**: `note_uses` says which notes the diagnosis of an incident carried.
+  When an action fails, `Failed` marks as `doubtful` those with the same `fix_key`.
+  A later verified fix puts the note back in use.
+- **Learned skills**: `Skills` groups the notes in use by symptom and kind of fix. Three
+  monitors make a proposal, whose text is all code: no cause, quote or name of a note.
+  An approved one is an own skill named `learned-*`.
+- **Trust**: routes that write are `.person()`, and no tool writes notes. The pilot
+  never reads them, so a note cannot change the class or the policy of an action.
+- `Sweep` deletes the notes of a monitor 30 days after it finds the monitor deleted.
+
 ### Agents and profiles
 
 The agents are a fixed registry in `internal/perfiles` (`All`). Each has
@@ -2130,6 +2153,8 @@ chat, the watchdog and outside agents. It calls no model.
   read is said in `unread`.
 - The moment of the failure is the incident's start, or when the container
   stopped. Logs are read around it, and the changes before it.
+- It carries up to three notes of `internal/memory`: two of the monitor and one of another
+  with the same symptom, with their date and marked as notes, not orders.
 - The list of containers can be a minute old, so when something fails the state
   of what it depends on is read again from its machine.
 - It never says what it did not check. What could not be read, a stretch of the

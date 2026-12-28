@@ -523,6 +523,7 @@ func serve() error {
 	srv.HouseReview = house
 	if cfg.Demo {
 		demo.SeedHouseReview(ctx, st, time.Now())
+		demo.SeedNotes(ctx, st.DB, time.Now())
 	}
 	fixDocker := disc.After
 	disc.After = func(ctx context.Context) {
