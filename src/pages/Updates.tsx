@@ -295,7 +295,7 @@ function DisabledBanner({ airgap }: { airgap: boolean }) {
       setQueryData('/settings/updates', next)
       invalidate('/updates')
       invalidate('/widgets/updates')
-      toast({ text: t('upd.enabled'), undo: { action: 'settings.updates', target: 'updates' } })
+      toast({ text: t('upd.enabled'), undo: { action: 'settings.updates', target: 'settings:updates' } })
     } catch (e) {
       toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
     } finally {

@@ -584,7 +584,7 @@ on('POST', '/services', (_m, b) => {
   const svc: Service = { id, name: b.name, url: b.url, group: b.group || 'Ungrouped', icon: b.icon || '', description: b.description || '', source: 'manual', sourceRef: '', monitorId: null, status: 'unknown', uptime24h: null, latency: [], order: services.length }
   services.push(svc)
   if (b.createMonitor) addMonitor({ name: b.name, type: 'http', target: b.url, serviceId: id })
-  record('service.create', svc.name, 'Added a service by hand', () => removeService(id))
+  record('service.create', `service:${id}`, 'Added a service by hand', () => removeService(id))
   return svc
 })
 function removeService(id: number) {
@@ -596,8 +596,8 @@ on('PATCH', '/services/{id}', (m, b) => {
   const before = { ...s }
   Object.assign(s, b)
   if (b.loginSet !== undefined) s.login = b.loginSet === 'none' || !b.loginSet ? null : { provider: b.loginSet, by: 'app' }
-  if (Object.keys(b).join() === 'loginSet') record('service.login', s.name, 'Edited the service', () => Object.assign(s, { login: before.login, loginSet: before.loginSet }))
-  else record('service.update', s.name, 'Edited the service', () => Object.assign(s, before))
+  if (Object.keys(b).join() === 'loginSet') record('service.login', `service:${s.id}`, 'Edited the service', () => Object.assign(s, { login: before.login, loginSet: before.loginSet }))
+  else record('service.update', `service:${s.id}`, 'Edited the service', () => Object.assign(s, before))
   return s
 })
 on('POST', '/services/{id}/image', async (m, b) => {
@@ -605,21 +605,21 @@ on('POST', '/services/{id}/image', async (m, b) => {
   const image = await readImage(b.get('file')).catch(() => fail(400, 'bad_image'))
   const before = s.image
   s.image = image
-  record('service.image', s.name, 'Changed the image of the service', () => (s.image = before))
+  record('service.image', `service:${s.id}`, 'Changed the image of the service', () => (s.image = before))
   return { image }
 })
 on('DELETE', '/services/{id}/image', (m) => {
   const s = services.find((x) => x.id === +m[1]) ?? fail(404, 'not_found')
   const before = s.image
   s.image = undefined
-  record('service.image', s.name, 'Removed the image of the service', () => (s.image = before))
+  record('service.image', `service:${s.id}`, 'Removed the image of the service', () => (s.image = before))
   return {}
 })
 on('DELETE', '/services/{id}', (m) => {
   const i = services.findIndex((x) => x.id === +m[1])
   if (i < 0) fail(404, 'not_found')
   const [s] = services.splice(i, 1)
-  record('service.delete', s.name, 'Removed the service from Overview', () => services.splice(i, 0, s))
+  record('service.delete', `service:${s.id}`, 'Removed the service from Overview', () => services.splice(i, 0, s))
   return {}
 })
 on('GET', '/discovered', () => discovered)
@@ -712,7 +712,7 @@ function addMonitor(b: Partial<Monitor>): Monitor {
 on('GET', '/monitors', (_m, _b, q) => monitors.filter((m) => q.get('archived') === '1' || !m.archivedAt))
 on('POST', '/monitors', (_m, b) => {
   const mon = addMonitor(b)
-  record('monitor.create', mon.name, 'Created a monitor', () => {
+  record('monitor.create', `monitor:${mon.id}`, 'Created a monitor', () => {
     const i = monitors.indexOf(mon)
     if (i >= 0) monitors.splice(i, 1)
   })
@@ -724,14 +724,14 @@ on('PATCH', '/monitors/{id}', (m, b) => {
   const mon = monitors.find((x) => x.id === +m[1]) ?? fail(404, 'not_found')
   const before = { ...mon }
   Object.assign(mon, b)
-  record('monitor.update', mon.name, 'Edited the check', () => Object.assign(mon, before))
+  record('monitor.update', `monitor:${mon.id}`, 'Edited the check', () => Object.assign(mon, before))
   return mon
 })
 on('DELETE', '/monitors/{id}', (m) => {
   const i = monitors.findIndex((x) => x.id === +m[1])
   if (i < 0) fail(404, 'not_found')
   const [mon] = monitors.splice(i, 1)
-  record('monitor.delete', mon.name, 'Deleted the monitor', () => monitors.splice(i, 0, mon))
+  record('monitor.delete', `monitor:${mon.id}`, 'Deleted the monitor', () => monitors.splice(i, 0, mon))
   return {}
 })
 on('POST', '/monitors/{id}/pause', (m, b) => {
@@ -740,7 +740,7 @@ on('POST', '/monitors/{id}/pause', (m, b) => {
   mon.paused = !!b.paused
   mon.status = mon.paused ? 'paused' : 'up'
   syncService(mon)
-  record('monitor.pause', mon.name, mon.paused ? 'Paused the check' : 'Resumed the check', () => {
+  record('monitor.pause', `monitor:${mon.id}`, mon.paused ? 'Paused the check' : 'Resumed the check', () => {
     Object.assign(mon, prev)
     syncService(mon)
   })
@@ -770,13 +770,13 @@ on('GET', '/maintenance', () => maintenance)
 on('POST', '/maintenance', (_m, b) => {
   const w: Maintenance = { id: nextId++, ...b, active: new Date(b.startsAt).getTime() <= now() && new Date(b.endsAt).getTime() > now() }
   maintenance = [...maintenance, w]
-  record('maintenance.create', w.name, 'Scheduled a maintenance window', () => (maintenance = maintenance.filter((x) => x !== w)))
+  record('maintenance.create', `maintenance:${w.id}`, 'Scheduled a maintenance window', () => (maintenance = maintenance.filter((x) => x !== w)))
   return w
 })
 on('DELETE', '/maintenance/{id}', (m) => {
   const w = maintenance.find((x) => x.id === +m[1]) ?? fail(404, 'not_found')
   maintenance = maintenance.filter((x) => x !== w)
-  record('maintenance.delete', w.name, 'Cancelled the maintenance window', () => (maintenance = [...maintenance, w]))
+  record('maintenance.delete', `maintenance:${w.id}`, 'Cancelled the maintenance window', () => (maintenance = [...maintenance, w]))
   return {}
 })
 on('GET', '/uptime/summary', () => summary())
@@ -802,7 +802,7 @@ on('PUT', '/settings/notifications', (_m, b) => {
     maintenanceNotices: b.maintenanceNotices ?? notifications.maintenanceNotices,
     monthlyReport: b.monthlyReport ?? notifications.monthlyReport,
   }
-  record('settings.notifications', 'notifications', 'Changed the notification settings', () => (notifications = before))
+  record('settings.notifications', 'settings:notifications', 'Changed the notification settings', () => (notifications = before))
   return notifications
 })
 // Uptime Kuma import: the browser preview can't read SQLite, so any file gets the same sample report.
@@ -878,7 +878,7 @@ on('PUT', '/settings/{section}', (m, b) => {
     const { secret, ...proxy } = b.proxy
     settings = { ...settings, auth: { ...settings.auth, ...b, proxy: { ...proxy, hasSecret: secret === undefined ? settings.auth.proxy.hasSecret : !!secret } } }
   } else settings = { ...settings, [section]: section === 'airgap' ? !!b.enabled : { ...(settings[section] as object), ...b } }
-  record(`settings.${section}`, section, section === 'airgap' ? (b.enabled ? 'Turned on air-gap mode' : 'Turned off air-gap mode') : 'Changed the settings', () => (settings = before))
+  record(`settings.${section}`, `settings:${section}`, section === 'airgap' ? (b.enabled ? 'Turned on air-gap mode' : 'Turned off air-gap mode') : 'Changed the settings', () => (settings = before))
   emit('settings', {})
   return settings
 })
@@ -908,7 +908,7 @@ on('GET', '/settings/ai/connections', () => settings.ai.connections.map((c) => (
 on('POST', '/settings/ai/connections', (_m, b) => {
   const c = connInput(b)
   setConns([...settings.ai.connections, c], b.default || !settings.ai.default ? c.id : settings.ai.default)
-  record('settings.ai', 'ai', `AI: new connection “${c.name}”`, () => setConns(settings.ai.connections.filter((x) => x.id !== c.id)))
+  record('settings.ai', 'settings:ai', `AI: new connection “${c.name}”`, () => setConns(settings.ai.connections.filter((x) => x.id !== c.id)))
   return connOf(c.id)
 })
 on('PUT', '/settings/ai/connections/{id}', (m, b) => {
@@ -1079,7 +1079,7 @@ on('POST', '/ignored/stop', (_m, b) => {
   const it = ignored.find((x) => x.kind === b.kind && x.ref === b.ref) ?? fail(404, 'not_found')
   const before = ignored
   ignored = ignored.filter((x) => x !== it)
-  record('ignored.stop', it.name, `“${it.name}” is no longer ignored: Farranest adds it again when it finds it`, () => (ignored = before))
+  record('ignored.stop', `ignored:${it.kind}:${it.ref}`, `“${it.name}” is no longer ignored: Farranest adds it again when it finds it`, () => (ignored = before))
   return it
 })
 let handsOff: HandsOff[] = [
@@ -1365,7 +1365,7 @@ on('PUT', '/proxmox/settings', (_m, b) => {
   const before = settings
   const { secret, ...rest } = b
   settings = { ...settings, proxmox: { ...settings.proxmox, ...rest, hasSecret: secret === undefined ? settings.proxmox.hasSecret : !!secret } }
-  record('settings.proxmox', 'proxmox', 'Changed the Proxmox VE connection', () => (settings = before))
+  record('settings.proxmox', 'settings:proxmox', 'Changed the Proxmox VE connection', () => (settings = before))
   emit('settings', {})
   emit('proxmox', {})
   return settings
@@ -1396,7 +1396,7 @@ on('PUT', '/status-page', (_m, b) => {
   if (b.items.some((x: { name: string }) => !x.name.trim())) fail(400, 'name_required', 'Write the public name of every monitor')
   const before = statusPage
   statusPage = { ...statusPage, ...b, listening: b.enabled }
-  record('settings.statuspage', 'statuspage', 'Public status page: changes saved', () => (statusPage = before))
+  record('settings.statuspage', 'settings:statuspage', 'Public status page: changes saved', () => (statusPage = before))
   emit('settings', {})
   return statusPage
 })
@@ -1405,7 +1405,7 @@ on('PATCH', '/machines/{id}', (m, b) => {
   const mc = machines.find((x) => x.id === +m[1]) ?? fail(404, 'not_found')
   const before = { ...mc }
   Object.assign(mc, b)
-  record('machine.update', mc.name, b.power ? `Marked the machine as “${b.power === 'always' ? 'always on' : 'on at times'}”` : 'Edited the machine', () => Object.assign(mc, before))
+  record('machine.update', `machine:${mc.id}`, b.power ? `Marked the machine as “${b.power === 'always' ? 'always on' : 'on at times'}”` : 'Edited the machine', () => Object.assign(mc, before))
   return mc
 })
 on('GET', '/machines/{id}/metrics', (m, _b, q) => {
@@ -1416,7 +1416,7 @@ on('GET', '/machines/{id}/thresholds', (m) => thresholds[+m[1]] ?? [])
 on('PUT', '/machines/{id}/thresholds', (m, b) => {
   const before = thresholds[+m[1]]
   thresholds[+m[1]] = b
-  record('thresholds.update', machines.find((x) => x.id === +m[1])?.name ?? '', 'Changed the thresholds', () => (thresholds[+m[1]] = before))
+  record('thresholds.update', `machine:${m[1]}`, 'Changed the thresholds', () => (thresholds[+m[1]] = before))
   return b
 })
 // Disks of atlas, as in FARRANEST_DEMO=1: a healthy NVMe and the /srv disk, whose
@@ -2359,14 +2359,14 @@ on('PATCH', '/devices/{mac}', (m, b) => {
   const before = { ...d }
   for (const k of ['name', 'notes', 'group', 'known', 'muted', 'watch'] as const) if (k in b) (d as unknown as Record<string, unknown>)[k] = b[k]
   if (d.known) review = review.filter((r) => !(r.resource === 'device' && r.resourceId === d.mac))
-  record('device.update', d.mac, `Edited the device ${d.name || d.hostname || d.mac}`, () => Object.assign(d, before))
+  record('device.update', `device:${d.mac}`, `Edited the device ${d.name || d.hostname || d.mac}`, () => Object.assign(d, before))
   emit('device', { mac: d.mac })
   return d
 })
 on('DELETE', '/devices/{mac}', (m) => {
   const d = findDevice(m[1])
   devices = devices.filter((x) => x !== d)
-  record('device.delete', d.mac, `Forgot the device ${d.name || d.hostname || d.mac}`, () => devices.push(d))
+  record('device.delete', `device:${d.mac}`, `Forgot the device ${d.name || d.hostname || d.mac}`, () => devices.push(d))
   emit('device', { mac: d.mac, deleted: true })
   return null
 })
@@ -2473,7 +2473,7 @@ on('GET', '/settings/network', () => netSettings)
 on('PUT', '/settings/network', (_m, b) => {
   const before = netSettings
   netSettings = { ...netSettings, ...b }
-  record('settings.network', 'network', 'Changed the network settings', () => (netSettings = before))
+  record('settings.network', 'settings:network', 'Changed the network settings', () => (netSettings = before))
   emit('scanner', {})
   return netSettings
 })
@@ -2757,7 +2757,7 @@ on('PUT', '/settings/updates', (_m, b) => {
     registries: (b.registries ?? []).map((r: UpdateSettings['registries'][number]) => ({ host: r.host, username: r.username, hasPassword: r.hasPassword || !!r.password })),
     releaseNotes: { ...b.releaseNotes, hasGithubToken: before.releaseNotes.hasGithubToken || !!b.releaseNotes?.githubToken, githubToken: undefined },
   }
-  record('settings.updates', 'updates', updSettings.enabled === before.enabled ? 'Changed the update settings' : updSettings.enabled ? 'Turned on the update check' : 'Turned off the update check', () => (updSettings = before))
+  record('settings.updates', 'settings:updates', updSettings.enabled === before.enabled ? 'Changed the update settings' : updSettings.enabled ? 'Turned on the update check' : 'Turned off the update check', () => (updSettings = before))
   emit('update', {})
   return updSettings
 })
@@ -3023,7 +3023,7 @@ async function* answer(c: MockConv, text: string): AsyncGenerator<ChatEv> {
     }
     const w: Maintenance = { id: nextId++, name: 'Maintenance requested through MCP', monitorIds: [mon.id], startsAt: iso(now()), endsAt: iso(now() + HOUR), recurrence: 'none', reason: '', active: true }
     maintenance = [...maintenance, w]
-    const auditId = record('maintenance.create', mon.name, 'Opened a 60 min maintenance window', () => (maintenance = maintenance.filter((x) => x !== w)))
+    const auditId = record('maintenance.create', `maintenance:${w.id}`, 'Opened a 60 min maintenance window', () => (maintenance = maintenance.filter((x) => x !== w)))
     yield* say(msg, `I'm silencing the alerts of **${mon.name}** for an hour.`)
     yield* tool(msg, mkCall('open_maintenance', { monitorIds: [mon.id], minutes: 60 }, 'Done', { action: { ...doneAction(`Open maintenance: “${mon.name}”, 60 minutes`, 'Done', { monitorIds: mon.name }), undo: { auditId, undoneAt: null } } }))
     return yield finish(c, false)
@@ -3452,7 +3452,7 @@ on('PUT', '/pilot', (_m, b) => {
     digest: { ...pilotSet.digest, ...(b.digest ?? {}) },
   }
   const what = b.paused != null ? (b.paused ? 'Paused the pilot' : 'Resumed the pilot') : 'Changed the pilot policy'
-  record('settings.pilot', 'pilot', what, () => (pilotSet = before))
+  record('settings.pilot', 'settings:pilot', what, () => (pilotSet = before))
   emit('pilot', {})
   return pilotStatus()
 })
@@ -3505,7 +3505,7 @@ on('POST', '/monitors/{id}/archive', (m) => {
   const mon = monitors.find((x) => x.id === +m[1]) ?? fail(404, 'not_found')
   mon.archivedAt = iso(now())
   mon.paused = true
-  record('monitor.archive', mon.name, `Archived the check “${mon.name}”`, () => {
+  record('monitor.archive', `monitor:${mon.id}`, `Archived the check “${mon.name}”`, () => {
     mon.archivedAt = null
     mon.paused = false
   })
@@ -3516,7 +3516,7 @@ on('POST', '/monitors/{id}/unarchive', (m) => {
   const mon = monitors.find((x) => x.id === +m[1]) ?? fail(404, 'not_found')
   mon.archivedAt = null
   mon.paused = false
-  record('monitor.unarchive', mon.name, `Unarchived the check “${mon.name}”`)
+  record('monitor.unarchive', `monitor:${mon.id}`, `Unarchived the check “${mon.name}”`)
   emit('monitor', { id: mon.id })
   return mon
 })
@@ -3530,7 +3530,7 @@ on('POST', '/services/{id}/archive', (m) => {
     x.paused = true
   })
   archivedBy.set(s.id, mons.map((x) => x.id))
-  record('service.archive', s.name, `Archived “${s.name}” and ${mons.length} ${mons.length === 1 ? 'check' : 'checks'}`, () => {
+  record('service.archive', `service:${s.id}`, `Archived “${s.name}” and ${mons.length} ${mons.length === 1 ? 'check' : 'checks'}`, () => {
     s.archived = false
     mons.forEach((x) => {
       x.archivedAt = null
@@ -3551,7 +3551,7 @@ on('POST', '/services/{id}/unarchive', (m) => {
     }
   }
   archivedBy.delete(s.id)
-  record('service.unarchive', s.name, `Unarchived “${s.name}”`)
+  record('service.unarchive', `service:${s.id}`, `Unarchived “${s.name}”`)
   emit('services', {})
   return s
 })

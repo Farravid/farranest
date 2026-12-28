@@ -7,6 +7,7 @@ import { useI18n } from '../i18n'
 import { ChunkError } from '../lib/chunk'
 import { writeClipboard } from '../lib/clipboard'
 import { Link } from '../lib/router'
+import { undoEntry, type Undo } from '../lib/undoEntry'
 
 interface ConfirmOpts {
   title: string
@@ -17,8 +18,8 @@ interface ConfirmOpts {
 interface ToastOpts {
   text: string
   tone?: 'info' | 'error'
-  /** Offer "Undo": reverts the newest undoable audit entry with this action (the one just made). */
-  undo?: { action: string; target: string }
+  /** Offer "Undo": reverts the newest undoable audit entry of this change (the one just made). */
+  undo?: Undo
   /** A way to where it can be taken back, when there is no single entry to undo. */
   link?: { to: string; label: string }
   /** Offer to reload the page, for the person to choose when: it loses what they were writing. */
@@ -80,7 +81,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     dismiss(item.id)
     try {
       const entries = await api.get<AuditEntry[]>('/audit?limit=20')
-      const hit = entries.find((e) => e.undoable && !e.undoneAt && e.action === item.undo!.action)
+      const hit = undoEntry(entries, item.undo!)
       if (!hit) throw new Error('none')
       await api.post(`/audit/${hit.id}/undo`)
       ;['/services', '/monitors', '/discovered', '/ignored', '/maintenance', '/settings', '/audit', '/uptime'].forEach((k) => invalidate(k))

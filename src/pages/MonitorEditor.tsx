@@ -132,7 +132,7 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
       invalidate('/monitors')
       invalidate('/services')
       invalidate('/uptime')
-      toast({ text: id ? t('monitor.saved', { name: form.name }) : t('monitor.created', { name: form.name }), undo: { action: id ? 'monitor.update' : 'monitor.create', target: form.name } })
+      toast({ text: id ? t('monitor.saved', { name: form.name }) : t('monitor.created', { name: form.name }), undo: { action: id ? 'monitor.update' : 'monitor.create', target: `monitor:${saved.id}` } })
       navigate(`/monitors/${saved.id}`)
     } catch (e) {
       // 400s carry a plain reason from the server (already in the person's language).

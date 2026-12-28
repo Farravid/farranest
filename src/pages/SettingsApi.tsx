@@ -93,7 +93,7 @@ function PrometheusBlock({ base }: { base: string }) {
     setBusy(true)
     try {
       setQueryData('/settings', await api.put<Settings>('/settings/metrics', { enabled }))
-      toast({ text: t('settings.saved'), undo: { action: 'settings.metrics', target: 'metrics' } })
+      toast({ text: t('settings.saved'), undo: { action: 'settings.metrics', target: 'settings:metrics' } })
     } catch (err) {
       toast({ text: err instanceof ApiError && err.message ? err.message : t('error.generic.title'), tone: 'error' })
     } finally {

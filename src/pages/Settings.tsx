@@ -182,7 +182,7 @@ function useSettingsSection<K extends keyof SettingsT>(key: K) {
       setDraft(null)
       invalidate('/outbound')
       invalidate('/widgets')
-      toast({ text: t('settings.saved'), undo: { action: `settings.${key.toLowerCase()}`, target: key.toLowerCase() } })
+      toast({ text: t('settings.saved'), undo: { action: `settings.${key.toLowerCase()}`, target: `settings:${key.toLowerCase()}` } })
     } catch (err) {
       toast({ text: errText(err, t), tone: 'error' })
     } finally {
@@ -554,7 +554,7 @@ function Alerts() {
       }
       invalidate('/settings/notifications/report')
       // Undo reverts one audit entry; offer it only when one part changed.
-      const undo = gen.dirty !== notifDirty ? (notifDirty ? { action: 'settings.notifications', target: 'avisos' } : { action: 'settings.general', target: 'general' }) : undefined
+      const undo = gen.dirty !== notifDirty ? (notifDirty ? { action: 'settings.notifications', target: 'settings:notifications' } : { action: 'settings.general', target: 'settings:general' }) : undefined
       toast({ text: t('settings.saved'), undo })
     } catch (er) {
       // E.g. a new ntfy server without retyping its token.
@@ -1053,7 +1053,7 @@ function Scanner() {
       setQueryData('/settings/network', saved)
       setD(null)
       invalidate('/network/scanner')
-      toast({ text: t('settings.saved'), undo: { action: 'settings.network', target: 'network' } })
+      toast({ text: t('settings.saved'), undo: { action: 'settings.network', target: 'settings:network' } })
     } catch (er) {
       toast({ text: errText(er, t), tone: 'error' })
     } finally {

@@ -40,7 +40,7 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
     invalidate('/monitors')
     toast({
       text: t('maint.cancelled', { name: w.name }),
-      undo: { action: 'maintenance.delete', target: w.name },
+      undo: { action: 'maintenance.delete', target: `maintenance:${w.id}` },
     })
   }
 
@@ -167,7 +167,7 @@ function MaintenanceForm({ monitors, preselect }: { monitors: Monitor[]; presele
     if (Object.keys(errors).length) return
     setBusy(true)
     try {
-      await api.post('/maintenance', {
+      const created = await api.post<Window>('/maintenance', {
         ...form,
         startsAt: new Date(form.startsAt).toISOString(),
         endsAt: new Date(form.endsAt).toISOString(),
@@ -176,7 +176,7 @@ function MaintenanceForm({ monitors, preselect }: { monitors: Monitor[]; presele
       invalidate('/monitors')
       toast({
         text: t('maint.created', { name: form.name }),
-        undo: { action: 'maintenance.create', target: form.name },
+        undo: { action: 'maintenance.create', target: `maintenance:${created.id}` },
       })
       navigate('/monitors/maintenance')
     } catch {

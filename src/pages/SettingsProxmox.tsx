@@ -67,7 +67,7 @@ export function ProxmoxSection() {
       setD(null)
       invalidate('/proxmox')
       invalidate('/outbound')
-      toast({ text: t('settings.saved'), undo: { action: 'settings.proxmox', target: 'proxmox' } })
+      toast({ text: t('settings.saved'), undo: { action: 'settings.proxmox', target: 'settings:proxmox' } })
     } catch (er) {
       setErr(errText(er, t('error.generic.title')))
     } finally {

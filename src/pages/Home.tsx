@@ -236,7 +236,7 @@ function Services({ onEdit, showIgnored }: { onEdit: (s: Service) => void; showI
     }
     ;['/services', '/monitors', '/uptime'].forEach((k) => invalidate(k))
     const text = kept.length ? t('archive.archivedKept', { name: s.name, monitors: kept.join(', ') }) : t('archive.archived', { name: s.name })
-    toast({ text, undo: { action: 'service.archive', target: s.name } })
+    toast({ text, undo: { action: 'service.archive', target: `service:${s.id}` } })
   }
   const remove = async (s: Service) => {
     const ok = await confirm({ title: t('home.removeTitle', { name: s.name }), body: t('home.removeBody'), action: t('home.remove'), danger: true })
@@ -247,7 +247,7 @@ function Services({ onEdit, showIgnored }: { onEdit: (s: Service) => void; showI
       return fail(e)
     }
     invalidate('/services')
-    toast({ text: t('home.removed', { name: s.name }), undo: { action: 'service.delete', target: s.name } })
+    toast({ text: t('home.removed', { name: s.name }), undo: { action: 'service.delete', target: `service:${s.id}` } })
   }
 
   return (
@@ -397,7 +397,7 @@ function ArchivedServices({ onError }: { onError: (e: unknown) => void }) {
     try {
       await api.post<Service>(`/services/${s.id}/unarchive`)
       ;['/services', '/monitors', '/uptime'].forEach((k) => invalidate(k))
-      toast({ text: t('archive.unarchived', { name: s.name }), undo: { action: 'service.unarchive', target: s.name } })
+      toast({ text: t('archive.unarchived', { name: s.name }), undo: { action: 'service.unarchive', target: `service:${s.id}` } })
     } catch (e) {
       onError(e)
     } finally {
@@ -464,7 +464,7 @@ function IgnoredItems({ onError, show }: { onError: (e: unknown) => void; show: 
     try {
       await api.post('/ignored/stop', { kind: it.kind, ref: it.ref })
       invalidate('/ignored')
-      toast({ text: t('ignored.stopped', { name: ignoredName(it, t) }), undo: { action: 'ignored.stop', target: it.ref } })
+      toast({ text: t('ignored.stopped', { name: ignoredName(it, t) }), undo: { action: 'ignored.stop', target: `ignored:${it.kind}:${it.ref}` } })
     } catch (e) {
       onError(e)
     } finally {
@@ -599,7 +599,7 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
         undo:
           service && ((newImage && edited) || newMark)
             ? undefined
-            : { action: !service ? 'service.create' : newImage ? 'service.image' : Object.keys(changed).join() === 'loginSet' ? 'service.login' : 'service.update', target: form.name },
+            : { action: !service ? 'service.create' : newImage ? 'service.image' : Object.keys(changed).join() === 'loginSet' ? 'service.login' : 'service.update', target: `service:${id}` },
       })
       ref.current?.close()
       onClose()

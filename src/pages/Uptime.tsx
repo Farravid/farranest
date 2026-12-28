@@ -66,7 +66,7 @@ export function useMonitorActions(m: Monitor) {
       refreshMonitors()
       toast({
         text: t('archive.archived', { name: m.name }),
-        undo: { action: 'monitor.archive', target: m.name },
+        undo: { action: 'monitor.archive', target: `monitor:${m.id}` },
       })
     },
     async unarchive() {
@@ -78,7 +78,7 @@ export function useMonitorActions(m: Monitor) {
       refreshMonitors()
       toast({
         text: t('archive.unarchived', { name: m.name }),
-        undo: { action: 'monitor.unarchive', target: m.name },
+        undo: { action: 'monitor.unarchive', target: `monitor:${m.id}` },
       })
     },
     async pause() {
@@ -96,7 +96,7 @@ export function useMonitorActions(m: Monitor) {
       invalidate('/uptime')
       toast({
         text: paused ? t('monitor.paused', { name: m.name }) : t('monitor.resumed', { name: m.name }),
-        undo: { action: 'monitor.pause', target: m.name },
+        undo: { action: 'monitor.pause', target: `monitor:${m.id}` },
       })
     },
     async remove() {
@@ -119,7 +119,7 @@ export function useMonitorActions(m: Monitor) {
       navigate('/monitors')
       toast({
         text: t('monitor.deleted', { name: m.name }),
-        undo: { action: 'monitor.delete', target: m.name },
+        undo: { action: 'monitor.delete', target: `monitor:${m.id}` },
       })
     },
     async check() {

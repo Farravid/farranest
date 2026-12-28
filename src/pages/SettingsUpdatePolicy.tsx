@@ -48,7 +48,7 @@ export function UpdatesSettingsSection() {
       setD(null)
       invalidate('/updates')
       invalidate('/outbound')
-      toast({ text: t('settings.saved'), undo: { action: 'settings.updates', target: 'updates' } })
+      toast({ text: t('settings.saved'), undo: { action: 'settings.updates', target: 'settings:updates' } })
     } catch (er) {
       setErr(er instanceof ApiError && er.message !== er.code ? er.message : t('error.generic.title'))
     } finally {
