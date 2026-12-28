@@ -129,6 +129,10 @@ var (
 	safeWord = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
 )
 
+// readBody runs the script that comes in descriptor 3, closed first so its
+// commands don't inherit it.
+const readBody = `farranest_body=$(cat <&3) || exit 1; exec 3<&-; eval "$farranest_body"`
+
 // shellQuote quotes a word for bash.
 func shellQuote(s string) string {
 	if safeWord.MatchString(s) {
@@ -515,7 +519,9 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 	}
 	if user != "" {
 		// The body runs as the unit's user, like User= did; what came before
-		// (cd, export, renice) stays with it through the environment.
+		// (cd, export, renice) stays with it through the environment. It
+		// doesn't go through stdin, where a command that reads it (ssh, docker
+		// exec -i) would eat the rest, nor as an argument, which ps shows.
 		args := []string{"runuser", "-u", shellQuote(user)}
 		if g := svc.last("Service", "Group"); g != "" {
 			args = append(args, "-g", shellQuote(g))
@@ -525,7 +531,7 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 			marker += "_"
 		}
 		inner := append([]string{}, body...)
-		body = []string{strings.Join(args, " ") + " -- /bin/bash -s <<'" + marker + "'"}
+		body = []string{strings.Join(args, " ") + ` -- /bin/bash -c '` + readBody + `' 3<<'` + marker + "'"}
 		body = append(body, inner...)
 		body = append(body, marker)
 	}

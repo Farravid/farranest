@@ -2,7 +2,9 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -162,7 +164,7 @@ export LEVEL=2
 if [ -r /etc/backup.env ]; then set -a; . /etc/backup.env; set +a; fi
 cd /srv/backups || exit 1
 renice -n 10 -p $$ >/dev/null
-runuser -u alex -- /bin/bash -s <<'FARRANEST_TASK_END'
+runuser -u alex -- /bin/bash -c '` + readBody + `' 3<<'FARRANEST_TASK_END'
 exec /usr/bin/rsync -a '/srv/with spaces' /mnt/usb
 FARRANEST_TASK_END
 `
@@ -295,5 +297,44 @@ func TestInspectDoesNotQuoteABrokenEnvironment(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "x.service"), []byte("[Service]\nType=oneshot\nEnvironment=PASS=two words\nExecStart=/bin/true\n"), 0o644)
 	if _, err := Inspect(&Config{}, root, "x.service"); err == nil || strings.Contains(err.Error(), "words") {
 		t.Errorf("%v", err)
+	}
+}
+
+// runTask adopts x.service and runs the script it proposes, with a runuser
+// that only drops its own arguments.
+func runTask(t *testing.T, files map[string]string) (string, error) {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	d, err := Inspect(&Config{}, writeUnits(t, files), "x.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "runuser"), []byte("#!"+bash+"\nwhile [ \"$1\" != -- ]; do shift; done\nshift\nexec \"$@\"\n"), 0o755)
+	os.WriteFile(filepath.Join(dir, "x.sh"), []byte(d.Script), 0o644)
+	cmd := exec.Command(bash, filepath.Join(dir, "x.sh"))
+	cmd.Env = []string{"PATH=" + dir + ":" + os.Getenv("PATH")}
+	cmd.Stdin = strings.NewReader("the unit's own input\n")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// A command that reads its input does not eat the rest of the script, and the
+// script ends as the original would.
+func TestAdoptedScriptRunsWhole(t *testing.T) {
+	long := strings.Repeat("# padding\n", 20000) // over what fits in one argument
+	out, err := runTask(t, map[string]string{
+		"etc/systemd/system/x.service": "[Service]\nType=oneshot\nUser=alex\nExecStart=/opt/x.sh \"two words\"\n",
+		"opt/x.sh": "#!/bin/bash\n" + long + "echo \"one $1\"\ncat\necho \"it's (two) $(echo ok) \\$x\"\n" +
+			"{ : <&3; } 2>/dev/null && echo leaked\nexit 7\n",
+	})
+	if want := "one two words\nthe unit's own input\nit's (two) ok $x\n"; out != want {
+		t.Errorf("got %q, want %q", out, want)
+	}
+	if ee := (*exec.ExitError)(nil); !errors.As(err, &ee) || ee.ExitCode() != 7 {
+		t.Errorf("exit: %v", err)
 	}
 }
