@@ -209,14 +209,17 @@ async function browser(s) {
   const ws = new WebSocket(pages.find((p) => p.type === 'page').webSocketDebuggerUrl)
   await new Promise((ok, no) => ((ws.onopen = ok), (ws.onerror = no)))
   let id = 0
-  const pending = new Map(), handlers = {}
+  const pending = new Map(), handlers = new Map()
   ws.onmessage = ({ data }) => {
     const m = JSON.parse(data)
     if (m.id) {
       const [ok, no] = pending.get(m.id)
       pending.delete(m.id)
       m.error ? no(new Error(m.error.message)) : ok(m.result)
-    } else handlers[m.method]?.(m.params)
+    } else {
+      const handle = handlers.get(m.method)
+      if (typeof handle === 'function') handle(m.params)
+    }
   }
   const send = (method, params = {}) => new Promise((ok, no) => {
     pending.set(++id, [ok, no])
@@ -245,8 +248,8 @@ async function firstScreen(b) {
   for (let i = 0; i < (flag('--quick') ? 3 : 21); i++) {
     const scripts = new Set()
     let bytes = 0
-    b.handlers['Network.responseReceived'] = (p) => p.type === 'Script' && scripts.add(p.requestId)
-    b.handlers['Network.loadingFinished'] = (p) => { if (scripts.has(p.requestId)) bytes += p.encodedDataLength }
+    b.handlers.set('Network.responseReceived', (p) => p.type === 'Script' && scripts.add(p.requestId))
+    b.handlers.set('Network.loadingFinished', (p) => { if (scripts.has(p.requestId)) bytes += p.encodedDataLength })
     await b.send('Page.navigate', { url: `${HUB}/` })
     await sleep(300) // the old document's __seen goes with it
     ms.push(await until('Home', () => b.evaluate('window.__seen'), 30e3, 100).catch(async (e) => {
@@ -256,7 +259,7 @@ async function firstScreen(b) {
     await b.send('Page.navigate', { url: 'about:blank' })
     await sleep(700)
   }
-  b.handlers['Network.responseReceived'] = b.handlers['Network.loadingFinished'] = undefined
+  b.handlers.clear()
   await b.send('Network.setCacheDisabled', { cacheDisabled: false })
   await b.send('Network.setBypassServiceWorker', { bypass: false })
   return { ms: median(ms.slice(1)), jsKB: median(js) }
@@ -423,12 +426,12 @@ async function profile(dir) {
   const s = await login()
   const b = await browser(s)
   const calls = {}
-  b.handlers['Network.requestWillBeSent'] = ({ request }) => {
+  b.handlers.set('Network.requestWillBeSent', ({ request }) => {
     const u = new URL(request.url)
     if (!u.pathname.startsWith('/api/v1/')) return
     const k = `${request.method} ${u.pathname.slice(7)}`
     calls[k] = (calls[k] ?? 0) + 1
-  }
+  })
   for (const p of PAGES) {
     await b.send('Page.navigate', { url: `${HUB}${p}` })
     await sleep(10e3)
