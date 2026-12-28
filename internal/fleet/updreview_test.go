@@ -42,7 +42,7 @@ func TestReviewUpdatesWithAIAndMonitor(t *testing.T) {
 	pk.Kernel.Running, pk.Kernel.Newest = "7.0.14-29-pve", "7.0.14-29-pve"
 	f.IngestPackages(ctx, id, pk)
 	start := c.now().Add(-time.Hour)
-	run := agentproto.JobRun{ID: "inv1", Start: start.UnixMilli(), End: start.Add(10 * time.Minute).UnixMilli(), Result: "ok"}
+	run := agentproto.JobRun{ID: "inv1", Start: start.UnixMilli(), End: start.Add(10 * time.Minute).UnixMilli(), Result: "ok", Message: "1 package kept back"}
 	next := c.now().Add(time.Hour).UnixMilli()
 	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{{ID: "systemd:upgrade-host.service", Kind: "update", Source: "systemd", Title: "Update the host",
 		Unit: "upgrade-host.service", Next: next, Runs: []agentproto.JobRun{run}}}})
@@ -98,17 +98,19 @@ func TestReviewUpdatesWithAIAndMonitor(t *testing.T) {
 	}
 }
 
-func TestReviewOfARunWithNothingToInstall(t *testing.T) {
+func TestReviewOfAQuietRun(t *testing.T) {
 	for name, tc := range map[string]struct {
 		result  string
 		fall    bool
 		pending bool
+		message string
 		verdict string
 	}{
-		"ok":                     {"ok", false, false, "ok"},
-		"failed":                 {"failed", false, false, "review"},
-		"a monitor fell too":     {"ok", true, false, "review"},
-		"packages still pending": {"ok", false, true, "review"},
+		"ok":                       {"ok", false, false, "", "ok"},
+		"failed":                   {"failed", false, false, "", "review"},
+		"a monitor fell too":       {"ok", true, false, "", "review"},
+		"packages still pending":   {"ok", false, true, "", "ok"},
+		"pending, and it says why": {"ok", false, true, "Skipped: dpkg lock held", "review"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, c := newFleet(t)
@@ -123,7 +125,7 @@ func TestReviewOfARunWithNothingToInstall(t *testing.T) {
 			}
 			f.IngestPackages(ctx, id, pk)
 			f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{{ID: "systemd:upgrade-host.service", Kind: "update", Source: "systemd", Title: "Update the host",
-				Unit: "upgrade-host.service", Runs: []agentproto.JobRun{{ID: "inv1", Start: start.UnixMilli(), End: start.Add(time.Minute).UnixMilli(), Result: tc.result}}}}})
+				Unit: "upgrade-host.service", Runs: []agentproto.JobRun{{ID: "inv1", Start: start.UnixMilli(), End: start.Add(time.Minute).UnixMilli(), Result: tc.result, Message: tc.message}}}}})
 			if tc.fall {
 				m, err := f.Engine.Create(ctx, uptime.Config{Name: "web", Type: "ping", Target: "192.0.2.1", Retries: 0})
 				if err != nil {

@@ -93,21 +93,20 @@ func (f *Fleet) reviewUpdates(ctx context.Context) {
 			continue
 		}
 		var facts string
-		var nothingNew bool
+		var quiet bool
 		if w.phase == "before" {
 			facts = f.factsBefore(w)
 		} else {
-			facts, nothingNew = f.factsAfter(ctx, w)
+			facts, quiet = f.factsAfter(ctx, w)
 		}
 		about := perfiles.Call{Subject: fmt.Sprintf("%s on machine %s", jobLabel(w.job), w.machineName), Link: fmt.Sprintf("/jobs/%d", w.dbID),
 			Ref: fmt.Sprintf("job:%d:%s", w.dbID, w.run)}
 		if w.runRef != nil {
 			about.Subject = fmt.Sprintf("%s on machine %s, run of %s", jobLabel(w.job), w.machineName, time.UnixMilli(w.runRef.Start).Format("02/01 15:04"))
 		}
-		// A run that finished well with nothing to install and no fall
-		// after it has nothing to judge.
-		rv := UpdateReview{Verdict: "ok", By: "rules", Text: "It finished well, there was nothing to install and no monitor went down."}
-		if !nothingNew {
+		// A quiet run has nothing to judge.
+		rv := UpdateReview{Verdict: "ok", By: "rules", Text: "It finished well, no package changed and no monitor went down."}
+		if !quiet {
 			rv = f.judge(ctx, w.phase, facts, about)
 		}
 		rv.RunID, rv.Phase, rv.At = w.run, w.phase, now
@@ -149,19 +148,10 @@ func (f *Fleet) factsBefore(w reviewWork) string {
 	return b.String()
 }
 
-// nothingPending: the machine reports its packages and none is waiting. A run
-// that skipped them (a held dpkg lock) ends well and changes nothing too.
-func (f *Fleet) nothingPending(machine int64) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	m := f.ms[machine]
-	return m != nil && m.pkgs != nil && len(m.pkgs.Pending) == 0
-}
-
-// factsAfter describes a finished run. nothingNew: it ended well, apt changed
-// no package and logged no error, no package is left pending and no monitor
-// fell.
-func (f *Fleet) factsAfter(ctx context.Context, w reviewWork) (facts string, nothingNew bool) {
+// factsAfter describes a finished run. quiet: it ended well without a message
+// (a run that skipped something says so there), apt changed no package and
+// logged no error on any machine, and no monitor fell.
+func (f *Fleet) factsAfter(ctx context.Context, w reviewWork) (facts string, quiet bool) {
 	r := w.runRef
 	var b strings.Builder
 	fmt.Fprintf(&b, "Job: %s on machine %s.\n", jobLabel(w.job), w.machineName)
@@ -223,7 +213,7 @@ func (f *Fleet) factsAfter(ctx context.Context, w reviewWork) (facts string, not
 		fmt.Fprintf(&b, "- %s\n", s)
 	}
 	fmt.Fprintf(&b, "Monitors that were already down before: %d.\n", len(already))
-	return b.String(), r.Result == "ok" && r.Message == "" && unchanged && len(fell) == 0 && f.nothingPending(w.machine)
+	return b.String(), r.Result == "ok" && r.Message == "" && unchanged && len(fell) == 0
 }
 
 var jsonObject = regexp.MustCompile(`(?s)\{.*\}`)
