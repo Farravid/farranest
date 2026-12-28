@@ -68,7 +68,7 @@ var programs = sync.OnceValues(func() (string, error) {
 		errs <- err
 	}()
 	go func() {
-		c := exec.Command("go", "build", "-o", dir, "../../cmd/farranest", "../../cmd/farranest-agent", "./app", "./docker")
+		c := exec.Command("go", "build", "-o", dir, "../../cmd/farranest", "../../cmd/farranest-agent", "./app", "./docker", "./systemd")
 		c.Env = append(os.Environ(), "CGO_ENABLED=0")
 		b, err := c.CombinedOutput()
 		if err != nil {

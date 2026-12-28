@@ -15,6 +15,11 @@ chmod 666 /run/podman/podman.sock
 while [ ! -S /run/farranest/agent.sock ]; do sleep 0.1; done
 chmod 666 /run/farranest/agent.sock
 
+# The agent, which is not root, asks systemd to run an approved command.
+mkdir -p /run/dbus
+dbus-daemon --config-file=/etc/bus.conf --fork
+/opt/farranest/systemd &
+
 # The agent reads an invented machine: the load, the memory and the sensors of
 # the one the bench runs on say nothing about the homelab.
 fake=/run/machine
