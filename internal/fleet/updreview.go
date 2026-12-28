@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +27,8 @@ const (
 	reviewBefore = 3 * time.Hour  // the "before" review, this long before the next run
 	reviewAfter  = 48 * time.Hour // finished runs older than this are not reviewed
 	reviewEvery  = 5 * time.Minute
+	// A job that runs more often than this gets no "before" review.
+	reviewBeforePeriod = 6 * time.Hour
 )
 
 // UpdateReview is one review of an update job.
@@ -70,14 +73,16 @@ func (f *Fleet) reviewUpdates(ctx context.Context) {
 			if j.Kind != "update" || j.gone(m) {
 				continue
 			}
-			if n := len(j.Runs); n > 0 {
-				r := j.Runs[n-1]
-				if r.End > 0 && now.Sub(time.UnixMilli(r.End)) < reviewAfter {
+			// The last run, and those that ended since the previous pass: a
+			// job may run more than once between two.
+			for i, r := range j.Runs {
+				age := now.Sub(time.UnixMilli(r.End))
+				if r.End > 0 && age < reviewAfter && (i == len(j.Runs)-1 || age < 2*reviewEvery) {
 					rc := r
 					due = append(due, reviewWork{mid, m.name, j.Job, j.dbID, "after", r.ID, &rc})
 				}
 			}
-			if j.Next > now.UnixMilli() && time.UnixMilli(j.Next).Sub(now) < reviewBefore {
+			if j.Next > now.UnixMilli() && time.UnixMilli(j.Next).Sub(now) < reviewBefore && !frequent(j.Job) {
 				due = append(due, reviewWork{mid, m.name, j.Job, j.dbID, "before", "next:" + strconv.FormatInt(j.Next, 10), nil})
 			}
 		}
@@ -112,10 +117,28 @@ func (f *Fleet) reviewUpdates(ctx context.Context) {
 		rv.RunID, rv.Phase, rv.At = w.run, w.phase, now
 		f.DB.ExecContext(ctx, `INSERT OR IGNORE INTO job_reviews(job,run_id,phase,verdict,text,by,at) VALUES(?,?,?,?,?,?,?)`,
 			w.dbID, rv.RunID, rv.Phase, rv.Verdict, rv.Text, rv.By, now.UnixMilli())
-		f.Audit.Record(ctx, "agent:updates", "update.review", fmt.Sprintf("job:%d", w.dbID),
-			reviewAudit(rv.Phase, jobLabel(w.job), w.machineName, rv.Verdict), nil)
+		if !quiet {
+			f.Audit.Record(ctx, "agent:updates", "update.review", fmt.Sprintf("job:%d", w.dbID),
+				reviewAudit(rv.Phase, jobLabel(w.job), w.machineName, rv.Verdict), nil)
+		}
 		f.Hub.Publish("jobs", map[string]any{"machineId": w.machine})
 	}
+}
+
+// frequent: the job runs more often than reviewBeforePeriod, going by the
+// median time between its last runs and its next one, which a few runs started
+// by hand don't move. A job that never ran is not known to be.
+func frequent(j agentproto.Job) bool {
+	if len(j.Runs) == 0 {
+		return false
+	}
+	var gaps []int64
+	at := j.Next
+	for i := len(j.Runs) - 1; i >= 0 && len(gaps) < 6; i-- {
+		gaps, at = append(gaps, at-j.Runs[i].Start), j.Runs[i].Start
+	}
+	slices.Sort(gaps)
+	return time.Duration(gaps[len(gaps)/2])*time.Millisecond < reviewBeforePeriod
 }
 
 // Packages whose new version deserves a look before installing: kernels,
