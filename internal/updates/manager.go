@@ -44,6 +44,9 @@ type Manager struct {
 	InPlace func() upd.InPlace
 	// Host changes the compose of third-party apps on their machine (nil: off).
 	Host func() upd.HostCompose
+	// ListedAt is when a machine's containers were last reported since Farranest
+	// started (nil: the list is always current).
+	ListedAt func(machine int64) time.Time
 	// Doer runs runbooks (pre-update hook) and maintenance windows.
 	Doer caller.Doer
 	// MonitorStatus is a monitor's current status (up, degraded, down…).

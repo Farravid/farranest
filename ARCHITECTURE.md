@@ -1106,9 +1106,25 @@ does not start**; anything smaller goes on, and the step says why there is no
 copy. The update agent is told before the update that a copy will be tried,
 how it went in the container's last update, and what a failure costs with it
 and without it. The snapshot is deleted when
-restored, when the 24 h review accepts the update, or when the next update of
-the container has its own, unless that review found the app broken; the agent
+restored, when the 24 h review accepts the update, or when a later update of
+the container that has its own succeeds; not if that review found the app
+broken or a person undid the update, which leaves the data migrated. The agent
 deletes any older than 7 days.
+
+Before stopping anything the agent writes the container ids to
+`copias/<id>.stopped` in its state directory, and deletes the file once they
+run again. If it dies in between, its next start stops the orphaned copy, starts
+those containers and deletes the half copy (`StartStopped`). If they do not
+start again after a copy, or the agent stops answering during one, the update
+ends there with the version unchanged, and alerts: `up --no-deps` would leave
+the services it needs stopped.
+
+A run that a hub restart interrupted waits for the agent and for a container
+list newer than the restart before it decides (`waitAgent`). If the compose file
+was not edited yet, it ends as failed before changing anything. If the new
+version was deployed more than twice the verification window ago, a failed
+verification does not restore: the app stays on the new version and the
+snapshot is kept, because the app has been writing since.
 
 **Special containers.** Containers that lend their network to others
 (`network_mode: service:…`) never update alone. Farranest's own containers

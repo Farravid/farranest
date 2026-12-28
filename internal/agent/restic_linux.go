@@ -36,6 +36,10 @@ type execCmd struct {
 // stay visible, so they are excluded even if a task name ends in 12 hex.
 var transientName = regexp.MustCompile(`^farranest-[a-z0-9-]+-[0-9a-f]{12}\.service$`)
 
+// orphanCopy: the unit of a data copy (snapshot.go), not the ones that delete a
+// copy or put it back, which must end.
+var orphanCopy = regexp.MustCompile(`^farranest-copy-[0-9a-f]{12}\.service$`)
+
 func isTransient(name string) bool {
 	return transientName.MatchString(name) && !strings.HasPrefix(name, taskPrefix)
 }
@@ -88,6 +92,12 @@ func sweepTransient(ctx context.Context, log *slog.Logger) {
 		return
 	}
 	for _, u := range all {
+		if u.Active == "activating" && orphanCopy.MatchString(u.Name) {
+			// Nobody waits for this copy any more, and its app starts now.
+			if err := mgr.CallWithContext(ctx, sd+".Manager.StopUnit", 0, u.Name, "replace").Err; err != nil {
+				log.Warn("a copy from a previous run was not stopped", "unit", u.Name, "err", err)
+			}
+		}
 		if u.Active == "failed" && isTransient(u.Name) {
 			if err := mgr.CallWithContext(ctx, sd+".Manager.ResetFailedUnit", 0, u.Name).Err; err == nil {
 				log.Info("failed transient unit from a previous run, reset", "unit", u.Name)

@@ -450,6 +450,10 @@ func (m *Manager) reviewDay(ctx context.Context) {
 		if err != nil {
 			continue
 		}
+		// Asking takes a while: another update may have dropped its copy.
+		if run, err = m.Run(ctx, run.ID); err != nil {
+			continue
+		}
 		x.step(stepReviewDay, map[bool]string{true: "failed", false: "ok"}[verdict == "broken"], verdictText(verdict, text))
 		if verdict == "ok" {
 			x.forgetSnapshot(ctx)
@@ -488,6 +492,10 @@ func (m *Manager) scale() float64 {
 	return float64(m.unit()) / float64(time.Second)
 }
 
+func (x *exec) copyUntil() string {
+	return x.run.StartedAt.Add(keepSnapshot).Local().Format("2006-01-02")
+}
+
 // dayAfterMessage is the notice of the 24 h review; it says where the backup
 // of the app's data still is, when there is one.
 func (x *exec) dayAfterMessage(verdict, text string) string {
@@ -495,9 +503,8 @@ func (x *exec) dayAfterMessage(verdict, text string) string {
 	if x.run.Snapshot == nil {
 		return fmt.Sprintf("A day after going from %s to %s: %s", from, to, text)
 	}
-	until := x.run.StartedAt.Add(keepSnapshot).Local().Format("2006-01-02")
 	if verdict != "broken" {
-		return fmt.Sprintf("A day after going from %s to %s: %s The backup of its data from before updating (%s) stays on the machine until %s, or until its next update makes a new one.", from, to, text, x.run.Snapshot.ID, until)
+		return fmt.Sprintf("A day after going from %s to %s: %s The backup of its data from before updating (%s) stays on the machine until %s, or until a later update with its own backup goes well.", from, to, text, x.run.Snapshot.ID, x.copyUntil())
 	}
-	return fmt.Sprintf("A day after going from %s to %s: %s The backup of its data from before updating (%s) stays on the machine until %s.", from, to, text, x.run.Snapshot.ID, until)
+	return fmt.Sprintf("A day after going from %s to %s: %s The backup of its data from before updating (%s) stays on the machine until %s.", from, to, text, x.run.Snapshot.ID, x.copyUntil())
 }

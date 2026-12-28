@@ -195,12 +195,18 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 // keepNew is the compose way to fail after a version change: the new version
 // ran and may have migrated its data, and the old image on migrated data can
 // break it for good. It stays; the person is told where the previous state
-// is, and the AI tries a fix forward.
+// is, and the AI tries a fix forward. With a copy, only when it is too old to
+// put back (staleCopy).
 func (x *exec) keepNew(ctx context.Context, reason string) {
 	if x.problem(ctx) == "" {
 		x.noAutoFix = true
 	}
 	x.run.KeptNew = true
+	if s := x.run.Snapshot; s != nil {
+		x.addStep("revert", "skipped", fmt.Sprintf("Not going back to %s: its data backup is too old", x.run.From.Tag))
+		x.fail(ctx, fmt.Sprintf("%s. It stays on %s: Farranest was away while the new version ran, and putting back the data from before updating would lose what the app wrote since. That backup (%s) stays on the machine until %s.", reason, x.run.To.Tag, s.ID, x.copyUntil()))
+		return
+	}
 	x.addStep("revert", "skipped", fmt.Sprintf("Not going back to %s: the new version may have migrated its data", x.run.From.Tag))
 	x.fail(ctx, fmt.Sprintf("%s. It stays on %s: going back to %s on already migrated data may break it. The previous version is in tonight's snapshot of the machine and in the copy of the compose file the agent keeps (%s).", reason, x.run.To.Tag, x.run.From.Tag, x.editID()))
 }

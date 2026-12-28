@@ -701,6 +701,10 @@ type ComposeSnapshotArgs struct {
 	MaxBytes int64  `json:"maxBytes,omitempty"`
 }
 
+// NotStartedAgain is in the error of a compose.snapshot that left containers
+// stopped.
+const NotStartedAgain = "did not start again"
+
 type ComposeSnapshot struct {
 	Paths []string `json:"paths"`
 	Bytes int64    `json:"bytes"`

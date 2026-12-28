@@ -37,13 +37,16 @@ type hostWorld struct {
 	// The app's data: the newest version that ran on it, which migrated it (an
 	// older one does not undo that). snaps are the copies; snapErr makes
 	// copying fail; noData: it mounts no data folders.
-	data    string
-	snaps   map[string]string
-	snapLog []string
-	snapErr error
-	noData  bool
-	failTag string // this version starts unhealthy
+	data       string
+	snaps      map[string]string
+	snapLog    []string
+	snapErr    error
+	noData     bool
+	failTag    string // this version starts unhealthy
+	upFailsTag string // docker compose can't bring this version up
 }
+
+var errOffline = errors.New("the agent of machine 1 is not connected")
 
 const hostCompose = "/opt/appdata/app/compose.yaml"
 
@@ -70,7 +73,7 @@ func (h *hostWorld) Locate(_ context.Context, machine int64, project, wd string,
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.offline {
-		return nil, fmt.Errorf("the agent of machine 1 is not connected")
+		return nil, errOffline
 	}
 	c, ok := h.files[files[0]]
 	if !ok {
@@ -88,6 +91,9 @@ func (h *hostWorld) Locate(_ context.Context, machine int64, project, wd string,
 func (h *hostWorld) ReadFile(_ context.Context, _ int64, p string) (*upd.RepoFile, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.offline {
+		return nil, errOffline
+	}
 	c, ok := h.files[p]
 	if !ok {
 		return nil, fmt.Errorf("no existe %s", p)
@@ -120,6 +126,9 @@ func (h *hostWorld) WriteFiles(_ context.Context, machine int64, id string, file
 func (h *hostWorld) Restore(_ context.Context, e upd.HostEdit) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.offline {
+		return errOffline
+	}
 	h.restores++
 	for p, c := range h.saved[e.ID] {
 		h.files[p] = c
@@ -138,6 +147,9 @@ func (h *hostWorld) Forget(_ context.Context, e upd.HostEdit) error {
 func (h *hostWorld) Up(_ context.Context, loc upd.HostLocation, from, to string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.offline {
+		return errOffline
+	}
 	c := h.files[loc.Path]
 	var image string
 	for _, l := range strings.Split(c, "\n") {
@@ -147,7 +159,7 @@ func (h *hostWorld) Up(_ context.Context, loc upd.HostLocation, from, to string)
 	}
 	r, _ := upd.ParseImageRef(image)
 	h.ups = append(h.ups, fmt.Sprintf("%s %s %s", loc.Service, r.Tag, from))
-	if h.upFails && r.Tag == "1.2.4" {
+	if h.upFails && r.Tag == "1.2.4" || r.Tag == h.upFailsTag {
 		if h.upErr != "" {
 			return errors.New(h.upErr)
 		}
@@ -193,6 +205,9 @@ func (h *hostWorld) Snapshot(_ context.Context, loc upd.HostLocation, id string,
 func (h *hostWorld) RestoreSnapshot(_ context.Context, _ upd.HostLocation, s upd.Snapshot) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.offline {
+		return errOffline
+	}
 	h.data = h.snaps[s.ID]
 	h.snapLog = append(h.snapLog, "restore "+h.data)
 	return nil
@@ -201,6 +216,9 @@ func (h *hostWorld) RestoreSnapshot(_ context.Context, _ upd.HostLocation, s upd
 func (h *hostWorld) ForgetSnapshot(_ context.Context, s upd.Snapshot) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.offline {
+		return errOffline
+	}
 	delete(h.snaps, s.ID)
 	h.snapLog = append(h.snapLog, "forget")
 	return nil

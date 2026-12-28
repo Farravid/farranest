@@ -92,7 +92,10 @@ func (a *Agent) Run(ctx context.Context) error {
 				}
 			}
 		}()
-		go a.Compose.PruneSnapshots(ctx, time.Now())
+		go func() {
+			a.Compose.StartStopped(ctx, a.Log)
+			a.Compose.PruneSnapshots(ctx, time.Now())
+		}()
 	}
 	if a.Smart != nil {
 		go a.Smart.Run(ctx)

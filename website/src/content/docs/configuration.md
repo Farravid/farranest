@@ -221,7 +221,11 @@ Farranest copies the data before every update it makes through the agent: a majo
 
 The copy holds the folders the service mounts inside `compose.roots` and its named volumes, and those of the services it needs through `depends_on`. All of them stop while the copy is made, so the app is down for as long as copying its data takes, and then again for the restart of the update itself. Small data takes seconds; close to the 20 GB limit it can take several minutes, depending on the disk. The app runs between the copy and the update, so if the update fails, going back loses what the app wrote after the copy.
 
-The copy stays on the machine until the update agent accepts the update a day later, until the app's next update makes a new one, or for 7 days, whichever comes first. If the agent finds the app broken a day later, or the data could not be put back, the next update does not delete that copy. Farranest only puts it back when the update itself fails: going back to an earlier version by hand later does not touch the data. While a new copy is being made, the previous one is still on the disk, so there has to be room for both.
+The copy stays on the machine until the update agent accepts the update a day later, until a later update of the app with its own copy goes well, or for 7 days, whichever comes first. A later update does not delete the copy if the agent found the app broken a day later, if the data could not be put back, or if you went back to the earlier version by hand. Until the new update ends well, the previous copy is still on the disk, so there has to be room for both.
+
+Farranest only puts the copy back when the update itself fails: going back to an earlier version by hand later does not touch the data. If Farranest was away for a long time in the middle of an update and finds the app failing when it returns, it does not put the copy back either, because the app has been writing since. The app stays on the new version, and the notice says where the copy is.
+
+If something Farranest stopped for the copy does not start again, the update ends there, without changing the version, and you get a notice to start it by hand. If the agent itself is cut off in the middle of a copy, it starts what it had stopped when it comes back.
 
 Farranest cannot make the copy, and leaves the app running and untouched, when:
 

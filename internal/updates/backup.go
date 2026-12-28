@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/upd"
 )
 
@@ -18,6 +20,8 @@ import (
 // drops any copy left after keepCopies (7 days).
 
 const stepBackup = "backup"
+
+const noDataFolders = "It mounts no data folders: there is nothing to back up"
 
 // maxSnapshot: bigger data (a geocoder's large index) isn't copied.
 const maxSnapshot = 20 << 30
@@ -54,12 +58,13 @@ func (m *Manager) copyFacts(ctx context.Context, it *Item) string {
 	return s + "With the copy, if the new version fails, the previous one comes back with the data as they were: only what was written after the copy is lost. " + without + ". An update without a copy that fails stays on the new version, because the previous one may not read the data any more.\n"
 }
 
-// lastBackup is how the copy went in the container's last update that tried it.
+// lastBackup is how the copy went in the container's last update that tried
+// it. A step skipRest marked as skipped did not try.
 func (m *Manager) lastBackup(ctx context.Context, id string) *Step {
 	runs, _ := m.Runs(ctx, id, 20)
 	for _, r := range runs {
 		for _, s := range r.Steps {
-			if s.Name == stepBackup && (s.Status == "ok" || s.Status == "failed" || s.Status == "skipped") {
+			if s.Name == stepBackup && (s.Status == "ok" || s.Status == "failed" || s.Message == noDataFolders) {
 				return &s
 			}
 		}
@@ -78,6 +83,19 @@ func (x *exec) backup(ctx context.Context, h upd.HostCompose, loc upd.HostLocati
 	}
 	x.step(stepBackup, "running", "")
 	s, err := h.Snapshot(ctx, loc, x.editID(), maxSnapshot)
+	if err != nil && strings.Contains(err.Error(), agentproto.NotStartedAgain) {
+		// The update would only bring its own service up: a database stopped
+		// for the copy would stay down.
+		x.step(stepBackup, "failed", err.Error())
+		x.fail(ctx, fmt.Sprintf("Its containers were stopped to back up its data and not all of them started again (%s). The version was not changed. Start them by hand", err))
+		return false
+	}
+	if fleet.NoAnswer(err) {
+		x.step(stepBackup, "failed", err.Error())
+		x.run.Transient = true
+		x.fail(ctx, fmt.Sprintf("The machine's agent stopped answering while it backed up the data (%s). The version was not changed", err))
+		return false
+	}
 	if err != nil {
 		if bigChange(x.run.ChangeKind) {
 			x.step(stepBackup, "failed", err.Error())
@@ -92,12 +110,11 @@ func (x *exec) backup(ctx context.Context, h upd.HostCompose, loc upd.HostLocati
 		return true
 	}
 	if len(s.Paths) == 0 {
-		x.step(stepBackup, "skipped", "It mounts no data folders: there is nothing to back up")
+		x.step(stepBackup, "skipped", noDataFolders)
 		return true
 	}
 	x.run.Snapshot = &s
 	x.step(stepBackup, "ok", fmt.Sprintf("%s backed up from %s", sizeWord(s.Bytes), strings.Join(s.Paths, ", ")))
-	x.forgetOlder(ctx)
 	return true
 }
 
@@ -105,11 +122,27 @@ func (x *exec) backupFailed() bool {
 	return slices.ContainsFunc(x.run.Steps, func(s Step) bool { return s.Name == stepBackup && s.Status == "failed" })
 }
 
+// staleCopy: this run resumed after a restart, and the new version has been
+// running for so long that putting the copy back would lose more than a
+// failed verification may cost.
+func (x *exec) staleCopy() bool {
+	i := slices.IndexFunc(x.run.Steps, func(s Step) bool { return s.Name == "deploy" && s.At != nil })
+	return x.resumed && x.run.Snapshot != nil && i >= 0 && x.m.now().Sub(*x.run.Steps[i].At) > 2*x.m.verifyWindow(x.pol, x.set)
+}
+
 // forgetOlder drops the copies of the container's earlier updates that went
-// well, now that there is a new one. The copy of one that failed, or that the
-// agent found broken a day later, stays for the person.
+// well, now that this one did too and has its own. The copy of an update that
+// failed, that the agent found broken a day later or that a person undid
+// stays for the person: it may be the only one from before a migration.
 func (x *exec) forgetOlder(ctx context.Context) {
-	for _, r := range x.m.queryRuns(ctx, `WHERE container_id=? AND state=? AND id<?`, x.run.ContainerID, RSucceeded, x.run.ID) {
+	if x.run.Snapshot == nil {
+		return
+	}
+	runs := x.m.queryRuns(ctx, `WHERE container_id=? ORDER BY id`, x.run.ContainerID)
+	for _, r := range runs {
+		if r.State != RSucceeded || r.ID >= x.run.ID || slices.ContainsFunc(runs, func(u Run) bool { return u.RevertOf != nil && *u.RevertOf == r.ID }) {
+			continue
+		}
 		broken := slices.ContainsFunc(r.Steps, func(s Step) bool { return s.Name == stepReviewDay && s.Status == "failed" })
 		if r.Snapshot != nil && !broken {
 			(&exec{m: x.m, run: &r}).forgetSnapshot(ctx)
