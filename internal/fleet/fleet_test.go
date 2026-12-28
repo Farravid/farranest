@@ -44,7 +44,7 @@ func (c *clock) add(d time.Duration) {
 	c.mu.Unlock()
 }
 
-func newFleet(t *testing.T) (*Fleet, *clock) {
+func newFleet(t testing.TB) (*Fleet, *clock) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

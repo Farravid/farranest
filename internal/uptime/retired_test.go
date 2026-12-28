@@ -76,7 +76,7 @@ func TestStoppedContainerAlertsButRemovedOneRetires(t *testing.T) {
 	if s := te.Summary(context.Background()); s.Retired != 2 || s.Down != 1 {
 		t.Fatalf("summary: %+v", s)
 	}
-	if u := te.uptimes([]int64{removed})[removed].d1; u == nil || *u != 100 {
+	if u := te.queryUptimes(removed)[removed].d1; u == nil || *u != 100 {
 		t.Fatalf("retired time is not downtime: %v", u)
 	}
 }

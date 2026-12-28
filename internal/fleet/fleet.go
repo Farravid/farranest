@@ -341,8 +341,9 @@ func (f *Fleet) refreshStatuses(ctx context.Context) {
 	}
 	f.mu.Unlock()
 	f.hostPower.Store(&power)
+	views := f.Engine.Views()
 	for _, id := range ids {
-		st := f.visibleStatus(id)
+		st := f.visibleStatus(id, views)
 		f.mu.Lock()
 		m := f.ms[id]
 		changed := m != nil && m.status != st
@@ -383,7 +384,7 @@ func hostPower(power, raw string, lastSeen, now time.Time, interval time.Duratio
 // visibleStatus adds what the monitors know: a silent always-on machine is
 // "degraded" until the confirmation makes it "down"; a firing threshold makes
 // a running machine "degraded".
-func (f *Fleet) visibleStatus(id int64) string {
+func (f *Fleet) visibleStatus(id int64, views []uptime.View) string {
 	f.mu.Lock()
 	m := f.ms[id]
 	if m == nil {
@@ -395,21 +396,24 @@ func (f *Fleet) visibleStatus(id int64) string {
 	f.mu.Unlock()
 	switch raw {
 	case "down":
-		if v, ok := f.Engine.View(mon); ok && v.Status == uptime.StatusDown {
-			return "down"
+		for i := range views {
+			if views[i].ID == mon && views[i].Status == uptime.StatusDown {
+				return "down"
+			}
 		}
 		return "degraded"
 	case "up":
-		if f.firingThresholds(id) > 0 {
+		if firingThresholds(id, views) > 0 {
 			return "degraded"
 		}
 	}
 	return raw
 }
 
-func (f *Fleet) firingThresholds(id int64) int {
+func firingThresholds(id int64, views []uptime.View) int {
 	n := 0
-	for _, v := range f.Engine.Views() {
+	for i := range views {
+		v := &views[i]
 		if (v.Type == "threshold" || v.Type == "smart") && v.MachineID == id && !v.Paused && v.Status.Bad() {
 			n++
 		}
@@ -552,6 +556,7 @@ func (f *Fleet) Machines() []Machine {
 		ids = append(ids, id)
 	}
 	f.mu.Unlock()
+	views := f.Engine.Views()
 	out := make([]Machine, 0, len(ids))
 	for _, id := range ids {
 		f.mu.Lock()
@@ -560,7 +565,7 @@ func (f *Fleet) Machines() []Machine {
 		if rejected {
 			continue
 		}
-		if v, ok := f.Machine(id); ok {
+		if v, ok := f.machine(id, views); ok {
 			out = append(out, v)
 		}
 	}
@@ -573,11 +578,14 @@ func (f *Fleet) Machines() []Machine {
 	return out
 }
 
-func (f *Fleet) Machine(id int64) (Machine, bool) {
-	st := f.visibleStatus(id)
-	alerts := f.alerts(id)
-	mons := f.smartMonitors(id)
-	ths := f.Thresholds(id)
+func (f *Fleet) Machine(id int64) (Machine, bool) { return f.machine(id, f.Engine.Views()) }
+
+// machine is Machine with the monitors already read, once for all the machines.
+func (f *Fleet) machine(id int64, views []uptime.View) (Machine, bool) {
+	st := f.visibleStatus(id, views)
+	alerts := alerts(id, views)
+	mons := smartMonitors(id, views)
+	ths := thresholds(id, views)
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	m := f.ms[id]
@@ -591,9 +599,10 @@ func (f *Fleet) Machine(id int64) (Machine, bool) {
 
 // alerts counts the machine's monitors that are bad now: itself, thresholds
 // and its containers.
-func (f *Fleet) alerts(id int64) int {
+func alerts(id int64, views []uptime.View) int {
 	n := 0
-	for _, v := range f.Engine.Views() {
+	for i := range views {
+		v := &views[i]
 		if v.MachineID == id && !v.Paused && v.Status.Bad() {
 			n++
 		}
