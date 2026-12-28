@@ -476,10 +476,10 @@ func (s *Server) decideApproval(ctx context.Context, id int64, verb, by string) 
 	if verb == "reject" {
 		s.Audit.Record(ctx, by, "approval.reject", fmt.Sprintf("approval:%d", id), fmt.Sprintf("Rejected: %s (requested by %s)", a.Summary, a.RequestedBy), nil)
 	} else {
-		status, body := s.runApproved(ctx, a, by)
-		// It ran: the row must say so even if the person left meanwhile, since
-		// it can't be decided again.
+		// Run it and save how it went even if the person leaves meanwhile,
+		// since it can't be decided again.
 		ctx = context.WithoutCancel(ctx)
+		status, body := s.runApproved(ctx, a, by)
 		final := "approved"
 		if status >= 400 || status == 0 {
 			final = "failed"
@@ -493,6 +493,16 @@ func (s *Server) decideApproval(ctx context.Context, id int64, verb, by string) 
 		return Approval{}, err
 	}
 	return out.Approval, nil
+}
+
+// RecoverApprovals fails the approvals left without a result: nobody knows
+// whether their action finished, and it is not run again. Call it before
+// serving.
+func (s *Server) RecoverApprovals(ctx context.Context) {
+	if _, err := s.Store.DB.ExecContext(ctx, `UPDATE approvals SET status='failed', result_status=0, result_body=? WHERE status='approved' AND result_status IS NULL`,
+		string(errBody("The result was never saved, for example because the hub restarted, so it is unknown whether the action finished"))); err != nil {
+		s.Log.Error("recover approvals", "err", err)
+	}
 }
 
 // runApproved executes the stored request as the key that asked, once. The

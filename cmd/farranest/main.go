@@ -546,6 +546,7 @@ func serve() error {
 	if err := srv.Edits.Start(ctx); err != nil {
 		return err
 	}
+	srv.RecoverApprovals(ctx)
 	chatSvc.Recover(ctx)
 	chatStart(ctx)
 	hl.Start(ctx)

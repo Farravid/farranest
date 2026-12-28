@@ -3,6 +3,7 @@ package runbooks
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -195,6 +196,26 @@ func TestRestartWithDependents(t *testing.T) {
 	}
 	if ids := d.effectful()[0].Body.(map[string]any)["monitorIds"]; !slices.Equal(ids.([]int64), []int64{8, 9}) {
 		t.Errorf("maintenance monitors %v", ids)
+	}
+	// Three containers, each allowed 120 s to come back, one after another.
+	w := d.effectful()[0].Body.(map[string]any)
+	if got := w["endsAt"].(time.Time).Sub(w["startsAt"].(time.Time)); got < 3*120*time.Second {
+		t.Errorf("the window covers only %s", got)
+	}
+}
+
+// A hub restart leaves no run waiting for an end that will never come.
+func TestStartFailsInterruptedRuns(t *testing.T) {
+	r := newRunner(t, &fakeDoer{})
+	if _, err := r.DB.Exec(`INSERT INTO runbook_runs(runbook_id,runbook_name,actor,actor_kind,status,started_at) VALUES('restart','Restart web','key:hermes','apikey','running',1)`); err != nil {
+		t.Fatal(err)
+	}
+	r.Start(context.Background())
+	var status string
+	var ended sql.NullInt64
+	r.DB.QueryRow(`SELECT status, ended_at FROM runbook_runs`).Scan(&status, &ended)
+	if status != "failed" || !ended.Valid {
+		t.Fatalf("%s %v", status, ended)
 	}
 }
 

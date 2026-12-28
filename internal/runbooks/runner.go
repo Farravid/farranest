@@ -143,8 +143,14 @@ func (r *Runner) log() *slog.Logger {
 	return slog.Default()
 }
 
-// Start sets the context background runs use.
-func (r *Runner) Start(ctx context.Context) { r.base = ctx }
+// Start sets the context background runs use, and fails the runs a restart of
+// the hub cut short.
+func (r *Runner) Start(ctx context.Context) {
+	r.base = ctx
+	if _, err := r.DB.ExecContext(ctx, `UPDATE runbook_runs SET status='failed', ended_at=? WHERE status='running'`, r.now().UnixMilli()); err != nil {
+		r.log().Error("fail interrupted runbook runs", "err", err)
+	}
+}
 
 // --- the built-in restart runbook ---
 
@@ -236,7 +242,7 @@ func (r *Runner) restartFor(ctx context.Context, c caller.Caller, target string)
 		}
 	}
 	if len(ids) > 0 {
-		rb.Steps = append(rb.Steps, Step{Maintenance: &MaintenanceStep{Monitors: names, IDs: ids, Minutes: 3}})
+		rb.Steps = append(rb.Steps, Step{Maintenance: &MaintenanceStep{Monitors: names, IDs: ids, Minutes: 3 * len(group)}})
 	}
 	for _, g := range group {
 		rb.Steps = append(rb.Steps,

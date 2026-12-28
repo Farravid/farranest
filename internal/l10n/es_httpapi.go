@@ -8,6 +8,7 @@ func init() {
 		"This machine does not let Farranest look inside it: allow.look is false in its agent.yml":                                             "Esta máquina no deja a Farranest mirar dentro: allow.look es false en su agent.yml",
 		"The agent on this machine is too old to do this: update it":                                                                           "El agente de esta máquina es demasiado antiguo para esto: actualízalo",
 		"Something in the request is not valid":                                                                                                "Algo de la petición no es válido",
+		"The result was never saved, for example because the hub restarted, so it is unknown whether the action finished":                      "El resultado no llegó a guardarse, por ejemplo porque el hub se reinició, así que no se sabe si la acción terminó",
 		"The machine did not answer in time":                                                                                                   "La máquina no respondió a tiempo",
 		"The machine sent an answer Farranest does not understand":                                                                             "La máquina envió una respuesta que Farranest no entiende",
 		"Public status page: changes saved":                                                                                                    "Página de estado pública: cambios guardados",
