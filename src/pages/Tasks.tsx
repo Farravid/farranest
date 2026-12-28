@@ -9,6 +9,7 @@ import { useI18n, type Fmt, type Key, type T } from '../i18n'
 import { parseList } from '../lib/lists'
 import { Link, navigate } from '../lib/router'
 import { jobPath } from '../lib/routes'
+import { scheduleDays } from '../lib/scheduleDays'
 import { useReadOnly, useSession } from '../session'
 import { ADOPT_KEY, BackupsErrors, BackupsFoot, jobTitle, periodLabel, RunStrip } from './Backups'
 
@@ -34,8 +35,8 @@ export function scheduleLabel(t: T, fmt: Fmt, s?: string) {
   if (cal) {
     const time = `${cal[2].padStart(2, '0')}:${cal[3]}`
     if (!cal[1]) return t('tk.daily', { time })
-    const days = cal[1].split(/[,.]+/).map((d) => DAYS[d.toLowerCase()])
-    if (days.every(Boolean)) return t('tk.weekly', { days: days.map((k) => t(k)).join(', '), time })
+    const days = scheduleDays(cal[1])
+    if (days) return t('tk.weekly', { days: days.map((d) => t(DAYS[d])).join(', '), time })
   }
   return s
 }
