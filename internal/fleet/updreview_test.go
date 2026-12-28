@@ -3,6 +3,7 @@ package fleet
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -41,7 +42,7 @@ func TestReviewUpdatesWithAIAndMonitor(t *testing.T) {
 	pk := agentproto.PackagesReport{Manager: "apt", Pending: []agentproto.PendingPkg{{Name: "pve-manager", From: "9.2.27", To: "10.0.1", Origin: "Proxmox"}}}
 	pk.Kernel.Running, pk.Kernel.Newest = "7.0.14-29-pve", "7.0.14-29-pve"
 	f.IngestPackages(ctx, id, pk)
-	start := c.now().Add(-time.Hour)
+	start := c.now().Add(-23 * time.Hour)
 	run := agentproto.JobRun{ID: "inv1", Start: start.UnixMilli(), End: start.Add(10 * time.Minute).UnixMilli(), Result: "ok", Message: "1 package kept back"}
 	next := c.now().Add(time.Hour).UnixMilli()
 	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{{ID: "systemd:upgrade-host.service", Kind: "update", Source: "systemd", Title: "Update the host",
@@ -145,5 +146,67 @@ func TestReviewOfAQuietRun(t *testing.T) {
 				t.Fatalf("want %s: %+v", tc.verdict, jv.Reviews)
 			}
 		})
+	}
+}
+
+// A job that deploys from git every few minutes is not reviewed before each run.
+func TestNoReviewBeforeAFrequentJob(t *testing.T) {
+	const h = time.Hour
+	for name, tc := range map[string]struct {
+		ago    []time.Duration // starts of its runs, oldest first
+		next   time.Duration
+		before bool
+	}{
+		"every 5 minutes":                  {[]time.Duration{11 * time.Minute, 6 * time.Minute, time.Minute}, 4 * time.Minute, false},
+		"every 5 minutes, one run so far":  {[]time.Duration{time.Minute}, 4 * time.Minute, false},
+		"never ran":                        {nil, 4 * time.Minute, true},
+		"daily":                            {[]time.Duration{47 * h, 23 * h}, h, true},
+		"weekly, and run by hand just now": {[]time.Duration{335 * h, 167 * h, time.Minute}, h, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, c := newFleet(t)
+			ctx := context.Background()
+			id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "pve", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "r", LastSeen: c.now()})
+			f.AttachPeer(ctx, id, nil)
+			var runs []agentproto.JobRun
+			for i, ago := range tc.ago {
+				start := c.now().Add(-ago)
+				runs = append(runs, agentproto.JobRun{ID: fmt.Sprint("inv", i), Start: start.UnixMilli(), End: start.Add(time.Second).UnixMilli(), Result: "ok"})
+			}
+			f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{{ID: "systemd:deploy-app.service", Kind: "update", Source: "systemd", Title: "Deploy the app",
+				Unit: "deploy-app.service", Next: c.now().Add(tc.next).UnixMilli(), Runs: runs}}})
+			f.reviewUpdates(ctx)
+			var n int
+			f.DB.QueryRow(`SELECT count(*) FROM job_reviews WHERE phase='before'`).Scan(&n)
+			if (n == 1) != tc.before {
+				t.Fatalf("reviews before: %d", n)
+			}
+		})
+	}
+}
+
+// Of a job that runs between two passes, the quiet run stays out of the audit
+// log and the failed one is still reviewed and written there.
+func TestReviewsOfAFrequentJobInTheAudit(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "pve", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "r", LastSeen: c.now()})
+	f.AttachPeer(ctx, id, nil)
+	run := func(id, result string, ago time.Duration) agentproto.JobRun {
+		start := c.now().Add(-ago)
+		return agentproto.JobRun{ID: id, Start: start.UnixMilli(), End: start.Add(time.Second).UnixMilli(), Result: result}
+	}
+	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{{ID: "systemd:deploy-app.service", Kind: "update", Source: "systemd", Title: "Deploy the app",
+		Unit: "deploy-app.service", Runs: []agentproto.JobRun{run("old", "failed", time.Hour), run("bad", "failed", 6*time.Minute), run("good", "ok", time.Minute)}}}})
+	f.reviewUpdates(ctx)
+	var reviews string
+	f.DB.QueryRow(`SELECT group_concat(run_id||' '||verdict, ', ') FROM (SELECT * FROM job_reviews ORDER BY run_id)`).Scan(&reviews)
+	if reviews != "bad problem, good ok" {
+		t.Fatalf("reviews: %q", reviews)
+	}
+	var audited string
+	f.DB.QueryRow(`SELECT group_concat(summary, ' | ') FROM audit WHERE action='update.review'`).Scan(&audited)
+	if audited != "Review after “Deploy the app” on pve: problem" {
+		t.Fatalf("audit: %q", audited)
 	}
 }
