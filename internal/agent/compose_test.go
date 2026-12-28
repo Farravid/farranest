@@ -492,3 +492,29 @@ func TestComposeLinksInsideTheRoots(t *testing.T) {
 		t.Error("the link was replaced by a file")
 	}
 }
+
+// A power cut can leave the saved copy empty: putting that back would wipe
+// the app's compose file.
+func TestRestoreRefusesADamagedCopy(t *testing.T) {
+	c, app, _ := composeFixture(t)
+	p, env := filepath.Join(app, "docker-compose.yml"), filepath.Join(app, ".env")
+	f, _ := c.Read(p)
+	e, _ := c.Read(env)
+	after, err := c.Write(agentproto.ComposeWriteArgs{ID: "run-1", Files: []agentproto.ComposeFile{
+		{Path: env, SHA: e.SHA, Content: []byte("DB=new\n")}, {Path: p, SHA: f.SHA, Content: []byte("services: {}\n")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := c.saveDir("run-1")
+	if err := os.Truncate(filepath.Join(dir, "1"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Restore(agentproto.ComposeRestoreArgs{ID: "run-1", After: after}); err == nil || !strings.Contains(err.Error(), "damaged") {
+		t.Errorf("restore from an empty copy: %v", err)
+	}
+	for path, want := range map[string]string{p: "services: {}\n", env: "DB=new\n"} {
+		if b, _ := os.ReadFile(path); string(b) != want {
+			t.Errorf("%s was touched: %q", path, b)
+		}
+	}
+}
