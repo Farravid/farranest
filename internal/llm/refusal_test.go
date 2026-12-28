@@ -20,7 +20,7 @@ func refusing(t *testing.T, provider string, refuse func(body map[string]any) (i
 			http.Error(w, words, code)
 			return
 		}
-		io.WriteString(w, "data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"text\",\"text\":\"ok\"}}\n\n")
+		io.WriteString(w, "data: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"text\",\"text\":\"ok\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n")
 	}))
 	t.Cleanup(srv.Close)
 	return mustNew(t, Conn{Provider: provider, BaseURL: srv.URL, Model: "m"})

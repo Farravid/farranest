@@ -116,7 +116,15 @@ func (a *anthropic) send(ctx context.Context, r Request, onText func(string)) (M
 
 func parseAnthropic(r io.Reader, onText func(string)) (Msg, error) {
 	s := &anthropicStream{onText: onText}
-	err := sseData(r, s.event)
+	ended := false
+	err := sseData(r, func(data []byte) (stop bool, err error) {
+		stop, err = s.event(data)
+		ended = ended || stop
+		return stop, err
+	})
+	if err == nil && !ended {
+		err = io.ErrUnexpectedEOF
+	}
 	return s.msg(), err
 }
 

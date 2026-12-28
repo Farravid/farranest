@@ -120,8 +120,10 @@ func parseOpenAI(r io.Reader, onText func(string)) (Msg, error) {
 	out := Msg{Role: "assistant"}
 	var text strings.Builder
 	var calls []*oaCall
+	ended := false // by [DONE] or a finish_reason: some servers send only one
 	err := sseData(r, func(data []byte) (bool, error) {
 		if string(data) == "[DONE]" {
+			ended = true
 			return true, nil
 		}
 		var ev struct {
@@ -157,6 +159,9 @@ func parseOpenAI(r io.Reader, onText func(string)) (Msg, error) {
 			out.InTokens, out.OutTokens = ev.Usage.Prompt, ev.Usage.Completion
 		}
 		for _, ch := range ev.Choices {
+			if f := string(ch.Finish); f != "" && f != "null" && f != `""` {
+				ended = true
+			}
 			if string(ch.Finish) == `"length"` {
 				out.CutShort = true
 			}
@@ -194,6 +199,9 @@ func parseOpenAI(r io.Reader, onText func(string)) (Msg, error) {
 		}
 		return false, nil
 	})
+	if err == nil && !ended {
+		err = io.ErrUnexpectedEOF
+	}
 	if err != nil {
 		return out, err
 	}
