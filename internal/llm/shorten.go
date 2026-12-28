@@ -20,11 +20,14 @@ type jsonPart struct {
 	items []*jsonPart
 }
 
-func parsePart(raw json.RawMessage) *jsonPart {
+// parsePart keeps a copy of the JSON under each level, so below maxDepth a value
+// is not opened.
+func parsePart(raw json.RawMessage, depth int) *jsonPart {
+	const maxDepth = 32
 	p := &jsonPart{raw: string(raw)}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	open, _ := d.Token()
-	if open != json.Delim('{') && open != json.Delim('[') {
+	if open != json.Delim('{') && open != json.Delim('[') || depth == maxDepth {
 		return p
 	}
 	for d.More() {
@@ -39,7 +42,7 @@ func parsePart(raw json.RawMessage) *jsonPart {
 		if d.Decode(&v) != nil {
 			return p
 		}
-		p.items = append(p.items, parsePart(v))
+		p.items = append(p.items, parsePart(v, depth+1))
 	}
 	return p
 }
@@ -90,7 +93,7 @@ func shorten(text string) (string, bool) {
 	if text == "" || text[0] != '{' && text[0] != '[' || !json.Valid([]byte(text)) {
 		return "", false
 	}
-	root := parsePart(json.RawMessage(text))
+	root := parsePart(json.RawMessage(text), 0)
 	const least, most, room = 64, maxToolText - 100, maxToolText - 100
 	fits := func(l limits) bool { s, _ := root.cut(l, "", ""); return len(s) <= room }
 	l := limits{least, math.MaxInt}
