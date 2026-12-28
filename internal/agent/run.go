@@ -56,8 +56,9 @@ type Agent struct {
 
 	mu       sync.Mutex
 	sess     *agentproto.Session
-	suspend  chan struct{} // closed by Suspend; each session makes its own
-	resume   chan struct{} // closed by Resume; nil when the machine is not suspended
+	leave    context.CancelFunc // ends the last connection, goodbye first; nil before the first one
+	left     chan struct{}      // closed when that connection is over
+	resume   chan struct{}      // closed by Resume; nil when the machine is not suspended
 	streams  map[string]context.CancelFunc
 	watched  map[string]bool
 	reportCt bool
@@ -170,7 +171,9 @@ type pendingErr struct{ msg string }
 
 func (p pendingErr) Error() string { return "pending approval: " + p.msg }
 
-func (a *Agent) transport(ctx context.Context, pinned bool) (agentproto.Transport, bool, error) {
+// transport connects to the hub. ctx only covers connecting; conn, the whole
+// life of the connection.
+func (a *Agent) transport(ctx, conn context.Context, pinned bool) (agentproto.Transport, bool, error) {
 	if a.Cfg.Socket != "" {
 		if _, err := os.Stat(a.Cfg.Socket); err == nil {
 			var d net.Dialer
@@ -197,11 +200,26 @@ func (a *Agent) transport(ctx context.Context, pinned bool) (agentproto.Transpor
 	if err != nil {
 		return nil, false, err
 	}
-	return agentproto.NewWS(ctx, c), false, nil
+	return agentproto.NewWS(conn, c), false, nil
 }
 
+// goodbyeTime is how long the agent has to say goodbye and close once it is
+// told to stop or suspend. Windows waits about two seconds before it suspends.
+const goodbyeTime = 1500 * time.Millisecond
+
 // once runs one session; accepted says whether the hub let it in.
-func (a *Agent) once(ctx context.Context) (accepted bool, err error) {
+func (a *Agent) once(stop context.Context) (accepted bool, err error) {
+	ctx, leave := context.WithCancel(stop)
+	defer leave()
+	left := make(chan struct{})
+	defer close(left)
+	a.mu.Lock()
+	if a.resume != nil { // suspended since Run looked
+		a.mu.Unlock()
+		return false, nil
+	}
+	a.leave, a.left = leave, left
+	a.mu.Unlock()
 	var pin ed25519.PublicKey
 	for _, k := range []string{a.State.HubKey, a.Cfg.HubKey} {
 		if k != "" {
@@ -211,10 +229,22 @@ func (a *Agent) once(ctx context.Context) (accepted bool, err error) {
 			break
 		}
 	}
-	t, local, err := a.transport(ctx, pin != nil)
+	// The connection outlives ctx: a WebSocket whose context ends is cut at
+	// once, and the goodbye would never leave.
+	conn, cut := context.WithCancel(context.WithoutCancel(ctx))
+	defer cut()
+	t, local, err := a.transport(ctx, conn, pin != nil)
 	if err != nil {
 		return false, err
 	}
+	defer context.AfterFunc(ctx, func() {
+		time.AfterFunc(goodbyeTime, func() {
+			cut()
+			t.Close() // the local socket has no context
+		})
+	})()
+	// Over a WebSocket this waits for the hub to answer, which it does after
+	// reading the goodbye.
 	defer t.Close()
 	token := ""
 	if !a.State.Enrolled {
@@ -258,7 +288,18 @@ func (a *Agent) once(ctx context.Context) (accepted bool, err error) {
 		a.sess = nil
 		a.mu.Unlock()
 	}()
-	return true, a.serve(ctx, sess)
+	err = a.serve(ctx, sess)
+	if ctx.Err() == nil {
+		return true, err
+	}
+	// The hub takes the silence after this message for a machine that is off,
+	// not for an outage.
+	reason := "suspend"
+	if stop.Err() != nil {
+		reason = "stop"
+	}
+	sess.SendMsg(agentproto.Msg("bye", map[string]string{"reason": reason}))
+	return true, nil
 }
 
 func (a *Agent) send(m agentproto.Message) error {
@@ -271,12 +312,6 @@ func (a *Agent) send(m agentproto.Message) error {
 	return s.SendMsg(m)
 }
 
-// Bye tells the hub this machine is going away on purpose (shutdown,
-// suspend, service stop), so «off» is not an outage.
-func (a *Agent) Bye(reason string) {
-	a.send(agentproto.Msg("bye", map[string]string{"reason": reason}))
-}
-
 // Suspend says goodbye and ends the session. Until Resume the agent does not
 // connect or measure: a machine takes a while to fall asleep, and anything
 // sent after the goodbye would make its silence look like an outage.
@@ -284,20 +319,16 @@ func (a *Agent) Suspend() {
 	a.mu.Lock()
 	if a.resume == nil {
 		a.resume = make(chan struct{})
-		if a.suspend != nil {
-			close(a.suspend)
-			a.suspend = nil
-		}
 	}
+	leave, left := a.leave, a.left
 	a.mu.Unlock()
-	// Windows waits about two seconds for a service before it suspends.
-	for end := time.Now().Add(2 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
-		a.mu.Lock()
-		over := a.sess == nil
-		a.mu.Unlock()
-		if over {
-			return
-		}
+	if leave == nil {
+		return
+	}
+	leave()
+	select {
+	case <-left:
+	case <-time.After(2 * time.Second):
 	}
 }
 
@@ -326,16 +357,8 @@ func (a *Agent) untilResume(ctx context.Context) bool {
 	return true
 }
 
+// serve reports and answers the hub until the connection fails or ctx ends.
 func (a *Agent) serve(ctx context.Context, sess *agentproto.Session) error {
-	a.mu.Lock()
-	if a.resume != nil { // suspended while it was connecting
-		a.mu.Unlock()
-		a.Bye("suspend")
-		return nil
-	}
-	suspend := make(chan struct{})
-	a.suspend = suspend
-	a.mu.Unlock()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	errc := make(chan error, 1)
@@ -346,20 +369,27 @@ func (a *Agent) serve(ctx context.Context, sess *agentproto.Session) error {
 				errc <- err
 				return
 			}
-			go a.Handle(ctx, m, func(r agentproto.Message) { sess.SendMsg(r) })
+			if ctx.Err() != nil {
+				continue // leaving: nothing new starts
+			}
+			go a.Handle(ctx, m, func(r agentproto.Message) {
+				// A command cut short by leaving did not fail: without an
+				// answer the hub knows it cannot tell how it ended.
+				if ctx.Err() == nil {
+					sess.SendMsg(r)
+				}
+			})
 		}
 	}()
-	a.report(ctx, true)
+	if ctx.Err() == nil {
+		a.report(ctx, true)
+	}
 	tick := time.NewTicker(time.Duration(a.Cfg.Interval) * time.Second)
 	defer tick.Stop()
 	n := 0
 	for {
 		select {
 		case <-ctx.Done():
-			a.Bye("stop")
-			return nil
-		case <-suspend:
-			a.Bye("suspend")
 			return nil
 		case err := <-errc:
 			return err
