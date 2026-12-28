@@ -425,7 +425,7 @@ func caddySites(addrs []string, body []*cfNode, container string) []hostRoute {
 	named := s.collect(body)
 	var out []hostRoute
 	add := func(host, scheme string, wholeSite, always bool) {
-		if host == "" || strings.Contains(host, "*") {
+		if host == "" || strings.ContainsAny(host, "*{") {
 			return
 		}
 		name := host

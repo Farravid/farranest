@@ -210,3 +210,11 @@ func TestCaddyOneSiteWithoutBraces(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// The value of a variable is not known, so its host cannot be opened.
+func TestCaddyHostWithVariableIsLeftOut(t *testing.T) {
+	got := ParseCaddyfile("app.{$DOMAIN} {\n\treverse_proxy app:80\n}\nwiki.example.com {\n\treverse_proxy wiki:80\n}\n")
+	if len(got) != 1 || got[0].Host != "wiki.example.com" {
+		t.Fatalf("%+v", got)
+	}
+}
