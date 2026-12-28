@@ -1,5 +1,5 @@
 import { AlertTriangle, Lock, RotateCw } from 'lucide-react'
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react'
 import type { ApiError } from '../api/client'
 import type { Service, Status } from '../api/types'
 import { useI18n, type Key } from '../i18n'
@@ -223,6 +223,22 @@ export function Field({
         </span>
       ) : null}
     </div>
+  )
+}
+
+/** An input that shows what is typed until it loses focus, so parsing each keystroke cannot rewrite it. */
+export function DraftInput({ value, onText, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'onBlur'> & { value: string | number; onText: (text: string) => void }) {
+  const [text, setText] = useState<string | null>(null)
+  return (
+    <input
+      {...rest}
+      value={text ?? value}
+      onChange={(e) => {
+        setText(e.target.value)
+        onText(e.target.value)
+      }}
+      onBlur={() => setText(null)}
+    />
   )
 }
 

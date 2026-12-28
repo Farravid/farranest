@@ -52,7 +52,7 @@ import {
   type User,
 } from '../api/types'
 import { useCopy, useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, Field, Forbidden, PageHeader, Segmented, Skeleton, Switch } from '../components/ui'
+import { EmptyState, DraftInput, ErrorState, Field, Forbidden, PageHeader, Segmented, Skeleton, Switch } from '../components/ui'
 import { useI18n, type Key, type Lang, type T } from '../i18n'
 import { actorName } from '../lib/actor'
 import { subnetOf } from '../lib/cidr'
@@ -1150,10 +1150,10 @@ function WeatherSettings() {
             )}
           </Field>
           <Field label={t('widgets.lat')}>
-            {(id) => <input id={id} type="number" step="0.01" className="input num" value={w.latitude} onChange={(e) => s.setDraft({ ...w, latitude: Number(e.target.value) })} />}
+            {(id) => <DraftInput id={id} type="number" step="0.01" className="input num" value={w.latitude} onText={(v) => s.setDraft({ ...w, latitude: Number(v) })} />}
           </Field>
           <Field label={t('widgets.lon')}>
-            {(id) => <input id={id} type="number" step="0.01" className="input num" value={w.longitude} onChange={(e) => s.setDraft({ ...w, longitude: Number(e.target.value) })} />}
+            {(id) => <DraftInput id={id} type="number" step="0.01" className="input num" value={w.longitude} onText={(v) => s.setDraft({ ...w, longitude: Number(v) })} />}
           </Field>
         </div>
       </Block>
