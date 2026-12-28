@@ -132,7 +132,7 @@ type Engine struct {
 	selfDown      bool
 	selfDownSince time.Time
 
-	upMu  sync.Mutex // guards the shared uptime reading; see uptimes
+	upMu  sync.Mutex // guards the shared uptime reading; see allUptimes
 	upAll map[int64]uptimes
 	upAt  time.Time
 }
@@ -1640,7 +1640,11 @@ func (e *Engine) pushURL(token string) string {
 	return base + "/api/v1/push/" + token
 }
 
-type uptimes struct{ d1, d30 *float64 }
+type uptimes struct {
+	d1, d30 *float64
+	// good of the checks of the last 24 h passed: d1 before dividing, for Summary.
+	good, checks float64
+}
 
 func (e *Engine) viewLocked(r *runner, u map[int64]uptimes) View {
 	v := View{Config: r.cfg.redacted(), HasAuthSecret: r.cfg.AuthSecret != "", Status: r.state.Visible(r.cfg.Inactive()), LastMessage: r.state.LastMessage, LatencyMs: r.state.LatencyMs, Flapping: r.state.Flapping, CertExpiresAt: r.state.CertExpiresAt, CertIssuedAt: r.state.CertIssuedAt, DomainExpiresAt: r.state.DomainExpires}
@@ -1661,7 +1665,7 @@ func (e *Engine) viewLocked(r *runner, u map[int64]uptimes) View {
 		v.SuppressedBy = &s
 	}
 	if u == nil {
-		u = e.uptimes([]int64{r.cfg.ID})
+		u = e.queryUptimes(r.cfg.ID)
 	}
 	v.Uptime24h, v.Uptime30d = u[r.cfg.ID].d1, u[r.cfg.ID].d30
 	return v
@@ -1674,37 +1678,16 @@ func (e *Engine) viewLocked(r *runner, u map[int64]uptimes) View {
 // percentage does not move in 30 s.
 const uptimeTTL = 30 * time.Second
 
-// uptimes returns the 24 h and 30 d uptime of ids. A single monitor is
-// queried on its own (cheap, by index); a list is served from a shared
-// reading of all monitors, at most uptimeTTL old and computed by one caller
-// at a time.
-func (e *Engine) uptimes(ids []int64) map[int64]uptimes {
-	if len(ids) == 1 {
-		return withFallback(e.queryUptimes(ids), ids)
-	}
+// allUptimes is the shared reading of every monitor's 24 h and 30 d uptime, at
+// most uptimeTTL old and computed by one caller at a time. Its callers only
+// read it: a new reading is another map.
+func (e *Engine) allUptimes() map[int64]uptimes {
 	e.upMu.Lock()
 	defer e.upMu.Unlock()
 	if e.upAll == nil || time.Since(e.upAt) > uptimeTTL {
-		e.upAll, e.upAt = e.queryUptimes(nil), time.Now()
+		e.upAll, e.upAt = e.queryUptimes(0), time.Now()
 	}
-	return withFallback(e.upAll, ids)
-}
-
-// withFallback copies ids out of all, using the 24 h uptime as the 30 d one
-// of a monitor too young to have rollups.
-func withFallback(all map[int64]uptimes, ids []int64) map[int64]uptimes {
-	out := make(map[int64]uptimes, len(ids))
-	for _, id := range ids {
-		x, ok := all[id]
-		if !ok {
-			continue
-		}
-		if x.d30 == nil && x.d1 != nil {
-			x.d30 = x.d1
-		}
-		out[id] = x
-	}
-	return out
+	return e.upAll
 }
 
 // rollupUptime is the uptime formula over rollups, shared by the 30 d
@@ -1763,15 +1746,16 @@ func (e *Engine) UptimeBetween(ctx context.Context, from, to time.Time) (PeriodU
 	return out, rows.Err()
 }
 
-// queryUptimes reads the uptimes of one monitor (len(ids) == 1) or of all.
-func (e *Engine) queryUptimes(ids []int64) map[int64]uptimes {
+// queryUptimes reads the uptimes of one monitor (cheap, by index) or of all (0).
+// A monitor too young to have rollups gets its 24 h uptime as the 30 d one.
+func (e *Engine) queryUptimes(id int64) map[int64]uptimes {
 	out := map[int64]uptimes{}
 	now := time.Now()
 	filter, extra := "", []any{}
-	if len(ids) == 1 {
-		filter, extra = " AND monitor_id=?", []any{ids[0]}
+	if id != 0 {
+		filter, extra = " AND monitor_id=?", []any{id}
 	}
-	q := func(sqlq string, since int64, set func(id int64, v float64)) {
+	q := func(sqlq string, since int64, set func(id int64, good, total float64)) {
 		rows, err := e.DB.Query(sqlq, append([]any{since}, extra...)...)
 		if err != nil {
 			return
@@ -1781,14 +1765,22 @@ func (e *Engine) queryUptimes(ids []int64) map[int64]uptimes {
 			var id int64
 			var good, total float64
 			if rows.Scan(&id, &good, &total) == nil && total > 0 {
-				set(id, 100*good/total)
+				set(id, good, total)
 			}
 		}
 	}
 	q(`SELECT monitor_id, sum(status IN ('up','degraded')), sum(status IN ('up','degraded','down')) FROM heartbeats WHERE t>=?`+filter+` GROUP BY monitor_id`,
-		now.Add(-24*time.Hour).UnixMilli(), func(id int64, v float64) { x := out[id]; x.d1 = &v; out[id] = x })
+		now.Add(-24*time.Hour).UnixMilli(), func(id int64, good, total float64) {
+			v := 100 * good / total
+			out[id] = uptimes{d1: &v, d30: &v, good: good, checks: total}
+		})
 	q(rollupUptime+`res=900 AND t>=?`+filter+` GROUP BY monitor_id`,
-		now.Add(-30*24*time.Hour).UnixMilli(), func(id int64, v float64) { x := out[id]; x.d30 = &v; out[id] = x })
+		now.Add(-30*24*time.Hour).UnixMilli(), func(id int64, good, total float64) {
+			v := 100 * good / total
+			x := out[id]
+			x.d30 = &v
+			out[id] = x
+		})
 	return out
 }
 
@@ -1807,13 +1799,7 @@ func (e *Engine) ListedIDs(system, archived bool) map[int64]bool {
 }
 
 func (e *Engine) Views() []View {
-	e.mu.Lock()
-	ids := make([]int64, 0, len(e.mons))
-	for id := range e.mons {
-		ids = append(ids, id)
-	}
-	e.mu.Unlock()
-	u := e.uptimes(ids)
+	u := e.allUptimes()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	out := make([]View, 0, len(e.mons))
@@ -1825,7 +1811,7 @@ func (e *Engine) Views() []View {
 }
 
 func (e *Engine) View(id int64) (View, bool) {
-	u := e.uptimes([]int64{id})
+	u := e.queryUptimes(id)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	r := e.mons[id]
@@ -1851,9 +1837,15 @@ type Summary struct {
 
 func (e *Engine) Summary(ctx context.Context) Summary {
 	var s Summary
+	u := e.allUptimes()
+	var good, checks float64
 	e.mu.Lock()
-	for _, r := range e.mons {
-		if r.cfg.IsSystem() || r.cfg.ArchivedAt != nil {
+	for id, r := range e.mons {
+		if r.cfg.ArchivedAt != nil {
+			continue
+		}
+		good, checks = good+u[id].good, checks+u[id].checks
+		if r.cfg.IsSystem() {
 			continue
 		}
 		s.Total++
@@ -1877,10 +1869,8 @@ func (e *Engine) Summary(ctx context.Context) Summary {
 		}
 	}
 	e.mu.Unlock()
-	var good, total sql.NullFloat64
-	e.DB.QueryRowContext(ctx, `SELECT sum(status IN ('up','degraded')), sum(status IN ('up','degraded','down')) FROM heartbeats h JOIN monitors m ON m.id=h.monitor_id WHERE m.deleted_at IS NULL AND json_extract(m.config,'$.archivedAt') IS NULL AND h.t>=?`, time.Now().Add(-24*time.Hour).UnixMilli()).Scan(&good, &total)
-	if total.Valid && total.Float64 > 0 {
-		v := 100 * good.Float64 / total.Float64
+	if checks > 0 {
+		v := 100 * good / checks
 		s.Uptime24h = &v
 	}
 	e.DB.QueryRowContext(ctx, `SELECT count(*) FROM incidents i JOIN monitors m ON m.id=i.monitor_id WHERE m.deleted_at IS NULL AND json_extract(m.config,'$.archivedAt') IS NULL AND i.ended_at IS NULL`).Scan(&s.IncidentsOpen)
