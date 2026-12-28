@@ -92,6 +92,10 @@ func (c *Client) Locate(ctx context.Context, machineID int64, project, workingDi
 		cf, err := c.read(ctx, machineID, f)
 		if err != nil {
 			lastErr = err
+			if len(configFiles) > 0 {
+				refused = nil // the image may be set here: no other file counts
+				break
+			}
 			continue
 		}
 		if len(files) == 0 {

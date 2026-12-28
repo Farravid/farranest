@@ -68,6 +68,20 @@ func TestLocate(t *testing.T) {
 	if !gitops.IsNeedsPerson(err) || loc == nil || loc.Path != "/opt/appdata/web/docker-compose.prod.yml" || loc.Line != 0 {
 		t.Fatalf("override with a variable: %+v %v", loc, err)
 	}
+	// The override can't be read: it may be the one that sets the image, and
+	// a change of the first file would do nothing.
+	files["/opt/appdata/web/docker-compose.yml"] = "services:\n  app:\n    image: acme/app:1.1\n"
+	delete(files, "/opt/appdata/web/docker-compose.prod.yml")
+	loc, err = c.Locate(ctx, 1, "web", "/opt/appdata/web", []string{"/opt/appdata/web/docker-compose.yml", "/opt/appdata/web/docker-compose.prod.yml"}, "app", "acme/app:1.1")
+	if err == nil || loc != nil {
+		t.Fatalf("unreadable override: %+v %v", loc, err)
+	}
+	// The default names are alternatives: one that isn't there says nothing.
+	files["/opt/appdata/env/compose.yml"] = "services:\n  app:\n    environment:\n      - A=1\n"
+	loc, err = c.Locate(ctx, 1, "env", "/opt/appdata/env", nil, "app", "acme/app:1.1")
+	if !gitops.IsNoImageLine(err) || loc == nil || loc.Path != "/opt/appdata/env/compose.yml" {
+		t.Fatalf("default name without image: %+v %v", loc, err)
+	}
 	// The machine doesn't let Farranest change composes.
 	off := agent(files, errors.New("this machine does not allow changing compose files (compose.roots empty in agent.yml)"))
 	if loc, err := off.Locate(ctx, 1, "nc", "/opt/appdata/nc", []string{"/opt/appdata/nc/compose.yml"}, "db", "postgres:18-alpine"); loc != nil || err != nil {
