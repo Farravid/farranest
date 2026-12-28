@@ -128,7 +128,8 @@ function Arrange({ layout, onClose }: { layout: OverviewLayout; onClose: () => v
   const save = async (next: LayoutSection[]) => {
     setQueryData(LAYOUT, { sections: next, custom: true })
     try {
-      setQueryData(LAYOUT, await api.put<OverviewLayout>(LAYOUT, { sections: next }))
+      // The answer is not put on screen: by then there may be a newer order.
+      await api.put<OverviewLayout>(LAYOUT, { sections: next })
     } catch {
       setQueryData(LAYOUT, layout)
       toast({ text: t('ov.saveFailed'), tone: 'error' })
