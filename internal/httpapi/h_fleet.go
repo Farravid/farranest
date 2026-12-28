@@ -59,6 +59,8 @@ func (s *Server) fleetErr(w http.ResponseWriter, err error) {
 		writeErr(w, 403, "edit_off", "This machine does not let Farranest change its apps' files: allow.edit is not true in its agent.yml")
 	case errors.Is(err, fleet.ErrEditOld):
 		writeErr(w, 409, "edit_old", "The agent on this machine is too old to do this: update it")
+	case errors.Is(err, fleet.ErrMeasureOnly):
+		writeErr(w, 409, "measure_only", "This machine runs Windows, where the agent only measures")
 	case errors.Is(err, fleet.ErrLookArgs):
 		writeErr(w, 400, "invalid_look", "Something in the request is not valid")
 	case errors.Is(err, fleet.ErrLookSlow):
@@ -636,16 +638,17 @@ func (s *Server) agentScript(w http.ResponseWriter, r *http.Request) {
 }
 
 var agentBinaries = map[string]string{
-	"linux-amd64": "farranest-agent-linux-amd64",
-	"linux-arm64": "farranest-agent-linux-arm64",
+	"linux-amd64":   "farranest-agent-linux-amd64",
+	"linux-arm64":   "farranest-agent-linux-arm64",
+	"windows-amd64": "farranest-agent-windows-amd64.exe",
 }
 
 // agentDownload serves an agent binary from FARRANEST_AGENT_DIST (the hub image
-// ships both). Only the fixed names above are served.
+// ships them all). Only the fixed names above are served.
 func (s *Server) agentDownload(w http.ResponseWriter, r *http.Request) {
 	file, ok := agentBinaries[r.PathValue("platform")]
 	if !ok {
-		writeErr(w, http.StatusNotFound, "not_found", "Unknown platform: linux-amd64 or linux-arm64")
+		writeErr(w, http.StatusNotFound, "not_found", "Unknown platform: linux-amd64, linux-arm64 or windows-amd64")
 		return
 	}
 	f, err := os.Open(filepath.Join(s.Cfg.AgentDist, file))

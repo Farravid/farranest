@@ -2142,6 +2142,7 @@
           "ready",
           "disabled",
           "old",
+          "unsupported",
           "offline"
         ],
         "description": "Whether its agent can make monitor checks (checkFrom): disabled, not allowed in its agent.yml; old, the agent needs an update; offline, not connected"
@@ -2152,6 +2153,7 @@
           "ready",
           "disabled",
           "old",
+          "unsupported",
           "offline"
         ],
         "description": "Whether Farranest can read inside it (logs, processes, disk, units, ports, files): disabled, allow.look is false in its agent.yml; old, the agent needs an update; offline, not connected"
@@ -2162,6 +2164,7 @@
           "ready",
           "disabled",
           "old",
+          "unsupported",
           "offline"
         ],
         "description": "Whether Farranest can change its apps' files: disabled, allow.edit is not true in its agent.yml, or it has no compose.roots; old, the agent needs an update; offline, not connected"

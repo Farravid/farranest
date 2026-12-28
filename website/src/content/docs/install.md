@@ -55,7 +55,9 @@ Sign in with `admin` and `farranest-demo`. Every screen is filled with simulated
 
 ## Add machines with the agent
 
-`farranest-agent` is a single binary for Linux (amd64, arm64) with systemd that needs glibc: Debian, Ubuntu, Fedora and similar, not Alpine. It measures its machine and answers a closed list of commands. It cannot run arbitrary commands on request because it has no code for that; the only scripts it runs for Farranest are the scheduled tasks you allow with `--tasks` (below).
+There is an agent for Linux, described here, and one for Windows that [only measures](#on-a-windows-machine).
+
+On Linux, `farranest-agent` is a single binary (amd64, arm64) for systems with systemd and glibc: Debian, Ubuntu, Fedora and similar, not Alpine. It measures its machine and answers a closed list of commands. It cannot run arbitrary commands on request because it has no code for that; the only scripts it runs for Farranest are the scheduled tasks you allow with `--tasks` (below).
 
 `deploy/agent/install.sh` installs it as the `farranest-agent` systemd service, running as its own user, with its configuration in `/etc/farranest/agent.yml`. It never overwrites an existing `agent.yml`, so running it again updates the binary and keeps your settings.
 
@@ -172,6 +174,49 @@ DeviceAllow=char-NAME rw
 ```
 
 Then run `systemctl daemon-reload` and `systemctl restart farranest-agent`. Running `install.sh` again keeps your changes to that file.
+
+### On a Windows machine
+
+The Windows agent measures the machine and does nothing else. It needs 64-bit Windows 10, 11 or Server on an amd64 (x64) processor.
+
+1. Set the Farranest address under *Settings → Alerts → This server*, as for [any other machine](#on-another-machine).
+2. In Farranest, open *Infrastructure → Machines → Add machine* and choose the *Windows* tab.
+3. On the Windows machine, open PowerShell as administrator and run the command it shows.
+
+The command carries a one-time token, the hub's key and the SHA-256 of the agent, as on Linux: if the downloaded file is not the one the command names, nothing is installed. If the Farranest address starts with `http://`, the page asks you to get `install.ps1` from GitHub over https instead.
+
+What it measures:
+
+| Metric | Measured |
+|---|---|
+| Processor use, memory, disk space, network traffic | Yes |
+| NVIDIA GPU: use, memory, temperature and power | Yes, with NVIDIA's driver installed |
+| Processor temperature | No. Windows needs a separate driver to read it. |
+| Disk activity, disk health (SMART), system load | No |
+
+Farranest does not offer tasks, backups, checks from this machine, file editing, service restarts, logs or system updates there, and the agent refuses them if the hub asks.
+
+The agent runs as the `farranest-agent` service, under its own account, `NT SERVICE\farranest-agent`. The account has no password and is not an administrator. Everything is in `C:\Program Files\Farranest`: the program, and a `data` folder with `agent.yml` and the agent's identity, which only administrators, the system and the service can read.
+
+Desktops and laptops start as *Sometimes off*: turning one off is not a failure and raises no alert. You can change it on the machine's page.
+
+The options are those of the Linux script that apply here: `-Name`, `-Version`, `-FromHub`, `-Sha256` (a single hash) and `-Binary`.
+
+To update the agent, copy a new command from *Add machine*, delete `-Token` and its value, and run the rest. It keeps `agent.yml` and the machine stays the same one.
+
+These commands, in PowerShell as administrator, show the agent's messages and its fingerprint:
+
+```powershell
+Get-WinEvent -ProviderName farranest-agent -MaxEvents 20
+& "$env:ProgramFiles\Farranest\farranest-agent.exe" fingerprint
+```
+
+To uninstall it, remove the service and then the folder:
+
+```powershell
+& "$env:ProgramFiles\Farranest\farranest-agent.exe" uninstall
+Remove-Item -Recurse "$env:ProgramFiles\Farranest"
+```
 
 ## Put a proxy in front
 
@@ -434,4 +479,4 @@ The database is migrated on start. Back up the `farranest-data` volume and `secr
 
 Version 1.0 also reseals every stored secret in a new format that older versions cannot read. To go back to a version before 1.0, restore the copy made before the update, with the same secret key; starting the old version on the migrated database does not work. If you do start it, it makes a new agent identity, and 1.0 then refuses to start with a message that says so. Restore the copy at that point.
 
-To update an agent, copy a new command from *Add machine*, delete `--token` and its value, and run the rest on the agent's machine. An agent that is already installed needs no token, and one that nobody uses would stay valid for 24 hours in the shell history. It replaces the binary, keeps `/etc/farranest/agent.yml`, `--smart` and `--tasks`, and restarts the service; the machine stays the same one. The command you used the first time names the agent of that day, so it would install the old version again, or stop if it takes the binary from the hub.
+To update an agent, copy a new command from *Add machine*, delete `--token` and its value, and run the rest on the agent's machine. An agent that is already installed needs no token, and one that nobody uses would stay valid for 24 hours in the shell history. It replaces the binary, keeps `/etc/farranest/agent.yml`, `--smart` and `--tasks`, and restarts the service; the machine stays the same one. The command you used the first time names the agent of that day, so it would install the old version again, or stop if it takes the binary from the hub. On Windows, delete `-Token` and its value instead.

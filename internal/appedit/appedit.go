@@ -405,7 +405,7 @@ func (m *Manager) propose(ctx context.Context, e *Edit, p Preview, loc upd.Locat
 // refused: the agent answered that it did not do it, or never will.
 func refused(err error) bool {
 	var said *fleet.LookError
-	return errors.As(err, &said) || errors.Is(err, fleet.ErrEditOff) || errors.Is(err, fleet.ErrEditOld) || errors.Is(err, fleet.ErrNotFound)
+	return errors.As(err, &said) || errors.Is(err, fleet.ErrEditOff) || errors.Is(err, fleet.ErrEditOld) || errors.Is(err, fleet.ErrMeasureOnly) || errors.Is(err, fleet.ErrNotFound)
 }
 
 // insist repeats what only fails because the machine can't be reached.

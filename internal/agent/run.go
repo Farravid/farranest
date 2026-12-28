@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,9 @@ type Agent struct {
 	Restic  *Restic
 	Log     *slog.Logger
 	Version string
+	// measureOnly (Windows): nothing here acts on the machine or reads its
+	// files, whatever agent.yml says, so every command is refused.
+	measureOnly bool
 
 	checks checkSlots // of checks.run
 	look   Look
@@ -62,6 +66,13 @@ type Agent struct {
 
 // New wires an agent from its configuration.
 func New(cfg *Config, st *State, log *slog.Logger, version string) *Agent {
+	return newFor(runtime.GOOS, cfg, st, log, version)
+}
+
+func newFor(goos string, cfg *Config, st *State, log *slog.Logger, version string) *Agent {
+	if goos == "windows" {
+		return &Agent{Cfg: cfg, State: st, Sys: NewSystem(), Units: NewSystemd(cfg), Log: log, Version: version, measureOnly: true}
+	}
 	a := &Agent{Cfg: cfg, State: st, Sys: NewSystem(), Units: NewSystemd(cfg), Egress: NewEgressWatcher(), Compose: NewCompose(cfg), Smart: NewSmart(), Jobs: NewJobs(cfg), Packages: NewPackages(), Tasks: NewTasks(cfg), Restic: NewRestic(cfg, cfg.StateDir), Log: log, Version: version}
 	if cfg.Docker.Endpoint != "" {
 		a.Docker = &containers.Collector{Client: dockerapi.New(cfg.Docker.Endpoint)}
@@ -369,27 +380,7 @@ func (a *Agent) inventory() agentproto.Inventory {
 	inv := a.Sys.Inventory()
 	inv.AgentVersion, inv.Interval = a.Version, a.Cfg.Interval
 	inv.Addrs, inv.Gateway = Addrs(), DefaultGateway()
-	if a.Tasks != nil {
-		inv.Features = append(inv.Features, agentproto.FeatureTaskTriggers)
-	}
-	if a.Restic != nil {
-		inv.Features = append(inv.Features, agentproto.FeatureResticInit)
-	}
-	if a.Cfg.Checks.Enabled {
-		inv.Features = append(inv.Features, agentproto.FeatureChecks)
-	} else {
-		inv.Features = append(inv.Features, agentproto.FeatureChecksOff)
-	}
-	if a.Cfg.CanLook() {
-		inv.Features = append(inv.Features, agentproto.FeatureLook)
-	} else {
-		inv.Features = append(inv.Features, agentproto.FeatureLookOff)
-	}
-	if a.Cfg.CanEdit() {
-		inv.Features = append(inv.Features, agentproto.FeatureEdit)
-	} else {
-		inv.Features = append(inv.Features, agentproto.FeatureEditOff)
-	}
+	inv.Features = a.features()
 	if a.Cfg.Name != "" {
 		inv.Name = a.Cfg.Name
 	}
@@ -397,6 +388,34 @@ func (a *Agent) inventory() agentproto.Inventory {
 		inv.Power = a.Cfg.Power
 	}
 	return inv
+}
+
+func (a *Agent) features() (out []string) {
+	if a.measureOnly {
+		return nil
+	}
+	if a.Tasks != nil {
+		out = append(out, agentproto.FeatureTaskTriggers)
+	}
+	if a.Restic != nil {
+		out = append(out, agentproto.FeatureResticInit)
+	}
+	if a.Cfg.Checks.Enabled {
+		out = append(out, agentproto.FeatureChecks)
+	} else {
+		out = append(out, agentproto.FeatureChecksOff)
+	}
+	if a.Cfg.CanLook() {
+		out = append(out, agentproto.FeatureLook)
+	} else {
+		out = append(out, agentproto.FeatureLookOff)
+	}
+	if a.Cfg.CanEdit() {
+		out = append(out, agentproto.FeatureEdit)
+	} else {
+		out = append(out, agentproto.FeatureEditOff)
+	}
+	return out
 }
 
 var containerRef = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
@@ -428,6 +447,10 @@ func (a *Agent) Handle(ctx context.Context, m agentproto.Message, reply func(age
 	}
 	if !agentproto.Commands[m.Name] {
 		res(nil, fmt.Errorf("unknown_command: the agent has no command '%s'", m.Name))
+		return
+	}
+	if a.measureOnly {
+		res(nil, errors.New("the agent for Windows only measures: it does nothing else on this machine"))
 		return
 	}
 	if m.Name == "checks.run" { // several a minute: not worth a line each

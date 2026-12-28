@@ -15,7 +15,7 @@ description: Farranest covers the core of Backrest. What matches, and what does 
 | Notifications (Discord, Slack, shoutrrr, Gotify, Healthchecks) | Partial | Through a monitor on each task: ntfy, webhook and shoutrrr services. |
 | Pre and post backup hooks | Partial | A hook before. None after. |
 | Backends: S3, B2, Azure, GCS, SFTP, rclone | Partial | Local folders, SFTP and rclone. S3, B2, Azure and GCS through rclone. |
-| Linux, macOS, Windows, FreeBSD, Docker | Partial | Linux agent. |
+| Linux, macOS, Windows, FreeBSD, Docker | Partial | Backups need the Linux agent. The Windows agent only measures. |
 
 ## What Farranest adds
 

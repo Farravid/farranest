@@ -418,6 +418,20 @@ func TestMachineThatDoesNotAnswer(t *testing.T) {
 	}
 }
 
+// One line says why, instead of a failed read for each part.
+func TestMachineThatOnlyMeasures(t *testing.T) {
+	h := newHouse("").works()
+	h.routes["/machines/1"] = m{"id": 1, "name": "study", "status": "up", "os": "windows", "look": "unsupported"}
+	h.routes["/containers"] = []m{}
+	rep := ask(t, h, "machine", "1")
+	if len(rep.Unread) != 1 || !strings.Contains(rep.Unread[0], "it runs Windows") {
+		t.Errorf("unread: %q", rep.Unread)
+	}
+	if h.most.Load() != 0 {
+		t.Errorf("it asks the agent of a machine that only measures: %q", h.asked)
+	}
+}
+
 func TestSecrets(t *testing.T) {
 	h := newHouse("dial postgres://app:hunter22@db:5432: refused")
 	h.logs["1:app"] = []m{

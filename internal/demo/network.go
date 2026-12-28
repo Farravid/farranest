@@ -38,6 +38,7 @@ var lan = []demoDevice{
 	{mac: "b8:27:eb:5c:21:9e", ip: "192.0.2.13", vendor: "Raspberry Pi Foundation", mdns: "pi-zigbee.local", ageDays: 370, online: true, known: true, group: catalog.Home},
 	{mac: "04:42:1a:88:3d:20", ip: "192.0.2.20", vendor: "ASUSTek COMPUTER INC.", netbios: "TOWER", dns: "tower.home.arpa", ageDays: 360, online: false, known: true, group: "Computers", watch: true},
 	{mac: "a4:c3:f0:62:91:aa", ip: "192.0.2.21", vendor: "Intel Corporate", mdns: "sam-laptop.local", ageDays: 90, online: true, known: true, group: "Computers", oldIP: "192.0.2.143", commutes: true, watch: true},
+	{mac: "d8:bb:c1:47:0e:22", ip: "192.0.2.22", vendor: "Micro-Star INTL CO., LTD.", mdns: "", dns: "study.home.arpa", ageDays: 120, online: false, known: true, group: "Computers"},
 	{mac: "48:a6:b8:0e:71:30", ip: "192.0.2.30", vendor: "Sonos, Inc.", mdns: "Sonos-Living-Room.local", ageDays: 330, online: true, known: true, group: catalog.Media, name: "Living room Sonos"},
 	{mac: "48:a6:b8:0e:71:31", ip: "192.0.2.31", vendor: "Sonos, Inc.", mdns: "Sonos-Kitchen.local", ageDays: 330, online: true, known: true, group: catalog.Media, name: "Kitchen Sonos"},
 	{mac: "00:17:88:7b:1c:40", ip: "192.0.2.40", vendor: "Signify Netherlands B.V.", mdns: "Philips-hue.local", ageDays: 390, online: true, known: true, group: catalog.Home, name: "Hue bridge"},

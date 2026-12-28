@@ -23,7 +23,7 @@ import (
 // or gets its tool in internal/mcp.
 var noTool = map[string][]string{
 	"signs in, or is asked before anyone has":     {"healthz", "bootstrap", "openapi", "setupAdmin", "setupComplete", "login", "logout", "oidcStart", "oidcCallback"},
-	"a program calls it, with its own credential": {"pushGet", "pushPost", "agentWS", "agentInstallSh", "agentDownload", "metrics", "mcpPost", "mcpGet", "mcpDelete"},
+	"a program calls it, with its own credential": {"pushGet", "pushPost", "agentWS", "agentInstallSh", "agentInstallPs1", "agentDownload", "metrics", "mcpPost", "mcpGet", "mcpDelete"},
 	"the person's own account and how they see the panel": {"accountPatch", "accountPassword", "totpBegin", "totpConfirm", "totpDisable", "sessionsList", "sessionRevoke",
 		"overviewLayoutGet", "overviewLayoutPut", "overviewLayoutReset"},
 	"gives access to Farranest: only a person does": {"usersList", "usersCreate", "usersDelete", "keysList", "keysCreate", "keysDelete",

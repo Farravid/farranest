@@ -22,7 +22,7 @@ Farranest finds the services in your homelab, checks that they answer, tells you
 
 - **Finds your services.** Reads Docker, your Caddyfile, Caddy and Traefik labels, Nginx Proxy Manager and systemd units. You approve what it found.
 - **Alerts you can trust.** Checks retry before anything fires. Alerts go to ntfy, a signed webhook, or Telegram, Discord, Slack, email and more through shoutrrr.
-- **Machines and containers.** A small agent reports CPU, memory, disks, SMART, GPUs, containers and systemd units from each Linux machine.
+- **Machines and containers.** A small agent reports CPU, memory, disks, SMART, GPUs, containers and systemd units from each Linux machine. On Windows it measures CPU, memory, disks, network and NVIDIA GPUs.
 - **Updates with a way back.** Container updates go through a commit or pull request to your Gitea, Forgejo or GitHub repository, through the compose file on the host, or in place. They are verified afterwards and reverted if the service does not return.
 - **Backups you can see.** Restic and other backup jobs with their history, and a monitor on each.
 - **Optional AI.** A local model, an OpenAI-compatible server, the Anthropic API, or your own Claude Code binary. With none configured, nothing is sent anywhere.
@@ -74,7 +74,7 @@ sudo sh deploy/agent/install.sh --local --binary ./farranest-agent
 
 Use `linux-arm64` on an arm64 host. Within a minute the host shows up as running under **Infrastructure → Machines**, with its metrics.
 
-On any other Linux machine, first set the address other machines use to reach Farranest (**Settings → Alerts → This server → Farranest address**, normally the HTTPS address of your reverse proxy). Then open **Infrastructure → Machines → Add machine**. It gives you a one-time command with a token that installs the agent the same way. The agent answers a closed list of commands; the only scripts it runs are the scheduled tasks you allow with `--tasks`. See [Install](https://farravid.github.io/farranest/install/#add-machines-with-the-agent).
+On any other machine, Linux or Windows, first set the address other machines use to reach Farranest (**Settings → Alerts → This server → Farranest address**, normally the HTTPS address of your reverse proxy). Then open **Infrastructure → Machines → Add machine**. It gives you a one-time command with a token that installs the agent; on Windows it only measures. On Linux the agent answers a closed list of commands; the only scripts it runs are the scheduled tasks you allow with `--tasks`. See [Install](https://farravid.github.io/farranest/install/#add-machines-with-the-agent).
 
 ## How it fits together
 

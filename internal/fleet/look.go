@@ -29,11 +29,13 @@ type LookError struct{ Msg string }
 func (e *LookError) Error() string { return e.Msg }
 
 var (
-	ErrLookOff    = errors.New("look_off")
-	ErrLookOld    = errors.New("look_old")
-	ErrLookArgs   = errors.New("invalid_look")
-	ErrLookAnswer = errors.New("look_answer")
-	ErrLookSlow   = errors.New("look_slow")
+	ErrLookOff  = errors.New("look_off")
+	ErrLookOld  = errors.New("look_old")
+	ErrLookArgs = errors.New("invalid_look")
+	// ErrMeasureOnly: the machine runs Windows, where the agent only measures.
+	ErrMeasureOnly = errors.New("measure_only")
+	ErrLookAnswer  = errors.New("look_answer")
+	ErrLookSlow    = errors.New("look_slow")
 )
 
 // lookWait is what a read may take: the agent gives up at 25 seconds and says why.
@@ -45,6 +47,8 @@ const maxHostSearches = 2
 
 func (m *mstate) look() string {
 	switch {
+	case m.measuresOnly():
+		return checksUnsupported
 	case slices.Contains(m.features, agentproto.FeatureLookOff):
 		return checksDisabled
 	case m.peer == nil && (len(m.features) == 0 || slices.Contains(m.features, agentproto.FeatureLook)):
@@ -66,6 +70,8 @@ func look[T any](ctx context.Context, f *Fleet, id int64, name string, args any)
 	p, state := m.peer, m.look()
 	f.mu.Unlock()
 	switch {
+	case state == checksUnsupported:
+		return out, ErrMeasureOnly
 	case state == checksDisabled:
 		return out, ErrLookOff
 	case state == checksOld:

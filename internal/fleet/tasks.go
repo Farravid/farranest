@@ -256,7 +256,19 @@ func (f *Fleet) needTriggers(machine int64) error {
 	if ok {
 		return nil
 	}
+	if f.measuresOnly(machine) {
+		return ErrTaskInvalid{fmt.Sprintf(windowsNoTasks, name)}
+	}
 	return ErrTaskInvalid{fmt.Sprintf("The agent of %s does not know the \"boot\", \"path\" and \"manual\" schedules or required mounts (it is older, or has not connected since Farranest started): update it with install.sh and try again", name)}
+}
+
+const windowsNoTasks = "%s runs Windows, where the agent only measures: it cannot run tasks or backups"
+
+func (f *Fleet) measuresOnly(machine int64) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	m := f.ms[machine]
+	return m != nil && m.measuresOnly()
 }
 
 // hasFeature says whether the machine's agent reported feature, and the
@@ -286,6 +298,9 @@ func (f *Fleet) CreateTask(ctx context.Context, machine int64, d agentproto.Task
 	name, ok := f.approvedMachine(machine)
 	if !ok {
 		return Task{}, sql.ErrNoRows
+	}
+	if f.measuresOnly(machine) {
+		return Task{}, ErrTaskInvalid{fmt.Sprintf(windowsNoTasks, name)}
 	}
 	if err := f.withPlan(ctx, machine, &d); err != nil {
 		return Task{}, err

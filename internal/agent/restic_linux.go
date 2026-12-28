@@ -244,12 +244,3 @@ func runTransient(ctx context.Context, r resticRun) (bool, error) {
 		}
 	}
 }
-
-func firstArg(a []string) string {
-	for _, s := range a {
-		if !strings.HasPrefix(s, "-") && !strings.Contains(s, "=") {
-			return s
-		}
-	}
-	return ""
-}

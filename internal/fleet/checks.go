@@ -25,10 +25,17 @@ const (
 	checksDisabled = "disabled" // checks.enabled is off in its agent.yml
 	checksOld      = "old"      // its agent doesn't know how
 	checksOffline  = "offline"
+	// Its agent is the one for Windows, which only measures.
+	checksUnsupported = "unsupported"
 )
+
+// measuresOnly: updating its agent would not give it what it lacks.
+func (m *mstate) measuresOnly() bool { return m.os == "windows" }
 
 func (m *mstate) checks() string {
 	switch {
+	case m.measuresOnly():
+		return checksUnsupported
 	case slices.Contains(m.features, agentproto.FeatureChecksOff):
 		return checksDisabled
 	case m.peer == nil && (len(m.features) == 0 || slices.Contains(m.features, agentproto.FeatureChecks)):
@@ -79,6 +86,8 @@ func (f *Fleet) probeFrom(ctx context.Context, cfg uptime.Config, base uptime.Pr
 		return unknown("Farranest is starting")
 	case name == "":
 		return unknown("The machine it is checked from is no longer in Farranest")
+	case state == checksUnsupported:
+		return unknown("%s runs Windows, where the agent only measures: pick another machine to check from", name)
 	case p == nil:
 		return unknown("%s, the machine it is checked from, is not connected", name)
 	case state == checksDisabled:

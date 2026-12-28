@@ -583,7 +583,7 @@ function EnrollDialog({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
   const [data, setData] = useState<Enrollment | null>(null)
   const [error, setError] = useState(false)
-  const [tab, setTab] = useState<'linux' | 'compose'>('linux')
+  const [tab, setTab] = useState<'linux' | 'windows' | 'compose'>('linux')
   useEffect(() => {
     ref.current?.showModal()
     api
@@ -597,12 +597,13 @@ function EnrollDialog({ onClose }: { onClose: () => void }) {
       <div className="dialog__body stack">
         <h2 id="enroll-title">{t('machines.add')}</h2>
         <p>{t('enroll.lead')}</p>
-        <Segmented<'linux' | 'compose'>
+        <Segmented<'linux' | 'windows' | 'compose'>
           label={t('enroll.platform')}
           value={tab}
           onChange={setTab}
           options={[
             { value: 'linux', label: 'Linux' },
+            { value: 'windows', label: 'Windows' },
             { value: 'compose', label: 'Docker Compose' },
           ]}
         />
@@ -612,10 +613,10 @@ function EnrollDialog({ onClose }: { onClose: () => void }) {
           <Skeleton h={80} r={10} />
         ) : (
           <>
-            {data.insecure && tab === 'linux' && (
+            {data.insecure && tab !== 'compose' && (
               <div className="callout" role="alert">
                 <AlertTriangle />
-                <span>{t('enroll.insecure')}</span>
+                <span>{t(tab === 'windows' ? 'enroll.insecureWindows' : 'enroll.insecure')}</span>
               </div>
             )}
             <pre className="code-block" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
@@ -631,7 +632,7 @@ function EnrollDialog({ onClose }: { onClose: () => void }) {
             </div>
             <div className="callout">
               <AlertTriangle />
-              <span><Rich text={t('enroll.note')} /></span>
+              <span><Rich text={t(tab === 'windows' ? 'enroll.noteWindows' : 'enroll.note')} /></span>
             </div>
           </>
         )}
@@ -656,7 +657,7 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
   const q = useQuery<Machine>(`/machines/${id}`)
   const containers = useQuery<Container[]>(`/containers?machine=${id}`)
   const asked = query.get('tab') as Tab | null
-  const tab: Tab = asked && ['overview', 'units', 'disks', 'thresholds'].includes(asked) ? asked : 'overview'
+  const wanted: Tab = asked && ['overview', 'units', 'disks', 'thresholds'].includes(asked) ? asked : 'overview'
   const setTab = (k: Tab) => navigate(`/infrastructure/machines/${id}${k === 'overview' ? '' : `?tab=${k}`}`, true)
   const m = q.data
   const back = (
@@ -692,12 +693,13 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
     })
   }
   const live = m.status === 'up' || m.status === 'degraded'
+  // A link to a tab this machine doesn't have shows the first one.
   const tabs: [Tab, Key][] = [
     ['overview', 'machine.tab.overview'],
-    ['units', 'machine.tab.units'],
-    ...(m.os === 'linux' ? [['disks', 'machine.tab.disks'] as [Tab, Key]] : []),
+    ...(m.os === 'linux' ? ([['units', 'machine.tab.units'], ['disks', 'machine.tab.disks']] as [Tab, Key][]) : []),
     ['thresholds', 'machine.tab.thresholds'],
   ]
+  const tab = tabs.some(([k]) => k === wanted) ? wanted : 'overview'
   const hardware = [
     m.chassis && t(`machine.chassis.${m.chassis}` as Key) !== `machine.chassis.${m.chassis}` ? t(`machine.chassis.${m.chassis}` as Key) : '',
     m.arch,
@@ -791,6 +793,12 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
         <div className="explain" data-status="degraded">
           <Info />
           <div>{t('machine.truncated', { list: m.truncated.map((k) => t(`machine.truncated.${k}`)).join(', ') })}</div>
+        </div>
+      )}
+      {m.os === 'windows' && (
+        <div className="explain">
+          <Info />
+          <div>{t('machine.windows')}</div>
         </div>
       )}
       {m.status === 'pending' ? (
@@ -1083,7 +1091,7 @@ function Overview({ m }: { m: Machine }) {
             <dt>{t('machine.cpuTemp')}</dt>
             <dd className="num">{m.cpu.tempC != null ? deg(m.cpu.tempC) : '—'}</dd>
             <span className="figure-row__sub">
-              {alertAt(ths, 'cpuTemp') != null ? t('chart.alertAt', { v: deg(alertAt(ths, 'cpuTemp')!) }) : t('machine.noAlertSet')}
+              {m.os === 'windows' ? t('machine.cpuTempWindows') : alertAt(ths, 'cpuTemp') != null ? t('chart.alertAt', { v: deg(alertAt(ths, 'cpuTemp')!) }) : t('machine.noAlertSet')}
             </span>
           </div>
           <div>

@@ -153,6 +153,9 @@ func (s *Service) logs(ctx context.Context, v *view, m fleet.Machine) (out []rea
 			was[f.Resource] = append(was[f.Resource], f)
 		}
 	}
+	if m.Look == "unsupported" {
+		return nil // the agent for Windows never reads logs: nothing to miss
+	}
 	ready := m.Look == "ready"
 	if !ready {
 		why := lookWhy(m.Look)

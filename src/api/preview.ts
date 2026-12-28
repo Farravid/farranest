@@ -1739,6 +1739,7 @@ on('POST', '/agents/enroll', () => {
     expiresAt: iso(now() + DAY),
     commands: {
       linux: `curl -fsSL ${hub}/agent/install.sh | sudo FARRANEST_HUB=${hub} FARRANEST_ENROLL=${token} sh`,
+      windows: `& ([scriptblock]::Create((irm ${hub}/api/v1/agent/install.ps1))) -Hub ${hub} -Token ${token}`,
       compose: `services:\n  farranest-agent:\n    image: ghcr.io/farravid/farranest-agent:latest\n    restart: unless-stopped\n    environment:\n      FARRANEST_HUB: ${hub}\n      FARRANEST_ENROLL: ${token}\n    volumes:\n      - /proc:/host/proc:ro\n      - /sys:/host/sys:ro\n      - farranest-agent:/var/lib/farranest-agent\nvolumes:\n  farranest-agent:`,
     },
   }
