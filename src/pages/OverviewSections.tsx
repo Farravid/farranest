@@ -1,15 +1,15 @@
 // The sections Overview can show. Which ones and in what order is each person's choice (GET /account/overview);
 // the catalog itself is fixed and lives in internal/overview.
 import { Check, ChevronDown, Loader2, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudOff, CloudRain, CloudSnow, CloudSun, Pause, Play, ShieldAlert, Sun, X, type LucideIcon } from 'lucide-react'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { api, type ApiError } from '../api/client'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Approval, BackupsView, Container, Incident, Job, Machine, MapMachine, MapSummary as MapSummaryData, Monitor, PilotAction, PilotStatus, ReviewItem, Service, Status, UpdatesWidget, UptimeSummary, WeatherWidget } from '../api/types'
 import { useAttention } from '../components/Shell'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
-import { Link } from '../lib/router'
+import { Link, navigate } from '../lib/router'
 import { REVIEW_KEYS } from '../lib/eventKeys'
 import { removedLink } from '../lib/ignored'
 import { useSession } from '../session'
@@ -260,7 +260,7 @@ function Countdown({ until }: { until: string }) {
 }
 
 /** The one inbox of decisions: what Farranest, the autopilot or an API key can't do without a person. */
-export function WaitingForYou() {
+export function WaitingForYou({ focus }: { focus?: number }) {
   const { t, fmt } = useI18n()
   const { isAdmin } = useSession()
   const { toast, confirm } = useFeedback()
@@ -280,6 +280,15 @@ export function WaitingForYou() {
   }
   const folded = new Set([...nameFor.values()].map((r) => r.id))
   const cards = decisions.filter((r) => !folded.has(r.id))
+  const asked = focus === undefined ? undefined : cards.find((r) => r.id === focus || (r.resource === 'device' && nameFor.get(String(r.resourceId))?.id === focus))
+  if (asked) cards.unshift(...cards.splice(cards.indexOf(asked), 1))
+  const card = useRef<HTMLLIElement>(null)
+  const goneNote = useRef<HTMLParagraphElement>(null)
+  const askedId = asked?.id
+  const gone = focus !== undefined && !!review.data && !decisions.some((r) => r.id === focus)
+  useEffect(() => {
+    ;(card.current ?? goneNote.current)?.scrollIntoView({ block: 'center' })
+  }, [askedId, gone])
   const shown = all ? cards : cards.slice(0, 3)
 
   const decide = async (r: ReviewItem, verb: 'ack' | 'undo' | 'approve' | 'reject') => {
@@ -291,6 +300,7 @@ export function WaitingForYou() {
     try {
       await api.post(`/review/${r.id}/${verb}`)
       REVIEW_KEYS.forEach((k) => invalidate(k))
+      if (focus !== undefined) navigate('/', true)
       if (verb === 'undo') {
         const to = removedLink(r.resource)
         toast({ text: t('review.removed', { name: r.title }), link: to ? { to, label: t('review.seeIgnored') } : undefined })
@@ -302,7 +312,7 @@ export function WaitingForYou() {
         const changed = (e as ApiError).code === 'machine_changed'
         if (changed) invalidate('/machines')
         toast(changed ? { text: t('machines.changed', { name: r.title }), tone: 'error' } : { text: r.resource === 'pilot' ? (e as ApiError).message : t('review.alreadyDecided', { name: r.title }) })
-      } else toast({ text: t('error.generic.title'), tone: 'error' })
+      } else toast({ text: r.resource === 'pilot' && e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -322,6 +332,11 @@ export function WaitingForYou() {
       <Load q={review}>
         {() => (
           <>
+            {gone && (
+              <p ref={goneNote} className="muted" role="status" style={{ marginBottom: 'var(--s-3)' }}>
+                {t('review.gone')}
+              </p>
+            )}
             {decisions.length === 0 ? (
               <Quiet>{t('ov.waitingEmpty')}</Quiet>
             ) : (
@@ -330,7 +345,7 @@ export function WaitingForYou() {
                   const approval = r.resource === 'action' ? approvals.data?.find((a) => a.id === Number(r.resourceId)) : undefined
                   const name = r.resource === 'device' ? nameFor.get(String(r.resourceId)) : undefined
                   return (
-                    <li key={r.id} className="well">
+                    <li key={r.id} className="well" ref={r === asked ? card : undefined} data-asked={r === asked || undefined}>
                       <p className="ov-dec__meta">
                         {r.resource === 'action' && <ShieldAlert size={14} aria-hidden="true" style={{ color: 'var(--down)' }} />}
                         {t(`review.res.${r.resource}` as Key)} · <span className="num">{fmt.since(r.createdAt)}</span>

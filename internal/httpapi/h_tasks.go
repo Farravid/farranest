@@ -59,8 +59,8 @@ func (s *Server) taskErr(w http.ResponseWriter, err error) {
 }
 
 func taskID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 {
+	id, ok := pathID(r)
+	if !ok {
 		writeErr(w, 400, "bad_id", "")
 		return 0, false
 	}
@@ -310,7 +310,7 @@ func (s *Server) tasksRun(w http.ResponseWriter, r *http.Request, c *req) {
 // except on irreversible data loss).
 func (s *Server) losesBackups(op string) func(*http.Request) bool {
 	return func(r *http.Request) bool {
-		id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		id, _ := pathID(r)
 		want, now := s.requestedTask(r.Context(), op, id, r, readBody(r))
 		if want == nil {
 			return true // unreadable: the stricter reading
@@ -439,7 +439,7 @@ func (s *Server) approvalDetail(ctx context.Context, rt Route, r *http.Request, 
 	default:
 		return ""
 	}
-	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	id, _ := pathID(r)
 	want, now := s.requestedTask(ctx, rt.OperationID, id, r, body)
 	if want == nil {
 		return ""

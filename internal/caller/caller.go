@@ -24,6 +24,9 @@ type Caller struct {
 	// Unasked: the assistant acts for the person without having asked them, so
 	// it does not count as their approval.
 	Unasked bool
+	// Approved: a person approved this request of a key, so what it does step by
+	// step doesn't ask again for touching something marked as hands off.
+	Approved bool
 }
 
 func (c Caller) Has(scope string) bool { return slices.Contains(c.Scopes, scope) }

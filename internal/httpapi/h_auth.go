@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/farravid/farranest/internal/auth"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/settings"
 )
 
@@ -293,8 +294,7 @@ func (s *Server) sessionsList(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func pathID(r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	return id, err == nil && id > 0
+	return handsoff.ID(r.PathValue("id"))
 }
 
 func (s *Server) sessionRevoke(w http.ResponseWriter, r *http.Request, c *req) {

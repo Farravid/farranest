@@ -290,6 +290,7 @@ func init() {
 		"This approval was already decided":                                                                                                       "Esta aprobación ya está resuelta",
 		"This link is no longer valid: it expired or was already used":                                                                            "Este enlace ya no vale: caducó o ya se usó",
 		"This monitor is archived: unarchive it to check it":                                                                                      "Esta comprobación está archivada: desarchívala para comprobarla",
+		"It changed since this was prepared, so the approval expired and nothing was done":                                                        "Ha cambiado desde que se preparó, así que la aprobación ha caducado y no se ha hecho nada",
 		"The alert had already closed, so nothing was done":                                                                                       "La alerta ya se había cerrado, así que no se hizo nada",
 		"This was already decided":                                                                                                                "Esto ya estaba decidido",
 		"This proxy needs an http:// or https:// address":                                                                                         "Este proxy necesita una dirección http:// o https://",

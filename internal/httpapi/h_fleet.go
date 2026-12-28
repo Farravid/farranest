@@ -19,14 +19,15 @@ import (
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/l10n"
+	"github.com/farravid/farranest/internal/pilot"
 	"github.com/farravid/farranest/internal/review"
 )
 
 // Phase 2 routes (ARCHITECTURE.md).
 
 func machineID(w http.ResponseWriter, r *http.Request) (int64, bool) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 {
+	id, ok := pathID(r)
+	if !ok {
 		writeErr(w, 400, "bad_id", "")
 		return 0, false
 	}
@@ -189,6 +190,19 @@ func (s *Server) thresholdsPut(w http.ResponseWriter, r *http.Request, c *req) {
 		return
 	}
 	writeJSON(w, 200, out)
+}
+
+// decided is the answer to a decision on an item somebody or something else
+// closed first: a person, the end of its alert, or a change in its resource.
+func (s *Server) decided(ctx context.Context, reviewID int64) string {
+	var result string
+	if s.Store.DB.QueryRowContext(ctx, `SELECT coalesce(result,'') FROM pilot_actions WHERE review_id=? AND state='skipped'`, reviewID).Scan(&result) != nil {
+		return "This was already decided"
+	}
+	if result == pilot.ErrChanged.Error() {
+		return "It changed since this was prepared, so the approval expired and nothing was done"
+	}
+	return "The alert had already closed, so nothing was done"
 }
 
 func (s *Server) unitsList(w http.ResponseWriter, r *http.Request, c *req) {
@@ -572,8 +586,7 @@ func (s *Server) reviewDecide(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 404, "not_found", "")
 		return
 	case errors.Is(err, review.ErrDecided):
-		msg, _ := s.decided(r.Context(), id)
-		writeErr(w, 409, "already_decided", msg)
+		writeErr(w, 409, "already_decided", s.decided(r.Context(), id))
 		return
 	case errors.Is(err, fleet.ErrMachineChanged):
 		s.fleetErr(w, err)

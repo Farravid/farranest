@@ -131,6 +131,6 @@ func init() {
 		"Docker does not answer":                                                                               "Docker no responde",
 		"its message may hold secrets, so it is not repeated here; docker compose up on the machine shows it":  "su mensaje puede tener secretos, así que no se repite aquí; docker compose up en la máquina lo enseña",
 		"Action: %s. What it changes does not fit in a notice: read all of it in Farranest before you decide.": "Acción: %s. Lo que cambia no cabe en un aviso: léelo entero en Farranest antes de decidir.",
-		"Open Farranest": "Abrir Farranest",
+		"Review it": "Revisarlo",
 	})
 }

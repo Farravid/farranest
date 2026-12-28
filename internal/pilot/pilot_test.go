@@ -1,9 +1,7 @@
 package pilot
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -584,9 +582,9 @@ func TestRemedyRunsAndIsVerifiedByItsRun(t *testing.T) {
 	}
 }
 
-// An agent's action that waits for a person is told by ntfy with buttons
-// whose tokens are kept hashed; a rule's proposal sends nothing.
-func TestAskFromAnAgentNotifiesWithButtons(t *testing.T) {
+// An agent's action that waits for a person is told with a notice that leads
+// to its approval and decides nothing by itself; a rule's proposal sends nothing.
+func TestAskFromAnAgentLeadsToItsApproval(t *testing.T) {
 	w := newWorld(t)
 	w.p.PublicURL = func() string { return "https://farranest.home.arpa/" }
 	w.set.Policies = map[string]string{"test.act": "ask"}
@@ -598,41 +596,19 @@ func TestAskFromAnAgentNotifiesWithButtons(t *testing.T) {
 		t.Fatalf("%+v %d", d, len(w.notified))
 	}
 	n := w.notified[0]
-	if !strings.Contains(n.Title, "watchdog") || len(n.Actions) != 2 || !strings.HasPrefix(n.Actions[0].URL, fmt.Sprintf("https://farranest.home.arpa/api/v1/approvals/pilot/%d/approve?t=", d.ID)) {
+	link := fmt.Sprintf("https://farranest.home.arpa/#/?review=%d", *w.action(t, d.ID).ReviewID)
+	if !strings.Contains(n.Title, "watchdog") || n.Click != link || len(n.Actions) != 1 || n.Actions[0].Action != "view" || n.Actions[0].URL != link {
 		t.Fatalf("%+v", n)
-	}
-	var okHash []byte
-	w.p.DB.QueryRow(`SELECT approve_token FROM pilot_actions WHERE id=?`, d.ID).Scan(&okHash)
-	tok := n.Actions[0].URL[strings.Index(n.Actions[0].URL, "t=")+2:]
-	if h := sha256.Sum256([]byte(tok)); !bytes.Equal(h[:], okHash) {
-		t.Fatal("only the hash is kept")
 	}
 	w.p.Submit(ctx, req("rule1"))
 	if len(w.notified) != 1 {
 		t.Fatal("a rule's proposal sends no notice")
 	}
-}
-
-// What does not fit in the notice can't be approved from it.
-func TestAskTooLongForANotice(t *testing.T) {
-	w := newWorld(t)
-	w.p.PublicURL = func() string { return "https://farranest.home.arpa/" }
-	w.set.Policies = map[string]string{"test.act": "ask"}
-	r := req("agent1")
+	r = req("agent2")
 	r.Source, r.Detail = "agent:watchdog", strings.Repeat("+ # a comment\n", 100)+"+ privileged: true"
-	d := w.p.Submit(context.Background(), r)
-	if d.Mode != pilotgate.Ask || len(w.notified) != 1 {
-		t.Fatalf("%+v %d", d, len(w.notified))
-	}
-	n := w.notified[0]
-	if len(n.Actions) != 1 || n.Actions[0].Action != "view" || !strings.Contains(n.Message, "does not fit") {
+	d = w.p.Submit(ctx, r)
+	if n := w.notified[1]; !strings.Contains(n.Message, "does not fit") || !strings.HasSuffix(w.action(t, d.ID).Reason, "privileged: true") {
 		t.Errorf("%+v", n)
-	}
-	var tokens int
-	var reason string
-	w.p.DB.QueryRow(`SELECT (approve_token IS NOT NULL) + (reject_token IS NOT NULL), reason FROM pilot_actions WHERE id=?`, d.ID).Scan(&tokens, &reason)
-	if tokens != 0 || !strings.HasSuffix(reason, "privileged: true") {
-		t.Errorf("%d %q", tokens, reason)
 	}
 }
 

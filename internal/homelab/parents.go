@@ -76,6 +76,9 @@ func (s *Service) parents(ctx context.Context, g *Graph, f Facts) {
 	}
 	sort.Slice(children, func(i, j int) bool { return children[i] < children[j] })
 	for _, child := range children {
+		if s.HandsOff.Touched(ctx, []string{fmt.Sprintf("monitor:%d", child)}) != nil {
+			continue
+		}
 		var ps []int64
 		var pn []string
 		for p := range want[child] {

@@ -31,6 +31,7 @@ import (
 	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/hostscan"
 	"github.com/farravid/farranest/internal/httpapi"
 	"github.com/farravid/farranest/internal/knowledge"
@@ -430,9 +431,10 @@ func serve() error {
 		return err
 	}
 
+	marks := &handsoff.Marks{DB: st.DB, Containers: func() []handsoff.Container { return markable(fl.Containers(0)) }}
 	srv := &httpapi.Server{
-		Stopping: ctx,
-		Cfg:      cfg, Store: st, Settings: set, Auth: authMgr, Audit: auditLog, Hub: hub, Engine: engine,
+		Stopping: ctx, HandsOff: marks,
+		Cfg: cfg, Store: st, Settings: set, Auth: authMgr, Audit: auditLog, Hub: hub, Engine: engine,
 		Discovery: disc, Notify: disp, Out: out, Weather: weather, Machines: machines, Docker: docker, Fleet: fl, Review: rev,
 		Proxmox: px, ConfigFile: confFile, Dist: farranest.Dist(), AgentScript: farranest.AgentScript, Version: version, NewVersion: nv, Log: log,
 	}
@@ -490,7 +492,7 @@ func serve() error {
 			auditLog.Record(ctx, actor, action, target, summary, nil)
 		}}
 	rn.ReadOnly = cfg.ReadOnly
-	mcpSrv := &mcp.Server{Doer: srv, Version: version, PublicURL: func() string { return set.Get().General.PublicURL }, Catalog: know.Catalog}
+	mcpSrv := &mcp.Server{Doer: srv, Version: version, PublicURL: func() string { return set.Get().General.PublicURL }, Catalog: know.Catalog, HandsOff: marks}
 	srv.Agents = prof
 	// The chat agent's tools are the MCP tools of whoever asks.
 	srv.AgentTools = func(c caller.Caller) []string {
@@ -505,11 +507,11 @@ func serve() error {
 	chatSvc, chatStart := newChat(ctx, cd)
 	srv.TestAI = aiTester(cd)
 	// Phase 7: the homelab map.
-	hl := newHomelab(homelabDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, log: log})
+	hl := newHomelab(homelabDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, marks: marks, log: log})
 	mapSvc := newMap(cfg, st, set, agents, hl, fl, log)
 	srv.Map = mapSvc
 	// Phase 8: the autopilot. Flows that act on their own ask it first.
-	pl := newPilot(ctx, pilotDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, disp: disp, homelab: hl, log: log})
+	pl := newPilot(ctx, pilotDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, marks: marks, disp: disp, homelab: hl, log: log})
 	srv.Pilot = pl
 	upds.Gate = pl
 	pl.Running = upds.PilotRunActive

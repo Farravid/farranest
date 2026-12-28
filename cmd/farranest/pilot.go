@@ -16,6 +16,7 @@ import (
 	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/homelab"
 	"github.com/farravid/farranest/internal/hostcompose"
 	"github.com/farravid/farranest/internal/httpapi"
@@ -41,6 +42,7 @@ type pilotDeps struct {
 	hub     *events.Hub
 	audit   *audit.Log
 	rev     *review.Store
+	marks   *handsoff.Marks
 	disp    *notify.Dispatcher
 	homelab *homelab.Service
 	log     *slog.Logger
@@ -49,7 +51,7 @@ type pilotDeps struct {
 // newPilot wires phase 8 (ARCHITECTURE.md, phase 8, the autopilot).
 func newPilot(ctx context.Context, d pilotDeps) *pilot.Pilot {
 	set := d.set
-	p := &pilot.Pilot{DB: d.st.DB, Doer: d.doer, ReadOnly: d.cfg.ReadOnly, Review: d.rev, Audit: d.audit, Log: d.log,
+	p := &pilot.Pilot{DB: d.st.DB, Doer: d.doer, ReadOnly: d.cfg.ReadOnly, Review: d.rev, HandsOff: d.marks, Audit: d.audit, Log: d.log,
 		Settings: func() settings.Pilot { return set.Get().Pilot },
 		Update: func(ctx context.Context, fn func(*settings.Pilot) error) (any, error) {
 			prev, err := set.Update(ctx, func(a *settings.All) error { return fn(&a.Pilot) })

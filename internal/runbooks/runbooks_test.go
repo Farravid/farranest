@@ -135,9 +135,11 @@ func TestRestartAnyContainer(t *testing.T) {
 	}
 
 	// Without a monitor (and by id): restart and wait only.
-	run, err = r.Run(ctx, operator, RestartID, Options{Target: "1:speedtest"})
-	if err != nil || run.Status != "succeeded" || len(run.Steps) != 2 {
-		t.Fatalf("no monitor: %v %+v", err, run)
+	for _, target := range []string{"1:speedtest", " 1:speedtest", " Speedtest "} {
+		run, err = r.Run(ctx, operator, RestartID, Options{Target: target})
+		if err != nil || run.Status != "succeeded" || len(run.Steps) != 2 {
+			t.Fatalf("no monitor, %q: %v %+v", target, err, run)
+		}
 	}
 
 	var te *TargetError

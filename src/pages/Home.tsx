@@ -1,10 +1,11 @@
-import { Activity, AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronDown, EyeOff, ImageUp, LayoutGrid, MessageSquare, MoreHorizontal, Pencil, Plus, Radar, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { Activity, AlertTriangle, Archive, ArchiveRestore, ArrowDown, ArrowUp, ChevronDown, EyeOff, Hand, ImageUp, LayoutGrid, MessageSquare, MoreHorizontal, Pencil, Plus, Radar, RotateCcw, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { ApiError, api } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
-import type { IgnoredItem, Monitor, Service } from '../api/types'
+import type { HandsOff, IgnoredItem, Monitor, Service } from '../api/types'
 import { useChatStatus } from '../components/Chat'
 import { useFeedback } from '../components/feedback'
+import { setHandsOff, useHandsOff } from '../components/HandsOff'
 import { EmptyState, ErrorState, Field, LiveDot, LoginMark, Menu, PageHeader, Skeleton, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { openChat } from '../lib/chat'
@@ -30,11 +31,13 @@ export function Home({ query }: { query: URLSearchParams }) {
     if (query.get('add')) setEditing('new')
   }, [query])
 
-  const visible = (layout.data?.sections ?? []).filter((s) => s.visible).map((s) => s.id)
+  // The approval a notice leads to, also with its section hidden.
+  const review = Number(query.get('review')) || undefined
+  const visible = (layout.data?.sections ?? []).filter((s) => s.visible || (review && s.id === 'waiting')).map((s) => s.id)
   const render: Record<SectionId, () => ReactNode> = {
     status: () => <StatusStrip />,
     attention: () => <NeedsAttention />,
-    waiting: () => <WaitingForYou />,
+    waiting: () => <WaitingForYou focus={review} />,
     machines: () => <Machines />,
     services: () => <Services onEdit={setEditing} showIgnored={!!query.get('ignored')} />,
     map: () => <MapSummary />,
@@ -203,6 +206,8 @@ function Services({ onEdit, showIgnored }: { onEdit: (s: Service) => void; showI
   const { confirm, toast } = useFeedback()
   const services = useQuery<Service[]>('/services', 30000)
   const monitors = useQuery<Monitor[]>('/monitors', 30000)
+  const marks = useQuery<HandsOff[]>('/hands-off').data
+  const marked = new Set(marks?.filter((m) => m.kind === 'service').map((m) => m.ref))
   const why = useMemo(() => new Map((monitors.data ?? []).map((m) => [m.id, m.lastMessage])), [monitors.data])
   // On a phone a group whose services are all up folds into one line until opened (the CSS hides its cells).
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set())
@@ -313,6 +318,7 @@ function Services({ onEdit, showIgnored }: { onEdit: (s: Service) => void; showI
                             {s.name}
                           </a>
                           <LoginMark login={s.login} />
+                          {marked.has(String(s.id)) && <Hand className="handsoff-mark" role="img" aria-label={t('handsoff.title')} />}
                           <span className="num faint ov-svc__lat">
                             {s.status === 'off' || s.status === 'retired' || s.status === 'paused' || s.status === 'maintenance'
                               ? t(`status.${s.status}` as Key)
@@ -512,6 +518,9 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
     loginSet: service?.loginSet ?? '',
   }
   const [form, setForm] = useState(initial)
+  const marked = !!useHandsOff('service', service?.id ?? '').mark
+  // Undefined until it is touched, because the marks may load after the form.
+  const [handsOff, setHandsOffForm] = useState<boolean>()
   const [login, setLogin] = useState<'auto' | 'with' | 'none'>(!initial.loginSet ? 'auto' : initial.loginSet === 'none' ? 'none' : 'with')
   // The image picked, null to remove the one it has, undefined to leave it as it is.
   const [picked, setPicked] = useState<{ file: File; src: string } | null>()
@@ -563,7 +572,8 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
     const before = saved.current?.values ?? initial
     const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== before[k as keyof typeof before]))
     const newImage = picked !== undefined && (!!picked || !!service?.image)
-    const edited = Object.keys(changed).length > 0 || !newImage
+    const newMark = handsOff !== undefined && handsOff !== marked
+    const edited = Object.keys(changed).length > 0 || !(newImage || newMark)
     let fieldsSaved = false
     try {
       let id = saved.current?.id
@@ -573,6 +583,7 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
       saved.current = { id, values }
       invalidate('/services')
       invalidate('/monitors')
+      if (newMark && id !== undefined) await setHandsOff('service', id, handsOff)
       if (newImage) {
         if (picked) {
           const body = new FormData()
@@ -585,7 +596,7 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
         text: service ? t('home.saved', { name: form.name }) : t('home.added', { name: form.name }),
         // Fields and image are two entries of the audit log, and this undoes one.
         undo:
-          service && newImage && edited
+          service && ((newImage && edited) || newMark)
             ? undefined
             : { action: !service ? 'service.create' : newImage ? 'service.image' : Object.keys(changed).join() === 'loginSet' ? 'service.login' : 'service.update', target: form.name },
       })
@@ -685,6 +696,15 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
                   </>
                 )}
               </Field>
+            )}
+            {service && (
+              <label className="row span-2" style={{ gap: 10, alignItems: 'flex-start' }}>
+                <input type="checkbox" checked={handsOff ?? marked} onChange={(e) => setHandsOffForm(e.target.checked)} />
+                <span>
+                  {t('handsoff.action')}
+                  <span className="field__hint" style={{ display: 'block' }}>{t('handsoff.hint')}</span>
+                </span>
+              </label>
             )}
             {!service && (
               <label className="row span-2" style={{ gap: 10 }}>

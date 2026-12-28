@@ -7,10 +7,7 @@ package pilot
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +21,7 @@ import (
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/review"
@@ -54,6 +52,8 @@ type Pilot struct {
 	Location func() *time.Location
 	// Labels returns a container's labels ("1:sonarr"), for farranest.pilot=off.
 	Labels func(containerID string) map[string]string
+	// HandsOff is what a person marked for nothing to change without asking.
+	HandsOff *handsoff.Marks
 	// AI returns the suggester when the pilot may use the AI, and what to say
 	// about it in the status.
 	AI func() (Suggester, AIInfo)
@@ -375,6 +375,11 @@ func (p *Pilot) weighLocked(ctx context.Context, r pilotgate.Request, self int64
 		mode, note = pilotgate.Ask, pausedNote
 	}
 	if mode == pilotgate.Auto {
+		if m := p.HandsOff.Touched(ctx, handsoff.Action(r.Target, r.Params)); m != nil {
+			mode, note = pilotgate.Ask, m.Note()
+		}
+	}
+	if mode == pilotgate.Auto {
 		max := set.MaxPerHour
 		if max <= 0 {
 			max = 10
@@ -404,6 +409,8 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 			return pilotgate.Decision{Mode: pilotgate.Never, Note: in.closed().Error()}
 		}
 	}
+	// Read before the lock: it goes through the API.
+	was, _ := p.look(ctx, r)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	d := p.weighLocked(ctx, r, 0)
@@ -427,6 +434,7 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 		return pilotgate.Decision{Mode: pilotgate.Never, Note: "could not record the action"}
 	}
 	if mode == pilotgate.Ask {
+		p.remember(ctx, id, was)
 		asked := r
 		asked.Reason = why
 		p.ask(ctx, id, asked, note)
@@ -435,11 +443,10 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 	return pilotgate.Decision{Mode: mode, ID: id, Note: note}
 }
 
-// askNotify tells the person an agent's action waits for them, with ntfy
-// buttons that approve or reject it from the phone. They carry one-time
-// tokens (only their hashes are kept) that httpapi checks, as for the
-// approvals of API keys; they last as long as ApprovalTTL.
-func (p *Pilot) askNotify(ctx context.Context, id int64, r pilotgate.Request, summary string) {
+// askNotify tells the person an agent's action waits for them. The notice
+// leads to that approval in the web and approves nothing by itself: whoever
+// opens it needs their session, as for anything else.
+func (p *Pilot) askNotify(ctx context.Context, reviewID int64, r pilotgate.Request, summary string) {
 	agent, ok := strings.CutPrefix(r.Source, "agent:")
 	if !ok {
 		return
@@ -450,44 +457,22 @@ func (p *Pilot) askNotify(ctx context.Context, id int64, r pilotgate.Request, su
 	if summary != "" {
 		msg = fmt.Sprintf("Action: %s. According to the AI, check it before approving: %s", r.Title, summary)
 	}
-	whole := len(r.Detail) <= maxNotice
-	if !whole {
+	if len(r.Detail) > maxNotice {
 		msg = fmt.Sprintf("Action: %s. What it changes does not fit in a notice: read all of it in Farranest before you decide.", r.Title)
 	}
 	n := notify.Notification{Kind: "pilot.ask", Title: fmt.Sprintf("Agent '%s' proposes: %s", agent, r.Title), Message: msg,
 		Severity: notify.SeverityWarning, Tags: []string{"raised_hand"}}
 	if p.PublicURL != nil {
-		if base := strings.TrimRight(p.PublicURL(), "/"); base != "" && !whole {
-			n.Click = base + "/#/"
-			n.Actions = []notify.Action{{Action: "view", Label: "Open Farranest", URL: n.Click}}
-		} else if base != "" {
-			okTok, okHash := token()
-			noTok, noHash := token()
-			p.DB.ExecContext(ctx, `UPDATE pilot_actions SET approve_token=?, reject_token=? WHERE id=?`, okHash, noHash, id)
-			u := fmt.Sprintf("%s/api/v1/approvals/pilot/%d", base, id)
-			n.Actions = []notify.Action{
-				{Action: "http", Label: "Approve", URL: u + "/approve?t=" + okTok, Method: "POST", Clear: true},
-				{Action: "http", Label: "Reject", URL: u + "/reject?t=" + noTok, Method: "POST", Clear: true},
-			}
+		if base := strings.TrimRight(p.PublicURL(), "/"); base != "" {
+			n.Click = fmt.Sprintf("%s/#/?review=%d", base, reviewID)
+			n.Actions = []notify.Action{{Action: "view", Label: "Review it", URL: n.Click}}
 		}
 	}
 	p.notify(n)
 }
 
-// maxNotice is what of an action's detail fits in a notice on a phone. Nobody
-// approves from one that does not show it all.
+// maxNotice is what of an action's detail fits in a notice on a phone.
 const maxNotice = 1200
-
-// ApprovalTTL is how long the buttons of askNotify work.
-const ApprovalTTL = 24 * time.Hour
-
-func token() (plain string, hash []byte) {
-	b := make([]byte, 32)
-	rand.Read(b)
-	plain = base64.RawURLEncoding.EncodeToString(b)
-	h := sha256.Sum256([]byte(plain))
-	return plain, h[:]
-}
 
 // Done records how an Auto action a flow applied itself ended. It also hears
 // about actions the pilot applied itself through a flow that reports back
@@ -569,6 +554,16 @@ func (p *Pilot) approve(ctx context.Context, id int64, by string) error {
 		if cur, ok := p.get(ctx, id); ok {
 			a = cur
 		}
+		return decidedElsewhere(a)
+	}
+	same, err := p.unchanged(ctx, a)
+	if err != nil {
+		// Nothing was tried: it goes on waiting, and whoever approved hears why.
+		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='awaiting', note=? WHERE id=?`, a.Note, id)
+		return err
+	}
+	if !same {
+		p.skipped(ctx, a, ErrChanged)
 		return decidedElsewhere(a)
 	}
 	// Claimed and attempted: a failure is already in the action and the

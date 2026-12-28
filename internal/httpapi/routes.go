@@ -113,6 +113,9 @@ func (s *Server) wrap(rt Route) http.HandlerFunc {
 			s.requestApproval(w, r, c, rt)
 			return
 		}
+		if s.heldOff(w, r, c, rt) {
+			return
+		}
 		if rt.Remediation && c.User == nil && r.Header.Get("X-Farranest-Incident") == "" && c.Key != nil {
 			if inc := s.targetIncident(r, rt, c.actor()); inc != 0 {
 				r.Header.Set("X-Farranest-Incident", strconv.FormatInt(inc, 10))
@@ -130,7 +133,7 @@ func (s *Server) wrap(rt Route) http.HandlerFunc {
 func (c *req) caller() caller.Caller {
 	switch {
 	case c.Key != nil:
-		return caller.Caller{Kind: "apikey", Name: c.Key.Name, Actor: c.actor(), Scopes: c.Key.Scopes, KeyID: c.Key.ID}
+		return caller.Caller{Kind: "apikey", Name: c.Key.Name, Actor: c.actor(), Scopes: c.Key.Scopes, KeyID: c.Key.ID, Approved: c.approved || c.handsOn}
 	case c.User != nil:
 		return caller.Caller{Kind: "user", Name: c.User.Username, Actor: c.actor(), Scopes: c.User.Scopes, UserID: c.User.ID, SessionID: c.SessionID, Via: c.Via, Unasked: c.Unasked}
 	case c.Agent != "":
@@ -151,7 +154,7 @@ func (s *Server) reqFor(ctx context.Context, c caller.Caller) (*req, error) {
 		if k.ExpiresAt != nil && k.ExpiresAt.Before(timeNow()) {
 			return nil, errKeyGone
 		}
-		return &req{Key: k, IP: "internal"}, nil
+		return &req{Key: k, IP: "internal", handsOn: c.Approved}, nil
 	case "user":
 		u, err := s.Auth.UserByID(ctx, c.UserID)
 		if err != nil {

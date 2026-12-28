@@ -14,6 +14,7 @@ import (
 
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/demo"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/review"
@@ -397,5 +398,34 @@ func TestUpdatesApprovedDatabaseMajorAfterACheck(t *testing.T) {
 	}
 	for end := time.Now().Add(5 * time.Second); !m.Idle() && time.Now().Before(end); {
 		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// The same request on something marked as hands off keeps the version and the
+// warning too.
+func TestHandsOffUpdateKeepsWhatWasShown(t *testing.T) {
+	c, m, host := newUpdatesServer(t)
+	ctx := context.Background()
+	w := dbOnHost{oneContainer: host}
+	m.Inventory, m.Registry, m.Host = w, w, func() upd.HostCompose { return w }
+	c.raw("PUT", "/api/v1/settings/updates", map[string]any{"enabled": true, "checkEveryMinutes": 360, "windows": []any{}, "minAgeDays": 0,
+		"verifySeconds": 60, "deployTimeoutSeconds": 60, "defaultMode": "commit", "inPlace": false,
+		"git": map[string]any{"url": "", "repos": []any{}}, "registries": []any{}, "releaseNotes": map[string]any{"github": false}})
+	m.Check(ctx)
+	// Asked for once, the warning about its database is known.
+	key := c.newKey("hermes", []string{"read", "update"}, false)
+	c.bearer(key, "POST", "/api/v1/updates/1:db/apply", map[string]any{"tag": "1.0.1"})
+	c.srv.HandsOff = &handsoff.Marks{DB: c.srv.Store.DB}
+	if _, err := c.srv.Store.DB.Exec(`INSERT INTO hands_off(kind,ref,at,by) VALUES('container','1:db',0,'sam')`); err != nil {
+		t.Fatal(err)
+	}
+	st, out := c.bearer(key, "POST", "/api/v1/updates/1:db/apply", map[string]any{"tag": "1.0.1"})
+	if st != 202 {
+		t.Fatalf("%d %v", st, out)
+	}
+	var body, detail string
+	c.srv.Store.DB.QueryRow(`SELECT body,detail FROM approvals ORDER BY id DESC LIMIT 1`).Scan(&body, &detail)
+	if !strings.Contains(body, `"tag":"1.0.1"`) || !strings.Contains(body, `"seen":"`) || !strings.Contains(detail, "hands off") {
+		t.Fatalf("stored %s, detail %q", body, detail)
 	}
 }

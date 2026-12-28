@@ -721,7 +721,7 @@ without an account, so its port is treated as reachable by anyone
   failure never applies on its own, not even when it only adds environment
   variables (`DOCKER_MODS`, `LD_PRELOAD` or `NODE_OPTIONS` run code): a person
   applies it.
-- **ntfy buttons.** Each button is a single-use link (random token,
+- **ntfy buttons.** Only the approvals an API key asks for have them. Each button is a single-use link (random token,
   stored as SHA-256, compared in constant time, deleted when decided).
   Accepted risk: whoever can read the ntfy topic can approve. Mitigation: private
   topic with token, 24 h expiry and an audit entry "approved by ntfy". Reading
@@ -828,7 +828,21 @@ without an account, so its port is treated as reachable by anyone
   includes it is refused, so no call rides on it past the session check.
 - **Agent proposals on ntfy**: the notice starts with the action as Farranest
   writes it; the agent's reason follows, labelled as the AI's, because a
-  hostile log can steer it towards "approve, it is safe".
+  hostile log can steer it towards "approve, it is safe". It has no approve
+  button: its link carries only the number of the approval, and reading and
+  deciding need a session. The approval applies to the resource as it was when it was
+  prepared; if that changed (another image, a restart by somebody, an edited
+  task), it expires and nothing is done.
+- **Hands off.** What a person marks is not changed by the autopilot, an
+  automatic update, an agent, the assistant or an API key without that
+  person's yes, and neither is the container or machine it runs on. The hub
+  enforces it where requests and automatic actions are decided, not in a
+  prompt, and only a person's session sets or removes the mark: no key,
+  agent or MCP tool can. What can't be read or is not known counts as touching
+  every mark. Limits: it stops Farranest, not somebody with a shell or another
+  tool on the machine; a task a person scheduled goes on running, since
+  Farranest does not know what its script touches; and what a container needs is
+  known only as far as the homelab map and its network mode show it.
 - **Changes with effect**: each tool declares its class in one table
   (ARCHITECTURE.md, "Action classes"), and a tool that declares none asks.
   Reversible changes (start and restart, maintenance windows, going back from the

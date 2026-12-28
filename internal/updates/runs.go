@@ -936,7 +936,7 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 	case RPlanned:
 		if h, ok := m.Gate.(pilotgate.Holder); ok && run.PilotID != 0 && h.Held(ctx, run.PilotID) {
 			run.State = RFailed
-			msg := "The pilot was paused before the update started"
+			msg := "The pilot was paused, or this was marked as hands off, before the update started"
 			run.Diagnosis = &msg
 			end := m.now()
 			run.EndedAt = &end

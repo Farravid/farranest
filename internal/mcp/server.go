@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/handsoff"
 )
 
 const (
@@ -43,6 +44,8 @@ type Server struct {
 	Now            func() time.Time
 	// Catalog is the name and description of each skill (internal/knowledge).
 	Catalog func() string
+	// HandsOff is what a person marked for nothing to change without asking.
+	HandsOff *handsoff.Marks
 
 	mu       sync.Mutex
 	sessions map[string]session

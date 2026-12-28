@@ -13,6 +13,7 @@ import (
 
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/review"
 )
 
@@ -25,9 +26,11 @@ type Service struct {
 	Subscribe func() (<-chan events.Event, func())
 	Doer      caller.Doer
 	Review    *review.Store
-	Audit     func(ctx context.Context, actor, action, target, summary string)
-	Log       *slog.Logger
-	Now       func() time.Time
+	// HandsOff: the monitors marked there keep the dependencies they have.
+	HandsOff *handsoff.Marks
+	Audit    func(ctx context.Context, actor, action, target, summary string)
+	Log      *slog.Logger
+	Now      func() time.Time
 
 	mu      sync.Mutex
 	facts   *Graph // last facts-only build

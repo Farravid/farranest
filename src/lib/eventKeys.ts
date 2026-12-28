@@ -12,6 +12,7 @@ export const EVENT_KEYS: Record<string, string[]> = {
   review: ['/review', '/services', '/monitors', '/ignored'],
   runbook: ['/runbooks*'],
   approval: ['/approvals*', '/review', '/tasks*'],
+  handsoff: ['/hands-off'],
   device: ['/devices*', '/widgets/devices'],
   scanner: ['/network/scanner'],
   update: ['/updates*', '/widgets/updates', '/services'],

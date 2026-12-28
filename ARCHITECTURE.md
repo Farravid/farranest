@@ -1554,10 +1554,9 @@ Maintenance windows opened by a key are bounded instead (1 to 50 named
 monitors, at most 4 hours, no recurrence): an empty list would mean every
 monitor.
 
-Pilot proposals by an AI agent also get ntfy buttons:
-`POST /api/v1/approvals/pilot/{id}/approve|reject?t=…`. They live under
-`/api/v1/approvals/` on purpose, so a reverse proxy can exempt that single
-prefix from its login.
+Pilot proposals by an AI agent get no ntfy buttons: the notice links to
+`/#/?review=<id>`, which opens that card on Overview behind the usual session.
+The link decides nothing.
 
 ### Remediation loop
 
@@ -2320,8 +2319,27 @@ verifications live in the table and survive restarts) → log with the reasoning
 one place, `pilot.Decide`; flows that already acted alone (accepting services,
 patch updates) ask through `pilotgate.Gate`. What a person rejected or undid is
 not proposed again for the same target. An action from an AI agent that would
-be deferred (cap, already tried, brake) waits for a person instead, with ntfy
-buttons.
+be deferred (cap, already tried, brake) waits for a person instead, and a
+notice leads to it.
+
+**Prepared approvals** (`internal/pilot/seen.go`): a proposal records what its
+resource was like (`pilot_actions.seen`: image, state and start of a container;
+state of a unit or a guest; version of a task). Approving reads it again: if it
+changed, the action ends as `skipped` with `ErrChanged` and nothing is applied;
+if it can't be read, the proposal stays `awaiting`. A container that keeps
+restarting by itself has not changed. `monitors.fix` and `updates.revert`
+compare for themselves when they apply.
+
+**Hands off** (`internal/handsoff`, table `hands_off`): a person marks a
+service, container, machine or monitor. `Touches` says what a request acts on
+and `Marks.Touched` follows it to everything that change reaches (the containers
+that need this one, those of a machine, the guests of a node). Three places ask
+it: the route wrapper in `httpapi` (keys, agents, the assistant without a card),
+`Judge` in `internal/mcp/class.go` (the card of the chat) and the pilot's gate
+(`Pilot.weighLocked`: pilot, watchdog, automatic updates). A mutating route it
+does not know touches every mark, so a new one asks until somebody maps it, and
+`cmd/farranest/coverage_test.go` walks the route table and the tool catalog. A
+unit, task, job or backup repository counts as its whole machine.
 
 **Digest**: daily (default 08:00) and weekly by ntfy and webhook
 (`pilot.digest`): homelab changes, what the pilot did, what awaits approval,

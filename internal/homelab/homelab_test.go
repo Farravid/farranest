@@ -14,6 +14,7 @@ import (
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/proxy"
 	"github.com/farravid/farranest/internal/store"
 )
@@ -322,6 +323,24 @@ func hasSourceE(e Edge, kind string) bool {
 		}
 	}
 	return false
+}
+
+// The dependencies of a monitor marked as hands off are left as they are.
+func TestParentsLeaveHandsOffAlone(t *testing.T) {
+	f := fixture()
+	s, d := newService(t, &f)
+	s.DB.Exec(`INSERT INTO monitors(id,config,created_at) VALUES(10,'{"name":"a"}',0)`)
+	s.HandsOff = &handsoff.Marks{DB: s.DB}
+	if err := s.HandsOff.Set(context.Background(), "monitor", "10", "sam"); err != nil {
+		t.Fatal(err)
+	}
+	s.load(context.Background())
+	s.Rebuild(context.Background())
+	for _, c := range d.calls {
+		if strings.HasPrefix(c, "PATCH /api/v1/monitors/10 ") {
+			t.Fatal(c)
+		}
+	}
 }
 
 func TestParentsFromFacts(t *testing.T) {

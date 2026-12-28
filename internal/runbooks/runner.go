@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/handsoff"
 )
 
 // Runner lists runbooks (the built-in restart runbook) and executes them.
@@ -179,13 +180,14 @@ func (r *Runner) restartFor(ctx context.Context, c caller.Caller, target string)
 	if err := r.getJSON(ctx, c, "/api/v1/containers", &cts); err != nil {
 		return Runbook{}, err
 	}
+	target = strings.TrimSpace(target)
 	var hits []containerRow
 	for _, ct := range cts {
 		if ct.ID == target {
 			hits = []containerRow{ct}
 			break
 		}
-		if strings.EqualFold(ct.Name, target) {
+		if handsoff.Named(ct.ID, ct.Name, target) {
 			hits = append(hits, ct)
 		}
 	}

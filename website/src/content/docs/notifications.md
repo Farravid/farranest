@@ -86,7 +86,7 @@ It goes out from 09:00 in the time zone of *This server*, in the language of the
 
 - Priority follows severity.
 - Each alert links to its details in Farranest.
-- Approval requests carry **Approve** and **Reject** buttons.
+- What an API key asks for carries **Approve** and **Reject** buttons. What the watchdog or another agent proposes has a **Review it** button that opens the approval in Farranest, where you sign in and decide.
 
 :::caution
 The ntfy buttons approve without a login: each one is a single-use link. Use a private topic with a token that only your phone can read. On `ntfy.sh`, a topic name is the only protection, so make it unguessable.

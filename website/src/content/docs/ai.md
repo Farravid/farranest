@@ -59,6 +59,7 @@ The assistant opens from its button in the top bar, or from the command palette 
 - The audit log records every change under your name, marked as done through the AI chat.
 - It keeps looking for as long as it finds something new, without a fixed number of steps. When it repeats itself, or its time is running out (15 minutes for one message), it stops and answers with what it has. On a connection that costs money, it also does so when one message has used 500,000 tokens, some 20 steps, counting what it used before a card. If the provider does not report tokens, Farranest estimates them from the length of the text.
 - If the model only writes an action in its answer instead of asking for it, it is told to ask for it, and you get a card. If it still does not, the chat tells you that what it wrote was not run.
+- **Diagnose**, on a monitor, a container, a machine or an open incident, opens a new conversation with that one as the case. It works with nothing broken too.
 - It answers in the language of your last message.
 - Conversations are stored in your Farranest, and each person sees only their own.
 - Temperature is 0 for tool use and the agent loop, so decisions repeat.
@@ -84,6 +85,19 @@ When the file uses variables or profiles, the preview of a change that needs you
 Farranest does not change a compose file that has a variable in the path of an `include` or an `extends`, such as `${FOLDER}/base.yaml`, or a change that opens more than 1,000 ports in ranges.
 
 A low limit inside the range can still leave an app short later. The change is in *Activity*, with its **Undo** button.
+
+## Hands off
+
+Mark a service, a container, a machine or a monitor as **Hands off** and nothing changes it without asking you. The button is on its page; for a service it is in *Edit*, and for a monitor in the menu of its page. Only an administrator sets or removes the mark.
+
+- The autopilot, the watchdog, remedy tasks and automatic updates leave it alone. What they would have done waits for you as a proposal, unless you set that action to *never*.
+- In the chat, every change of it is a card, also those that are normally done at once. Through [MCP](../mcp/) or the API, a key gets a pending approval.
+- It covers what the resource runs on. If you mark a container, restarting its machine asks you too, and so does restarting the container whose network it uses. Marking a machine covers its containers.
+- Units, tasks, jobs and backup repositories count as their whole machine.
+- Reading, checking and notices go on as usual, and so does what you do yourself in Farranest.
+- A task you scheduled goes on running: Farranest does not know what its script touches.
+- The mark of a container goes by its machine and its name. If you rename the container outside Farranest, or enroll its machine again, the mark no longer has any effect: set it again.
+- If you set the mark while an update is running and the update fails, Farranest still finishes its automatic rollback.
 
 ## Skills
 
@@ -155,6 +169,8 @@ Farranest, not the model, decides whether it worked: the incident's own monitor 
 When nothing fixes it, the incident keeps the case in writing: what the watchdog read, what it ruled out and what it would try next. *Copy the case* copies it so you can ask for help elsewhere. Farranest does not send it anywhere.
 
 An action lasts as long as its alert. If the alert closes first, what was waiting for you is dropped, and a late *Approve* tells you that nothing was done. An action that several alerts asked for stays while one of them is open. If the alert opens again, the watchdog looks at it again, three times at most, and then leaves it to you in writing. During a maintenance window nothing runs without you: an automatic action waits, and goes ahead at the end if the alert is still open.
+
+When an action waits for you, the notice on your phone opens it with one tap. You sign in as usual and decide there: the link approves nothing by itself. The approval is for what the watchdog saw. If somebody restarted, updated or edited it in the meantime, the approval expires, nothing is done and Farranest tells you.
 
 What you undo or reject is not proposed again. A restart, a remedy or a start is left out of that incident only. Going back from an update and correcting a monitor are left out for that same change, also in later incidents.
 

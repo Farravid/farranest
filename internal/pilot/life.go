@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/review"
 )
@@ -98,14 +98,21 @@ func (p *Pilot) Held(ctx context.Context, id int64) bool {
 	return ok && p.held(ctx, a)
 }
 
-// held stops an action nobody approved when the pilot was paused between its
-// decision and now: it waits for a person like any other of a paused pilot.
+// held stops an action nobody approved when the pilot was paused, or its
+// resource marked as hands off, between its decision and now: it waits for a person like any other of a paused pilot.
 func (p *Pilot) held(ctx context.Context, a *Action) bool {
-	if a.Mode != string(pilotgate.Auto) || !p.settings().Paused {
+	if a.Mode != string(pilotgate.Auto) {
 		return false
 	}
-	p.wait(ctx, a, pausedNote)
-	return true
+	if p.settings().Paused {
+		p.wait(ctx, a, pausedNote)
+		return true
+	}
+	if m := p.HandsOff.Touched(ctx, handsoff.Action(a.Target, a.Params)); m != nil {
+		p.wait(ctx, a, m.Note())
+		return true
+	}
+	return false
 }
 
 // wait puts an action that was about to be applied in front of a person.
@@ -115,7 +122,9 @@ func (p *Pilot) wait(ctx context.Context, a *Action, note string) {
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 1 {
-		p.ask(ctx, a.ID, pilotgate.Request{Action: a.Action, Target: a.Target, Title: a.Title, Reason: a.Reason, Source: a.Source, Params: a.Params}, note)
+		was, _ := p.look(ctx, a.request())
+		p.remember(ctx, a.ID, was)
+		p.ask(ctx, a.ID, a.request(), note)
 		p.publish(map[string]any{"id": a.ID})
 	}
 }
@@ -176,7 +185,7 @@ func (p *Pilot) monitor(ctx context.Context, id int64) (m monitorView) {
 
 // settle ends the proposals whose incident closed while nobody answered: the
 // next incident of the same app is asked about anew. Their review item goes
-// away, and their buttons answer that the alert closed.
+// away, and deciding on one answers that the alert closed.
 func (p *Pilot) settle(ctx context.Context) {
 	for _, id := range p.ids(ctx, `SELECT a.id FROM pilot_actions a JOIN incidents i ON i.id=json_extract(iif(json_valid(a.params),a.params,'{}'),'$.incidentId')
 		WHERE a.state='awaiting' AND i.ended_at IS NOT NULL
@@ -235,13 +244,6 @@ func (p *Pilot) withdraw(ctx context.Context, a *Action) {
 	if p.Review != nil && a.ReviewID != nil {
 		p.Review.Withdraw(ctx, *a.ReviewID)
 	}
-}
-
-// Late tells the person who approved an action from a notice, where the answer
-// is not shown, that its alert closed first.
-func (p *Pilot) Late(title string) {
-	p.notify(notify.Notification{Kind: "pilot.late", Title: "It was no longer needed",
-		Message: title + ". The alert had already closed, so nothing was done.", Tags: []string{"information_source"}})
 }
 
 // decidedElsewhere closes a review item whose action no longer waits.
