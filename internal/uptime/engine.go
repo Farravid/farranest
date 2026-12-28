@@ -1697,9 +1697,8 @@ func (e *Engine) viewLocked(r *runner, u map[int64]uptimes) View {
 
 // uptimeTTL is how long the uptime of every monitor is reused. Computing it
 // scans a day of heartbeats (~0,5 s with 160 monitors), and Views() runs on
-// almost every page and several times per machine on /machines: without the
-// cache an open browser kept two cores busy. A 24 h or 30 d
-// percentage does not move in 30 s.
+// almost every page: without the cache an open browser kept two cores busy. A
+// 24 h or 30 d percentage does not move in 30 s.
 const uptimeTTL = 30 * time.Second
 
 // allUptimes is the shared reading of every monitor's 24 h and 30 d uptime, at
@@ -1880,6 +1879,8 @@ func (e *Engine) Summary(ctx context.Context) Summary {
 		if r.cfg.ArchivedAt != nil {
 			continue
 		}
+		// The percentage is the whole house's, so it has the checks of the machine
+		// and threshold monitors too; the totals are of the monitors the list shows.
 		good, checks = good+u[id].good, checks+u[id].checks
 		if r.cfg.IsSystem() {
 			continue

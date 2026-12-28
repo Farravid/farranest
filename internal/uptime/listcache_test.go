@@ -62,6 +62,42 @@ func TestSummaryFollowsTheMonitorsBetweenReadings(t *testing.T) {
 	}
 }
 
+func TestSystemMonitorsCountOnlyInTheSummaryUptime(t *testing.T) {
+	te, ctx := newTestEngine(t), context.Background()
+	web := te.create(t, "web")
+	host, err := te.Create(ctx, Config{Name: "host-01", Type: "machine", Target: "host-01", MachineID: 1, System: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	te.beat(t, web, StatusUp)
+	te.beat(t, host.ID, StatusDown)
+	s := te.Summary(ctx)
+	if s.Uptime24h == nil {
+		t.Fatal("no uptime")
+	}
+	if s.Total != 1 || *s.Uptime24h != 50 {
+		t.Fatalf("total %d, uptime %v; want 1 and 50", s.Total, *s.Uptime24h)
+	}
+}
+
+func TestYoungMonitorShowsItsDayAsTheMonth(t *testing.T) {
+	te := newTestEngine(t)
+	young, old := te.create(t, "young"), te.create(t, "old")
+	te.beat(t, young, StatusUp)
+	te.beat(t, old, StatusUp)
+	if _, err := te.DB.Exec(`INSERT INTO rollups(monitor_id,res,t,n,up_n,degraded_n,down_n,other_n) VALUES(?,900,?,4,1,0,3,0)`, old, time.Now().Add(-48*time.Hour).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[int64]float64{young: 100, old: 25} {
+		v, _ := te.View(id)
+		if v.Uptime30d == nil {
+			t.Errorf("%s: no 30 d uptime, want %v", v.Name, want)
+		} else if *v.Uptime30d != want {
+			t.Errorf("%s: 30 d uptime %v, want %v", v.Name, *v.Uptime30d, want)
+		}
+	}
+}
+
 // A check publishes the shared uptime when it has the monitor, and works it
 // out when the monitor is newer than the reading.
 func TestCheckPublishesTheSharedUptime(t *testing.T) {
@@ -162,10 +198,27 @@ func TestViewsFollowTheMonitors(t *testing.T) {
 		t.Fatal(err)
 	}
 	want("archived", "alpha", "Charlie archived", "delta")
-	if _, err := te.DeleteDetaching(ctx, b); err != nil {
+	if _, err := te.Create(ctx, fromMachine("echo", 3)); err != nil {
 		t.Fatal(err)
 	}
-	want("deleted", "alpha", "Charlie archived")
+	want("checked from a machine", "alpha", "Charlie archived", "delta", "echo")
+	if _, err := te.PauseCheckedFrom(ctx, 3, "Paused: atlas left"); err != nil {
+		t.Fatal(err)
+	}
+	want("its machine gone", "alpha", "Charlie archived", "delta", "echo paused")
+	heir := te.create(t, "foxtrot")
+	want("created to replace another", "alpha", "Charlie archived", "delta", "echo paused", "foxtrot")
+	if err := te.Replace(ctx, b, heir, nil); err != nil {
+		t.Fatal(err)
+	}
+	want("replaced", "alpha", "Charlie archived", "echo paused", "foxtrot")
+	if p := te.Views()[0].ParentIDs; !slices.Equal(p, []int64{heir}) {
+		t.Fatalf("alpha hangs from %v, want the heir %d", p, heir)
+	}
+	if _, err := te.DeleteDetaching(ctx, heir); err != nil {
+		t.Fatal(err)
+	}
+	want("deleted", "alpha", "Charlie archived", "echo paused")
 	for _, v := range te.Views() {
 		if len(v.ParentIDs) != 0 {
 			t.Fatalf("%s still hangs from the deleted monitor", v.Name)
