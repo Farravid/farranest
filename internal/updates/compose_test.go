@@ -44,6 +44,9 @@ type hostWorld struct {
 	noData     bool
 	failTag    string // this version starts unhealthy
 	upFailsTag string // docker compose can't bring this version up
+	readErr    error  // what the agent answers to compose.read
+	// hook runs once an order had its effect; its error replaces the answer.
+	hook func(op string) error
 }
 
 var errOffline = errors.New("the agent of machine 1 is not connected")
@@ -93,6 +96,9 @@ func (h *hostWorld) ReadFile(_ context.Context, _ int64, p string) (*upd.RepoFil
 	defer h.mu.Unlock()
 	if h.offline {
 		return nil, errOffline
+	}
+	if h.readErr != nil {
+		return nil, h.readErr
 	}
 	c, ok := h.files[p]
 	if !ok {
@@ -170,6 +176,7 @@ func (h *hostWorld) Up(_ context.Context, loc upd.HostLocation, from, to string)
 		if t.Name != loc.Service {
 			continue
 		}
+		t.State = "running"
 		if from != "" {
 			t.Digests = []string{from}
 		} else if r.Tag == "latest" {
@@ -185,6 +192,9 @@ func (h *hostWorld) Up(_ context.Context, loc upd.HostLocation, from, to string)
 			h.logs[t.ID] = h.breakLogs
 		}
 	}
+	if h.hook != nil {
+		return h.hook("up")
+	}
 	return nil
 }
 
@@ -199,6 +209,11 @@ func (h *hostWorld) Snapshot(_ context.Context, loc upd.HostLocation, id string,
 	}
 	h.snaps[id] = h.data
 	h.snapLog = append(h.snapLog, "copy "+h.data)
+	if h.hook != nil {
+		if err := h.hook("copy"); err != nil {
+			return upd.Snapshot{}, err
+		}
+	}
 	return upd.Snapshot{ID: id, MachineID: loc.MachineID, Paths: []string{"/opt/appdata/app/db"}, Bytes: 3 << 20}, nil
 }
 

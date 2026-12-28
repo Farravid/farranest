@@ -72,6 +72,20 @@ func New(cfg *Config, st *State, log *slog.Logger, version string) *Agent {
 	return a
 }
 
+// pruneLoop drops old copies, of the files edited (they have secrets) and of
+// the apps' data.
+func (a *Agent) pruneLoop(ctx context.Context, every time.Duration) {
+	for {
+		a.pruneEdits(time.Now())
+		a.Compose.PruneSnapshots(ctx, time.Now())
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
+	}
+}
+
 // Run keeps a session with the hub open, reconnecting with backoff.
 func (a *Agent) Run(ctx context.Context) error {
 	if a.Egress != nil {
@@ -82,20 +96,8 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	if a.Compose != nil {
 		a.Compose.Prune(time.Now())
-		go func() {
-			for { // the copies have secrets
-				a.pruneEdits(time.Now())
-				select {
-				case <-ctx.Done():
-					return
-				case <-time.After(24 * time.Hour):
-				}
-			}
-		}()
-		go func() {
-			a.Compose.StartStopped(ctx, a.Log)
-			a.Compose.PruneSnapshots(ctx, time.Now())
-		}()
+		go a.pruneLoop(ctx, 24*time.Hour)
+		go a.Compose.StartStopped(ctx, a.Log)
 	}
 	if a.Smart != nil {
 		go a.Smart.Run(ctx)

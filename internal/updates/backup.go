@@ -83,6 +83,9 @@ func (x *exec) backup(ctx context.Context, h upd.HostCompose, loc upd.HostLocati
 	}
 	x.step(stepBackup, "running", "")
 	s, err := h.Snapshot(ctx, loc, x.editID(), maxSnapshot)
+	if ctx.Err() != nil {
+		return false // Farranest is stopping: the next start drops the copy and says so
+	}
 	if err != nil && strings.Contains(err.Error(), agentproto.NotStartedAgain) {
 		// The update would only bring its own service up: a database stopped
 		// for the copy would stay down.
@@ -132,14 +135,18 @@ func (x *exec) staleCopy() bool {
 
 // forgetOlder drops the copies of the container's earlier updates that went
 // well, now that this one did too and has its own. The copy of an update that
-// failed, that the agent found broken a day later or that a person undid
+// failed, that the agent found broken a day later or that a person undid,
+// from Farranest or by hand (the next run did not start from its version),
 // stays for the person: it may be the only one from before a migration.
 func (x *exec) forgetOlder(ctx context.Context) {
 	if x.run.Snapshot == nil {
 		return
 	}
 	runs := x.m.queryRuns(ctx, `WHERE container_id=? ORDER BY id`, x.run.ContainerID)
-	for _, r := range runs {
+	for i, r := range runs {
+		if i+1 < len(runs) && runs[i+1].From.Tag != r.To.Tag {
+			continue
+		}
 		if r.State != RSucceeded || r.ID >= x.run.ID || slices.ContainsFunc(runs, func(u Run) bool { return u.RevertOf != nil && *u.RevertOf == r.ID }) {
 			continue
 		}

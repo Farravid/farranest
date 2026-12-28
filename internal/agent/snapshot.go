@@ -153,10 +153,25 @@ func (c *Compose) Snapshot(ctx context.Context, a agentproto.ComposeSnapshotArgs
 	return agentproto.ComposeSnapshot{Paths: paths, Bytes: total}, nil
 }
 
+// stoppedRetry is how long StartStopped waits for a Docker that does not answer.
+var stoppedRetry = 30 * time.Second
+
 // StartStopped starts what a copy had stopped when a previous agent died in the
 // middle of it (docker does not: they were stopped on purpose), and drops that
-// copy. Docker may still be starting too, so it tries for a while.
+// copy. After a power cut Docker may take minutes: until it answers, what to
+// start stays written down.
 func (c *Compose) StartStopped(ctx context.Context, log *slog.Logger) {
+	for !c.startStopped(ctx, log) {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(stoppedRetry):
+		}
+	}
+}
+
+// startStopped: false when Docker does not answer yet.
+func (c *Compose) startStopped(ctx context.Context, log *slog.Logger) bool {
 	c.snapMu.Lock()
 	defer c.snapMu.Unlock()
 	files, _ := filepath.Glob(filepath.Join(c.snapDir(), "*"+stoppedExt))
@@ -171,9 +186,13 @@ func (c *Compose) StartStopped(ctx context.Context, log *slog.Logger) {
 				if err = c.start(ctx, ids); err == nil || ctx.Err() != nil {
 					break
 				}
+				if out, perr := c.Run(ctx, c.Docker, "ps", "-q"); perr != nil {
+					log.Warn("Docker does not answer yet; the containers a backup cut short left stopped start when it does", "err", perr, "out", tail(out, 300))
+					return false
+				}
 			}
 			if ctx.Err() != nil {
-				return // the next start of the agent tries again
+				return false // the next start of the agent tries again
 			}
 		}
 		id := strings.TrimSuffix(filepath.Base(f), stoppedExt)
@@ -189,6 +208,7 @@ func (c *Compose) StartStopped(ctx context.Context, log *slog.Logger) {
 			}
 		}
 	}
+	return true
 }
 
 func (c *Compose) saveManifest(id string, m snapManifest) error {

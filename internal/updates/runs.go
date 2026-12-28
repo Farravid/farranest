@@ -830,8 +830,15 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 	// version's own errors and raise its threshold.
 	x.baseline = run.ErrorBaseline
 	x.resumed = run.State != RPlanned
-	if x.resumed && run.Mode == "compose" && !x.waitAgent(ctx) {
-		return // Farranest is stopping: the next start resumes it
+	if x.resumed && run.Mode == "compose" && run.HostLoc != nil {
+		fresh, ok := x.waitAgent(ctx)
+		if !ok {
+			return // Farranest is stopping: the next start resumes it
+		}
+		if x.resumeCompose(ctx, fresh) {
+			x.end(ctx)
+			return
+		}
 	}
 
 	switch run.State {
@@ -853,32 +860,6 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 		}
 	case RHook, RApplying:
 		// Interrupted by a restart before or while changing anything.
-		if run.Mode == "compose" && run.HostLoc != nil {
-			why := "Farranest restarted halfway through the update"
-			cur, _ := upd.ParseImageRef(x.t.Image)
-			// With the same tag, only the digest tells whether the new image ran.
-			sameImage := run.To.Tag == run.From.Tag && run.From.Digest != "" && localDigest(x.t, x.ref) == run.From.Digest
-			switch {
-			case run.HostEdit == nil && x.pending("deploy"):
-				if run.Snapshot == nil && run.RevertOf == nil && run.FixID == 0 {
-					// The copy may have ended with nobody to hear it.
-					run.Snapshot = &upd.Snapshot{ID: x.editID(), MachineID: run.HostLoc.MachineID}
-				}
-				x.forgetSnapshot(ctx)
-				x.fail(ctx, "Farranest restarted halfway through the update before changing anything")
-			case cur.Tag == run.To.Tag && !sameImage:
-				// The new version already ran and may have migrated its data.
-				x.rollback(ctx, why)
-			default:
-				// The compose may say the new version while the old one
-				// runs: the next docker compose up would bring it unverified.
-				// The old one kept writing: putting the copy back would lose that.
-				x.forgetSnapshot(ctx)
-				x.revertCompose(ctx, why)
-			}
-			x.end(ctx)
-			return
-		}
 		if run.Change == nil && run.NewID == "" {
 			x.fail(ctx, "Farranest restarted halfway through the update before changing anything")
 			x.end(ctx)
@@ -909,45 +890,6 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 	}
 	x.succeed(ctx)
 	x.end(ctx)
-}
-
-// waitAgent waits, on resuming a compose run, until the machine's agent answers
-// and has sent a container list: runs resume before the hub listens, with the
-// list saved before the restart. It gives up after the deploy timeout and
-// then decides with what there is. False: ctx ended.
-func (x *exec) waitAgent(ctx context.Context) bool {
-	h, loc := x.m.host(), x.run.HostLoc
-	if h == nil || loc == nil {
-		return true
-	}
-	timeout := time.Duration(x.set.DeployTimeoutSeconds) * x.m.unit()
-	if timeout <= 0 {
-		timeout = 900 * x.m.unit()
-	}
-	deadline := x.m.now().Add(timeout)
-	var answered time.Time
-	for {
-		if answered.IsZero() {
-			if _, err := h.ReadFile(ctx, loc.MachineID, loc.Path); err == nil {
-				answered = x.m.now()
-			}
-		}
-		if !answered.IsZero() && (x.m.ListedAt == nil || x.m.ListedAt(loc.MachineID).After(answered)) {
-			break
-		}
-		if x.m.now().After(deadline) {
-			break
-		}
-		if !x.m.sleep(ctx, x.m.poll()) {
-			return false
-		}
-	}
-	// Gone from the list: docker compose was cut while it replaced the old
-	// container, so the new one did not run and the saved target holds.
-	if t, err := x.m.target(ctx, x.run.ContainerID); err == nil {
-		x.t = t
-	}
-	return true
 }
 
 func (m *Manager) verifyWindow(p Policy, set settings.Updates) time.Duration {
@@ -1200,6 +1142,9 @@ func (x *exec) waitDeploy(ctx context.Context, ref upd.ImageRef, step string) bo
 	}
 	deadline := x.m.now().Add(timeout)
 	for {
+		if ctx.Err() != nil {
+			return false // Farranest is stopping: nothing is known
+		}
 		if t, err := x.m.target(ctx, x.run.ContainerID); err == nil {
 			cur, _ := upd.ParseImageRef(t.Image)
 			if cur.Tag == ref.Tag && t.State == "running" {
@@ -1209,10 +1154,11 @@ func (x *exec) waitDeploy(ctx context.Context, ref upd.ImageRef, step string) bo
 				return true
 			}
 		}
-		if x.m.now().After(deadline) || !x.m.sleep(ctx, x.m.poll()) {
+		if x.m.now().After(deadline) {
 			x.step(step, "failed", "It was not deployed")
 			return false
 		}
+		x.m.sleep(ctx, x.m.poll())
 	}
 }
 
@@ -1306,6 +1252,9 @@ func (m *Manager) errorRate(ctx context.Context, id string, from, to time.Time) 
 
 // rollback undoes the change after a failed verification.
 func (x *exec) rollback(ctx context.Context, reason string) {
+	if ctx.Err() != nil {
+		return // Farranest is stopping: the next start decides
+	}
 	if x.run.Mode == "compose" {
 		if x.staleCopy() || x.run.From.Tag != x.run.To.Tag && x.run.RevertOf == nil && x.run.FixID == 0 && x.run.Snapshot == nil {
 			x.keepNew(ctx, reason)
@@ -1333,6 +1282,9 @@ func (x *exec) rollback(ctx context.Context, reason string) {
 }
 
 func (x *exec) revertGit(ctx context.Context, reason string) {
+	if ctx.Err() != nil {
+		return
+	}
 	if x.run.FixID != 0 {
 		x.revertFix(ctx, reason)
 		return

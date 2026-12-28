@@ -455,7 +455,13 @@ func (m *Manager) reviewDay(ctx context.Context) {
 			continue
 		}
 		x.step(stepReviewDay, map[bool]string{true: "failed", false: "ok"}[verdict == "broken"], verdictText(verdict, text))
-		if verdict == "ok" {
+		// Undone meanwhile, from here or by hand: that copy may be the only
+		// one the running version can read.
+		var cur upd.ImageRef
+		if t, err := m.target(ctx, run.ContainerID); err == nil {
+			cur, _ = upd.ParseImageRef(t.Image)
+		}
+		if verdict == "ok" && !m.newerRun(ctx, run) && cur.Tag == run.To.Tag {
 			x.forgetSnapshot(ctx)
 		}
 		m.audit(ctx, "system", "update.review", fmt.Sprintf("update_run:%d", run.ID), fmt.Sprintf("24 h review of “%s” on %s: %s", run.Name, run.To.Tag, verdict))
