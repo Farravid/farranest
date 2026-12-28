@@ -134,6 +134,8 @@ func init() {
 		"Machine approved":                                                                              "Máquina aprobada",
 		"Thresholds of “%s” changed":                                                                    "Umbrales de «%s» cambiados",
 		"the monitor no longer exists and “%s” has its number now":                                      "el monitor ya no existe y ahora «%s» tiene su número",
+		"the service no longer exists and “%s” has its number now":                                      "el servicio ya no existe y ahora «%s» tiene su número",
+		"the maintenance window no longer exists and “%s” has its number now":                           "la ventana de mantenimiento ya no existe y ahora «%s» tiene su número",
 		"its monitor no longer exists and “%s” has its number now":                                      "su monitor ya no existe y ahora «%s» tiene su número",
 		"that guest no longer exists and “%s” has its number now":                                       "esa máquina virtual o contenedor ya no existe y ahora «%s» tiene su número",
 		"the machine is no longer in Farranest":                                                         "la máquina ya no está en Farranest",

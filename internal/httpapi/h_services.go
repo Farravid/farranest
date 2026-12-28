@@ -125,8 +125,10 @@ func (s *Server) saveService(ctx context.Context, row *serviceRow) (int64, error
 	}
 	id, err := res.LastInsertId()
 	if err == nil {
-		// Here and not when a card is deleted, so undoing that finds its monitors.
+		// Here and not when a card is deleted, so undoing that finds its monitors
+		// and its hands off mark.
 		s.untie(ctx, id)
+		s.Store.DB.ExecContext(ctx, `DELETE FROM hands_off WHERE kind='service' AND ref=?`, strconv.FormatInt(id, 10))
 	}
 	return id, err
 }

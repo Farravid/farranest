@@ -263,6 +263,8 @@ type Window struct {
 	// Quiet: Farranest opened it around its own action (an update, a restart):
 	// no notice when it starts and ends.
 	Quiet bool `json:"quiet,omitempty"`
+	// CreatedAt is in milliseconds; 0 when opening one means now.
+	CreatedAt int64 `json:"-"`
 	// The run that covers now or, if none does, the next one (set by ListWindows).
 	NextStartsAt time.Time `json:"nextStartsAt"`
 	NextEndsAt   time.Time `json:"nextEndsAt"`

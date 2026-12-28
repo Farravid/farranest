@@ -745,6 +745,22 @@ func (s *Server) onlyOf(ctx context.Context, monitor, service int64) bool {
 	return err == nil && others == 0
 }
 
+// newerThan refuses an undo on a row made after the change being undone:
+// SQLite gives the number of a deleted row to the next one.
+func (s *Server) newerThan(ctx context.Context, table string, id int64, text string) error {
+	var name string
+	err := s.Store.DB.QueryRowContext(ctx, `SELECT name FROM `+table+` WHERE id=? AND created_at>?`, id, audit.RecordedAt(ctx).UnixMilli()).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf(text, name)
+}
+
+const serviceReplaced = "the service no longer exists and “%s” has its number now"
+
 // registerUndo teaches the audit log how to reverse each kind of change.
 func (s *Server) registerUndo() {
 	db := s.Store.DB
@@ -754,6 +770,9 @@ func (s *Server) registerUndo() {
 			MonitorID *int64 `json:"monitorId"`
 		}
 		json.Unmarshal(data, &d)
+		if err := s.newerThan(ctx, "services", d.ID, serviceReplaced); err != nil {
+			return err
+		}
 		// Entries from before name any monitor the card had, not only its own.
 		if d.MonitorID != nil && s.onlyOf(ctx, *d.MonitorID, d.ID) {
 			s.Engine.Delete(ctx, *d.MonitorID)
@@ -778,6 +797,11 @@ func (s *Server) registerUndo() {
 	}, func(ctx context.Context, data json.RawMessage) error {
 		var d serviceSnap
 		if err := json.Unmarshal(data, &d); err != nil {
+			return err
+		}
+		if cur, err := s.loadService(ctx, d.Service.ID); err == nil && cur.CreatedAt != d.Service.CreatedAt {
+			return fmt.Errorf(serviceReplaced, cur.Name)
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
 		if d.Monitor != nil {
@@ -839,6 +863,9 @@ func (s *Server) registerUndo() {
 				ID int64 `json:"id"`
 			}
 			json.Unmarshal(data, &d)
+			if err := s.newerThan(ctx, "services", d.ID, serviceReplaced); err != nil {
+				return err
+			}
 			_, err := s.setServiceArchived(ctx, d.ID, archived)
 			return err
 		})
@@ -853,6 +880,14 @@ func (s *Server) registerUndo() {
 		json.Unmarshal(data, &d)
 		if d.MonitorID != nil {
 			d.MonitorIDs = append(d.MonitorIDs, *d.MonitorID)
+		}
+		if err := s.newerThan(ctx, "services", d.ServiceID, serviceReplaced); err != nil {
+			return err
+		}
+		for _, id := range d.MonitorIDs {
+			if err := s.Engine.NewerThan(ctx, id, audit.RecordedAt(ctx)); err != nil {
+				return err
+			}
 		}
 		for i := len(d.MonitorIDs) - 1; i >= 0; i-- {
 			s.Engine.Delete(ctx, d.MonitorIDs[i])
@@ -877,6 +912,9 @@ func (s *Server) registerUndo() {
 			ID int64 `json:"id"`
 		}
 		json.Unmarshal(data, &d)
+		if err := s.Engine.NewerThan(ctx, d.ID, audit.RecordedAt(ctx)); err != nil {
+			return err
+		}
 		return s.Engine.Delete(ctx, d.ID)
 	})
 	s.Audit.HandleBack("monitor.restore", func(_ context.Context, data json.RawMessage) *audit.Undo {
@@ -929,6 +967,9 @@ func (s *Server) registerUndo() {
 			ID int64 `json:"id"`
 		}
 		json.Unmarshal(data, &d)
+		if err := s.newerThan(ctx, "maintenance", d.ID, "the maintenance window no longer exists and “%s” has its number now"); err != nil {
+			return err
+		}
 		_, err := s.Engine.CloseWindow(ctx, d.ID)
 		return err
 	})
