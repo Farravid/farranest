@@ -10,6 +10,7 @@ import (
 	"strconv"
 
 	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/auth"
 	"github.com/farravid/farranest/internal/knowledge"
 	"github.com/farravid/farranest/internal/l10n"
 	"github.com/farravid/farranest/internal/memory"
@@ -37,6 +38,11 @@ func (s *Server) notesList(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
+	if !c.has(auth.ScopeLogs) {
+		for i := range out {
+			out[i].Proof = ""
+		}
+	}
 	l10n.Keys(r, "symptom", "fix", "checked")
 	writeJSON(w, 200, out)
 }
@@ -47,7 +53,7 @@ func (s *Server) notesBrief(w http.ResponseWriter, r *http.Request, c *req) {
 		writeErr(w, 400, "bad_request", "Say which monitor: monitor=, with its id")
 		return
 	}
-	out, err := s.Memory.Brief(r.Context(), id, r.URL.Query().Get("symptom"))
+	out, err := s.Memory.Brief(r.Context(), id, r.URL.Query().Get("symptom"), c.has(auth.ScopeLogs))
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
 		return

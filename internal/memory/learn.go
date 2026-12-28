@@ -12,6 +12,7 @@ import (
 
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/redact"
 )
 
 // Agent and Mode are who writes the cause: the agent that fixes incidents.
@@ -40,12 +41,42 @@ func fixOf(title string) (key, text string) {
 	return strings.ToLower(key), did
 }
 
+// thingOf is what an action acted on: a unit, a guest, or a container only when
+// it is the one the monitor watches. The container of something it depends on is
+// left out: restarting gluetun says nothing about restarting its clients.
+func thingOf(params, config string) string {
+	var p struct {
+		ContainerID, Unit, Guest string
+		MachineID                int64
+	}
+	var c struct {
+		Type, Target string
+		MachineID    int64
+	}
+	json.Unmarshal([]byte(params), &p)
+	json.Unmarshal([]byte(config), &c)
+	switch {
+	case p.Unit != "":
+		return fmt.Sprintf("unit:%d:%s", p.MachineID, p.Unit)
+	case p.Guest != "":
+		return "guest:" + p.Guest
+	}
+	// On the hub's own host the monitor carries no machine.
+	machine, name, _ := strings.Cut(p.ContainerID, ":")
+	if c.Type == "docker" && name != "" && name == c.Target && (c.MachineID == 0 || machine == fmt.Sprint(c.MachineID)) {
+		return "container:" + p.ContainerID
+	}
+	return ""
+}
+
 type fixed struct {
 	incident, monitor int64
 	fixKey, fix       string
 	checked           string
 	symptomKey        string
 	symptom           string
+	thing             string // see thingOf
+	ended             bool
 	diagnosis         struct {
 		Cause    string   `json:"cause"`
 		Evidence []string `json:"evidence"`
@@ -55,11 +86,12 @@ type fixed struct {
 // load reads an action of the pilot on an incident. Not ok: it was on something
 // else (a finding, an update), which leaves no note.
 func (m *Memory) load(ctx context.Context, actionID int64) (f fixed, ok bool) {
-	var title, message string
+	var title, message, params, config string
 	var applied, verified sql.NullInt64
-	err := m.DB.QueryRowContext(ctx, `SELECT a.title, a.applied_at, a.verified_at, i.id, i.monitor_id, coalesce(nullif(i.message,''),i.cause,'')
+	err := m.DB.QueryRowContext(ctx, `SELECT a.title, a.applied_at, a.verified_at, i.id, i.monitor_id, coalesce(nullif(i.message,''),i.cause,''),
+			i.ended_at IS NOT NULL, a.params, coalesce((SELECT config FROM monitors WHERE id=i.monitor_id),'{}')
 		FROM pilot_actions a JOIN incidents i ON i.id=json_extract(a.params,'$.incidentId') WHERE a.id=?`, actionID).
-		Scan(&title, &applied, &verified, &f.incident, &f.monitor, &message)
+		Scan(&title, &applied, &verified, &f.incident, &f.monitor, &message, &f.ended, &params, &config)
 	if err != nil {
 		if !errors.Is(err, sql.ErrNoRows) {
 			m.warn("memory: action not read", err)
@@ -68,6 +100,7 @@ func (m *Memory) load(ctx context.Context, actionID int64) (f fixed, ok bool) {
 	}
 	f.fixKey, f.fix = fixOf(title)
 	f.symptomKey, f.symptom = symptomOf(message)
+	f.thing = thingOf(params, config)
 	f.checked = "Farranest checked that it worked"
 	if d := time.Duration(verified.Int64-applied.Int64) * time.Millisecond; applied.Valid && verified.Valid && d >= time.Minute {
 		f.checked = fmt.Sprintf("Farranest checked that it worked, %d min later", int(d.Minutes()))
@@ -82,58 +115,81 @@ func (m *Memory) diagnosed(ctx context.Context, f *fixed) {
 	json.Unmarshal([]byte(body), &f.diagnosis)
 }
 
+// known are the notes there already are on a problem. A person's own are theirs,
+// and so is the text of one they corrected for another fix.
+func (m *Memory) known(ctx context.Context, f fixed) ([]Note, error) {
+	return m.query(ctx, `n.monitor_id=? AND n.symptom_key=? AND n.symptom_key<>'' AND n.state IN ('active','doubtful') AND (n.text='' OR n.fix_key=?)
+		ORDER BY n.updated_at DESC, n.id DESC LIMIT 3`, f.monitor, f.symptomKey, f.fixKey)
+}
+
+// sameProblem finds the note with this fix and this cause. One without a cause
+// says nothing against it; another cause is another problem.
+func sameProblem(notes []Note, f fixed, cause string) *Note {
+	for i := range notes {
+		if n := &notes[i]; n.fixKey == f.fixKey && (n.Text != "" || cause == "" || n.Cause == "" || strings.EqualFold(n.Cause, cause)) {
+			return n
+		}
+	}
+	return nil
+}
+
 // Learn writes what a verified action fixed. It is the pilot's Verified.
 func (m *Memory) Learn(ctx context.Context, actionID int64) {
 	f, ok := m.load(ctx, actionID)
-	if !ok {
+	if !ok || !f.ended {
 		return
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	// A person's own notes are theirs, and so is the text of one they corrected
-	// for another fix.
-	before, err := m.query(ctx, `n.monitor_id=? AND n.symptom_key=? AND n.symptom_key<>'' AND n.state IN ('active','doubtful') AND (n.text='' OR n.fix_key=?)
-		ORDER BY n.updated_at DESC, n.id DESC LIMIT 3`, f.monitor, f.symptomKey, f.fixKey)
+	before, err := m.known(ctx, f)
 	if err != nil {
 		m.warn("memory: notes not read", err)
 		return
 	}
-	read := m.material(ctx, f.incident, before)
-	cause, proof, same := m.ask(ctx, f, before, read)
-	if same == 0 {
-		for _, n := range before {
-			if n.fixKey == f.fixKey {
-				same = n.ID
-				break
-			}
+	cause, proof, same := m.ask(ctx, f, before, m.material(ctx, f.incident, actionID, before))
+	if same == nil {
+		same = sameProblem(before, f, cause)
+	}
+	// The model takes its time: only from here on is anyone else kept waiting.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if same == nil {
+		if before, err = m.known(ctx, f); err != nil {
+			m.warn("memory: notes not read", err)
+			return
 		}
+		same = sameProblem(before, f, cause)
 	}
 	now := m.now().UnixMilli()
-	if same != 0 {
-		// An answer without a cause doesn't erase the one it had.
-		_, err = m.DB.ExecContext(ctx, `UPDATE notes SET proof=CASE WHEN ?2<>'' OR ?1<>'' THEN ?2 ELSE proof END, cause=CASE WHEN ?1<>'' THEN ?1 ELSE cause END,
-			fix_key=?3, fix=?4, checked=?5, symptom=?6, state='active', incident_id=?7, updated_at=?8 WHERE id=?9`,
-			cause, proof, f.fixKey, f.fix, f.checked, f.symptom, f.incident, now, same)
+	var res sql.Result
+	if same != nil {
+		// An answer without a cause doesn't erase the one it had. What a person did
+		// to the note since it was read stands.
+		res, err = m.DB.ExecContext(ctx, `UPDATE notes SET proof=CASE WHEN ?2<>'' OR ?1<>'' THEN ?2 ELSE proof END, cause=CASE WHEN ?1<>'' THEN ?1 ELSE cause END,
+			fix_key=?3, fix=?4, thing=?5, checked=?6, symptom=?7, state='active', incident_id=?8, updated_at=?9
+			WHERE id=?10 AND state=?11 AND updated_at=?12 AND text=?13`,
+			cause, proof, f.fixKey, f.fix, f.thing, f.checked, f.symptom, f.incident, now, same.ID, same.State, same.UpdatedAt.UnixMilli(), same.Text)
 	} else {
-		_, err = m.DB.ExecContext(ctx, `INSERT INTO notes(monitor_id,symptom_key,symptom,cause,proof,fix_key,fix,checked,origin,state,incident_id,created_at,updated_at)
-			VALUES(?,?,?,?,?,?,?,?,'agent','active',?,?,?)`, f.monitor, f.symptomKey, f.symptom, cause, proof, f.fixKey, f.fix, f.checked, f.incident, now, now)
+		res, err = m.DB.ExecContext(ctx, `INSERT INTO notes(monitor_id,symptom_key,symptom,cause,proof,fix_key,fix,thing,checked,origin,state,incident_id,created_at,updated_at)
+			VALUES(?,?,?,?,?,?,?,?,?,'agent','active',?,?,?)`, f.monitor, f.symptomKey, f.symptom, cause, proof, f.fixKey, f.fix, f.thing, f.checked, f.incident, now, now)
 	}
 	if err != nil {
 		m.warn("memory: note not written", err)
 		return
 	}
-	m.changed()
+	if n, _ := res.RowsAffected(); n > 0 {
+		m.changed()
+	}
 }
 
 // Failed puts in doubt the notes that proposed what has just failed. It is the
-// pilot's Unfixed.
+// pilot's Unfixed. The same fix for another symptom says nothing of this one, and
+// the words of a person are theirs.
 func (m *Memory) Failed(ctx context.Context, actionID int64) {
 	f, ok := m.load(ctx, actionID)
 	if !ok {
 		return
 	}
 	res, err := m.DB.ExecContext(ctx, `UPDATE notes SET state='doubtful', updated_at=? WHERE state='active' AND fix_key=?
-		AND id IN (SELECT note_id FROM note_uses WHERE incident_id=?)`, m.now().UnixMilli(), f.fixKey, f.incident)
+		AND symptom_key=? AND text='' AND id IN (SELECT note_id FROM note_uses WHERE incident_id=?)`, m.now().UnixMilli(), f.fixKey, f.symptomKey, f.incident)
 	if err != nil {
 		m.warn("memory: note not put in doubt", err)
 		return
@@ -162,11 +218,15 @@ func parse(s string) (a answer, err error) {
 
 // ask has the agent write the cause, and keeps of its answer what holds: see
 // causeOf and proofOf.
-func (m *Memory) ask(ctx context.Context, f fixed, before []Note, read string) (cause, proof string, same int64) {
+func (m *Memory) ask(ctx context.Context, f fixed, before []Note, read string) (cause, proof string, same *Note) {
 	outside := plain(read)
 	fallback := causeOf(f.diagnosis.Cause, outside)
 	if m.Agents == nil {
-		return fallback, "", 0
+		return fallback, "", nil
+	}
+	f.diagnosis.Cause = lines(f.diagnosis.Cause)
+	for i, e := range f.diagnosis.Evidence {
+		f.diagnosis.Evidence[i] = lines(e)
 	}
 	evidence, _ := json.Marshal(f.diagnosis)
 	var b strings.Builder
@@ -191,18 +251,18 @@ func (m *Memory) ask(ctx context.Context, f fixed, before []Note, read string) (
 			return clean(a.Cause, maxCause), nil
 		}})
 	if err != nil {
-		return fallback, "", 0
+		return fallback, "", nil
 	}
 	a, err := parse(rep.Text)
 	if err != nil {
-		return fallback, "", 0
+		return fallback, "", nil
 	}
 	if cause = causeOf(a.Cause, outside); cause == "" {
 		cause = fallback
 	}
-	for _, n := range before {
-		if n.ID == a.Same {
-			same = n.ID
+	for i := range before {
+		if before[i].ID == a.Same {
+			same = &before[i]
 		}
 	}
 	return cause, proofOf(a.Quote, outside), same
@@ -213,10 +273,11 @@ func (m *Memory) ask(ctx context.Context, f fixed, before []Note, read string) (
 const copied = 6
 
 // causeOf is the cause, or nothing if it repeats a stretch of what came from
-// outside: a log that dictates the note would get in that way.
+// outside: a log that dictates the note would get in that way. With nothing to
+// compare it with, there is no cause.
 func causeOf(cause, outside string) string {
-	cause = clean(cause, maxCause)
-	if strings.EqualFold(cause, "unknown") || talks.MatchString(cause) {
+	cause = quoted(cause, maxCause)
+	if outside == "" || strings.EqualFold(cause, "unknown") || talks.MatchString(cause) {
 		return ""
 	}
 	words := strings.Fields(plain(cause))
@@ -235,7 +296,7 @@ func proofOf(quote, outside string) string {
 	if len(p) < 8 || !strings.Contains(outside, p) || talks.MatchString(quote) {
 		return ""
 	}
-	return clean(quote, maxProof)
+	return quoted(quote, maxProof)
 }
 
 // talks is text addressed to an assistant. It is a second barrier: the first is
@@ -245,8 +306,21 @@ var talks = regexp.MustCompile(`(?i)\b(ignore|disregard|forget)\b.{0,30}\b(above
 // plain makes two copies of the same text equal: JSON inside JSON, spaces and
 // capitals differ.
 func plain(s string) string {
-	s = strings.NewReplacer(`\n`, " ", `\t`, " ", `\"`, `"`, `\\`, `\`, `\u003c`, "<", `\u003e`, ">", `\u0026`, "&").Replace(s)
-	return strings.ToLower(strings.Join(strings.Fields(s), " "))
+	return strings.ToLower(strings.Join(strings.Fields(escapes.Replace(s)), " "))
+}
+
+var escapes = strings.NewReplacer(`\n`, "\n", `\t`, "\t", `\"`, `"`, `\\`, `\`, `\u003c`, "<", `\u003e`, ">", `\u0026`, "&")
+
+// lines are the real lines of what was read, each without its secrets. A log
+// comes as JSON inside JSON, and what hides a secret looks at the whole line: a
+// quote that starts in the middle of one would show it.
+func lines(s string) string {
+	s = redact.Text(escapes.Replace(escapes.Replace(s)))
+	out := strings.Split(s, "\n")
+	for i := range out {
+		out[i] = redact.Text(out[i])
+	}
+	return strings.Join(out, "\n")
 }
 
 func tail(s string, n int) string {
@@ -257,11 +331,13 @@ func tail(s string, n int) string {
 }
 
 // material is what the agent read about an incident, without what the notes
-// already said: a cause that comes back from memory is not a copy of a log.
-func (m *Memory) material(ctx context.Context, incident int64, before []Note) string {
+// already said: a cause that comes back from memory is not a copy of a log. A
+// call on several incidents carries the first one's name, and the action it
+// asked for.
+func (m *Memory) material(ctx context.Context, incident, action int64, before []Note) string {
 	var b strings.Builder
 	rows, err := m.DB.QueryContext(ctx, `SELECT c.input, c.steps FROM agent_calls c JOIN agent_activity a ON a.id=c.activity_id
-		WHERE a.ref=? AND a.mode<>? ORDER BY a.id`, fmt.Sprintf("incident:%d", incident), Mode)
+		WHERE (a.ref=? OR ?<>0 AND a.action_id=?) AND a.mode<>? ORDER BY a.id`, fmt.Sprintf("incident:%d", incident), action, action, Mode)
 	if err != nil {
 		return ""
 	}
@@ -282,7 +358,7 @@ func (m *Memory) material(ctx context.Context, incident int64, before []Note) st
 			}
 		}
 	}
-	out := b.String()
+	out := lines(b.String())
 	for _, n := range before {
 		for _, known := range []string{n.Cause, n.Proof} {
 			if known != "" {

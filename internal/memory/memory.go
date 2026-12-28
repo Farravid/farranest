@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -40,7 +41,7 @@ const (
 	maxCause   = 140
 	maxProof   = 120
 	maxFix     = 100
-	maxChecked = 80
+	maxChecked = 50
 )
 
 var (
@@ -83,6 +84,7 @@ type Note struct {
 	Uses        int        `json:"uses"`
 
 	symptomKey, fixKey string
+	thing              string // see thingOf
 }
 
 // Body is the note in words.
@@ -97,7 +99,9 @@ func (n *Note) Body() string {
 		}
 	}
 	line("Symptom", n.Symptom)
-	line("Cause", n.Cause)
+	if n.Cause != "" {
+		line("Cause (the agent's guess, not checked)", "“"+n.Cause+"”")
+	}
 	if n.Proof != "" {
 		line("Log quote", "“"+n.Proof+"”")
 	}
@@ -107,7 +111,7 @@ func (n *Note) Body() string {
 }
 
 const columns = `n.id, n.monitor_id, coalesce((SELECT json_extract(m.config,'$.name') FROM monitors m WHERE m.id=n.monitor_id),''),
-	n.symptom, n.cause, n.proof, n.fix, n.checked, n.text, n.origin, n.state, n.incident_id, n.created_at, n.updated_at, n.used_at, n.uses, n.symptom_key, n.fix_key`
+	n.symptom, n.cause, n.proof, n.fix, n.checked, n.text, n.origin, n.state, n.incident_id, n.created_at, n.updated_at, n.used_at, n.uses, n.symptom_key, n.fix_key, n.thing`
 
 func (m *Memory) query(ctx context.Context, where string, args ...any) ([]Note, error) {
 	rows, err := m.DB.QueryContext(ctx, `SELECT `+columns+` FROM notes n WHERE `+where, args...)
@@ -121,7 +125,7 @@ func (m *Memory) query(ctx context.Context, where string, args ...any) ([]Note, 
 		var created, updated int64
 		var used *int64
 		if err := rows.Scan(&n.ID, &n.MonitorID, &n.MonitorName, &n.Symptom, &n.Cause, &n.Proof, &n.Fix, &n.Checked, &n.Text,
-			&n.Origin, &n.State, &n.IncidentID, &created, &updated, &used, &n.Uses, &n.symptomKey, &n.fixKey); err != nil {
+			&n.Origin, &n.State, &n.IncidentID, &created, &updated, &used, &n.Uses, &n.symptomKey, &n.fixKey, &n.thing); err != nil {
 			return nil, err
 		}
 		n.CreatedAt, n.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
@@ -245,8 +249,8 @@ type Hint struct {
 
 // Brief is what is known about a monitor that shows this symptom (the text of
 // its check): up to two notes of its own and one of another monitor with the
-// same symptom.
-func (m *Memory) Brief(ctx context.Context, monitorID int64, symptom string) ([]Hint, error) {
+// same symptom. Without logs, whoever asks may not read them: no quotes.
+func (m *Memory) Brief(ctx context.Context, monitorID int64, symptom string, logs bool) ([]Hint, error) {
 	key, _ := symptomOf(symptom)
 	own, err := m.query(ctx, `n.monitor_id=? AND n.state='active' AND n.gone_at IS NULL
 		ORDER BY n.symptom_key=? DESC, n.origin='person' DESC, n.updated_at DESC, n.id DESC LIMIT 2`, monitorID, key)
@@ -254,18 +258,22 @@ func (m *Memory) Brief(ctx context.Context, monitorID int64, symptom string) ([]
 		return nil, err
 	}
 	var others []Note
-	if known(key) {
+	if classed(key) {
 		if others, err = m.query(ctx, `n.monitor_id<>? AND n.symptom_key=? AND n.state='active' AND n.gone_at IS NULL
 			ORDER BY n.updated_at DESC, n.id DESC LIMIT 1`, monitorID, key); err != nil {
 			return nil, err
 		}
 	}
 	out := []Hint{}
-	for _, n := range own {
-		out = append(out, Hint{ID: n.ID, At: n.UpdatedAt, Text: n.Body()})
-	}
-	for _, n := range others {
-		out = append(out, Hint{ID: n.ID, At: n.UpdatedAt, About: n.MonitorName, Text: n.Body()})
+	for i, n := range append(own, others...) {
+		if !logs {
+			n.Proof = ""
+		}
+		h := Hint{ID: n.ID, At: n.UpdatedAt, Text: n.Body()}
+		if i >= len(own) {
+			h.About = quoted(n.MonitorName, 60)
+		}
+		out = append(out, h)
 	}
 	return out, nil
 }
@@ -350,12 +358,29 @@ func person(text string) (string, error) {
 	return text, nil
 }
 
-// clean makes one line of text from outside, without its secrets.
+// labels are the names of a note's fields where they could pass for one.
+var labels = regexp.MustCompile(`(?i)\b(symptom|cause(?:\s*\([^)]*\))?|log quote|done|checked)\s*[:：∶꞉]`)
+
+// clean makes one line of text from outside, without its secrets and without
+// what separates or names the fields of a note (the diagnosis joins them with
+// "|"): a log cannot open a field of its own.
 func clean(s string, limit int) string {
 	s = redact.Text(s)
 	s = strings.Join(strings.FieldsFunc(s, func(c rune) bool { return unicode.IsSpace(c) || !unicode.IsPrint(c) }), " ")
+	s = strings.NewReplacer("|", "/", "¦", "/", "｜", "/", "│", "/").Replace(s)
+	s = labels.ReplaceAllString(s, "$1 -")
 	if r := []rune(s); len(r) > limit {
 		s = strings.TrimSpace(string(r[:limit-1])) + "…"
 	}
 	return s
+}
+
+// quoted is clean for what goes between quotes: nothing in it closes them.
+func quoted(s string, limit int) string {
+	return strings.Map(func(c rune) rune {
+		if c == '"' || c == '＂' || unicode.In(c, unicode.Pi, unicode.Pf) {
+			return '\''
+		}
+		return c
+	}, clean(s, limit))
 }

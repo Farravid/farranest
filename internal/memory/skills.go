@@ -11,7 +11,7 @@ import (
 // LearnedPrefix starts the name of a skill learned from notes.
 const LearnedPrefix = "learned-"
 
-// sameOn is on how many monitors the same fix must have worked.
+// sameOn is on how many containers, units or guests the same fix must have worked.
 const sameOn = 3
 
 // Learned is a skill the notes add up to, for a person to approve.
@@ -33,13 +33,17 @@ var ways = []struct{ prefix, name, do string }{
 // Skills are the ones no person has decided about yet. The text is all code: no
 // cause, quote or name of a note goes into what the agents take as guidance.
 func (m *Memory) Skills(ctx context.Context) ([]Learned, error) {
-	notes, err := m.query(ctx, `n.state='active' AND n.origin='agent' AND n.gone_at IS NULL ORDER BY n.monitor_id`)
+	notes, err := m.query(ctx, `n.thing<>'' AND n.state='active' AND n.origin='agent' AND n.gone_at IS NULL ORDER BY n.monitor_id`)
 	if err != nil {
 		return nil, err
 	}
 	type group struct{ symptom, way int }
 	on := map[group][]string{}
-	last := map[group]int64{}
+	type done struct {
+		group
+		thing string
+	}
+	seen := map[done]bool{}
 	for _, n := range notes {
 		s := slices.IndexFunc(symptoms, func(s struct {
 			key, text string
@@ -49,10 +53,10 @@ func (m *Memory) Skills(ctx context.Context) ([]Learned, error) {
 		})
 		w := slices.IndexFunc(ways, func(w struct{ prefix, name, do string }) bool { return strings.HasPrefix(n.fixKey, w.prefix) })
 		g := group{s, w}
-		if s < 0 || w < 0 || last[g] == n.MonitorID {
+		if s < 0 || w < 0 || seen[done{g, n.thing}] {
 			continue
 		}
-		last[g] = n.MonitorID
+		seen[done{g, n.thing}] = true
 		on[g] = append(on[g], n.MonitorName)
 	}
 	out := []Learned{}

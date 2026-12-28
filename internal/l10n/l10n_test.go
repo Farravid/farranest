@@ -314,6 +314,12 @@ func TestPilotTitles(t *testing.T) {
 		// English titles quote with “ ”; rows stored with straight quotes still translate.
 		"Give Ollama the icon “ollama” and the group “Local AI”": "Poner a Ollama icono «ollama» y grupo «Local AI»",
 		"Give Ollama the icon 'ollama' and the group 'Local AI'": "Poner a Ollama icono «ollama» y grupo «Local AI»",
+		// What a person did, inside a note of the memory.
+		"A person did: Restarted app.service":                    "Lo hizo una persona: Reinició app.service",
+		"A person did: Launched runbook 'Restart app'":           "Lo hizo una persona: Lanzó el runbook «Restart app»",
+		"A person did: Monitor “App” edited":                     "Lo hizo una persona: Comprobación «App» editada",
+		"A person did: Proxmox guest “nas” started":              "Lo hizo una persona: Máquina de Proxmox «nas» encendida",
+		"A person did: Updates “app” from 1.2 to 1.3 (in place)": "Lo hizo una persona: Actualiza «app» de 1.2 a 1.3 (en el sitio)",
 		"Maintenance window “Library migration” scheduled":       "Ventana de mantenimiento «Library migration» programada",
 	} {
 		if got := Translate(ES, in); got != want {

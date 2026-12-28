@@ -1856,16 +1856,28 @@ diagnosis. The resource of a note is the incident's monitor.
 - **Who writes what**: the pilot calls `Learn` when it verifies an action by code. Code
   writes the symptom (`symptomOf`), the fix and the check. The watchdog's profile in
   mode `note` gives only the cause, a log quote, and which existing note is the same
-  problem. A quote that is not in what was read is dropped. Without AI, the cause
-  is the one of the saved diagnosis.
+  problem. A quote that is not in what was read is dropped, and so is a cause when
+  nothing was read. Without AI, the cause is the one of the saved diagnosis. The
+  incident must be closed. The model answers without the lock, so the update of an
+  existing note only applies if nobody changed it meanwhile.
+- **Which note**: same monitor, symptom and fix, and the same cause. Another cause is
+  another note.
+- **Outside text**: `material` hides the secrets line by line before the model and the
+  search of the quote see it. `clean` and `quoted` keep a quote, a cause or a name from
+  closing its field or opening another. The cause is shown as the agent's guess.
+  Without the `logs` scope, `/notes`, `/notes/brief` and `/diagnose` leave the quote out.
 - **Fixed by a person**: `Sweep` finds closed incidents with an audited action of a
-  person and leaves a `proposed` note. A discarded one stays as a hidden row, so the
+  person in their last 30 minutes, which ended well if it was a runbook or an update,
+  and leaves a `proposed` note. A discarded one stays as a hidden row, so the
   incident is not proposed again.
 - **In doubt**: `note_uses` says which notes the diagnosis of an incident carried.
-  When an action fails, `Failed` marks as `doubtful` those with the same `fix_key`.
+  When an action fails, `Failed` marks as `doubtful` those with the same `fix_key` and
+  `symptom_key`, except the ones a person corrected.
   A later verified fix puts the note back in use.
-- **Learned skills**: `Skills` groups the notes in use by symptom and kind of fix. Three
-  monitors make a proposal, whose text is all code: no cause, quote or name of a note.
+- **Learned skills**: `Skills` groups the notes in use by symptom and kind of fix. `thing`
+  is what was fixed: a unit, a guest, or a container if it is the monitor's own. Three
+  different ones make a proposal; a restarted dependency (gluetun) has no `thing` and
+  does not count. The text is all code: no cause, quote or name of a note.
   An approved one is an own skill named `learned-*`.
 - **Trust**: routes that write are `.person()`, and no tool writes notes. The pilot
   never reads them, so a note cannot change the class or the policy of an action.

@@ -61,7 +61,7 @@ func (h *remembering) Do(ctx context.Context, c caller.Caller, method, path stri
 		return answer(rep)
 	case p == "/notes/brief":
 		id, _ := strconv.ParseInt(u.Query().Get("monitor"), 10, 64)
-		hints, err := h.mem.Brief(ctx, id, u.Query().Get("symptom"))
+		hints, err := h.mem.Brief(ctx, id, u.Query().Get("symptom"), true)
 		if err != nil {
 			return 500, nil, err
 		}
@@ -178,6 +178,7 @@ func TestTheSecondTime(t *testing.T) {
 	if action == 0 || state != "verifying" || first != 4 {
 		t.Fatalf("action %d (%s) in %d calls", action, state, first)
 	}
+	s.DB.Exec(`UPDATE incidents SET ended_at=started_at+60000`)
 	s.mem.Learn(ctx, action)
 	n := s.note()
 	if n.Fix != "Restarted sonarr" || n.Symptom != "The container is stopped" || strings.Contains(n.Body(), "sonarr-data") {

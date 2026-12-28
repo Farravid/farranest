@@ -8,6 +8,7 @@ CREATE TABLE notes (
   proof TEXT NOT NULL DEFAULT '',          -- a quote of a log, redacted
   fix_key TEXT NOT NULL DEFAULT '',
   fix TEXT NOT NULL DEFAULT '',
+  thing TEXT NOT NULL DEFAULT '',          -- the monitor's own container, a unit or a guest, when the fix acted on one
   checked TEXT NOT NULL DEFAULT '',
   text TEXT NOT NULL DEFAULT '',           -- a person's own words, in place of the fields
   origin TEXT NOT NULL CHECK (origin IN ('agent','person')),

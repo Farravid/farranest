@@ -34,7 +34,7 @@ func symptomOf(message string) (key, text string) {
 			return s.key, s.text
 		}
 	}
-	said := clean(message, maxSymptom-20)
+	said := quoted(message, maxSymptom-20)
 	if said == "" {
 		return other, "Its check fails"
 	}
@@ -43,5 +43,5 @@ func symptomOf(message string) (key, text string) {
 
 var digits = regexp.MustCompile(`\d+`)
 
-// known says that the class means the same on any monitor.
-func known(key string) bool { return key != "" && !strings.HasPrefix(key, other) }
+// classed says that the class means the same on any monitor.
+func classed(key string) bool { return key != "" && !strings.HasPrefix(key, other) }
