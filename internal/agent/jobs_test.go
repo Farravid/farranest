@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -322,7 +323,8 @@ func TestSystemdJobsAndRunCommand(t *testing.T) {
 		},
 		Journal: func(_ context.Context, args ...string) ([]byte, error) {
 			last := args[len(args)-1]
-			if args[len(args)-2] != "backup-photos.service" {
+			// Without --all journalctl gives null for a field over 4096 bytes.
+			if args[len(args)-2] != "backup-photos.service" || !slices.Contains(args, "--all") {
 				t.Errorf("journalctl arguments: %v", args)
 			}
 			if strings.HasPrefix(last, "--after-cursor=") {

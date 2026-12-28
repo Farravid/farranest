@@ -416,7 +416,7 @@ func (j *Jobs) unitJob(ctx context.Context, now time.Time, t timerInfo, kind str
 		j.units[t.Service] = uj
 	}
 	j.mu.Unlock()
-	args := []string{"--no-pager", "-o", "json", "-u", t.Service}
+	args := []string{"--no-pager", "--all", "-o", "json", "-u", t.Service}
 	if uj.cursor != "" && journalCursor.MatchString(uj.cursor) {
 		args = append(args, "--after-cursor="+uj.cursor)
 	} else {
