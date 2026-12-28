@@ -5,7 +5,9 @@ package agent
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 )
 
 // rootRunner: the copies run as a one-off systemd unit, Linux only.
@@ -22,4 +24,17 @@ func openedAt(f *os.File, real string) bool {
 	}
 	st, err := f.Stat()
 	return err == nil && os.SameFile(at, st)
+}
+
+func pathBytes(p string) int64 {
+	var n int64
+	filepath.WalkDir(p, func(_ string, d fs.DirEntry, err error) error {
+		if err == nil && d.Type().IsRegular() {
+			if i, err := d.Info(); err == nil {
+				n += i.Size()
+			}
+		}
+		return nil
+	})
+	return n
 }
