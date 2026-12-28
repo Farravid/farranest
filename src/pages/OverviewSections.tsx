@@ -471,7 +471,7 @@ export function WaitingForYou({ focus }: { focus?: number }) {
                 })}
               </ul>
             )}
-            <More limit={4} n={cards.length} shown={shown.length} open={all} onToggle={() => setAll((v) => !v)} />
+            <More limit={3} n={cards.length} shown={shown.length} open={all} onToggle={() => setAll((v) => !v)} />
             {added.length > 0 && (
               <div className="ov-added">
                 <div className="ov-added__head">
