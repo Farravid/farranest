@@ -242,7 +242,7 @@ func (r *Runner) restartFor(ctx context.Context, c caller.Caller, target string)
 		}
 	}
 	if len(ids) > 0 {
-		rb.Steps = append(rb.Steps, Step{Maintenance: &MaintenanceStep{Monitors: names, IDs: ids, Minutes: 3}})
+		rb.Steps = append(rb.Steps, Step{Maintenance: &MaintenanceStep{Monitors: names, IDs: ids, Minutes: 3 * len(group)}})
 	}
 	for _, g := range group {
 		rb.Steps = append(rb.Steps,

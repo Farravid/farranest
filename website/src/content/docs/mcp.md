@@ -76,7 +76,7 @@ Fields that come from outside (logs, container names, messages) are marked in `_
 
 ## Runbooks
 
-There is one runbook, `restart`, so an AI never needs a shell. It works for any container and runs with a `target` (`<machineId>:<name>`, or the name if there is only one). It opens a 3-minute maintenance window, restarts, waits until the container is healthy, restarts the containers that depend on its network (those behind a VPN container such as gluetun) and checks their monitors. No step deletes anything.
+There is one runbook, `restart`, so an AI never needs a shell. It works for any container and runs with a `target` (`<machineId>:<name>`, or the name if there is only one). It opens a maintenance window of 3 minutes for each container it restarts, restarts, waits until the container is healthy, restarts the containers that depend on its network (those behind a VPN container such as gluetun) and checks their monitors. No step deletes anything.
 
 Run it from the API (`POST /api/v1/runbooks/restart/run`, with `dryRun` to simulate) or from MCP (`run_runbook`), with the permissions of whoever starts it. Each run is stored step by step and in the audit log.
 

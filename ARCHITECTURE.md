@@ -1822,7 +1822,7 @@ container in the inventory. Custom recipes were removed: fixed steps are what
 tasks are for.
 
 - `target` is `<machineId>:<name>` (or the name if only one machine has it).
-  Steps are built at start: 3 min maintenance for its monitors → restart → wait
+  Steps are built at start: 3 min of maintenance per container for its monitors → restart → wait
   healthy (120 s) → restart and wait, one by one, the running containers of the
   same machine that use its network (`network_mode: container:`/`service:`) →
   close maintenance and verify (180 s). Unknown or ambiguous targets get 400
