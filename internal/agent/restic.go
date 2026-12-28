@@ -506,3 +506,12 @@ func unitArgv(r resticRun) []string {
 	}
 	return argv
 }
+
+func firstArg(a []string) string {
+	for _, s := range a {
+		if !strings.HasPrefix(s, "-") && !strings.Contains(s, "=") {
+			return s
+		}
+	}
+	return ""
+}

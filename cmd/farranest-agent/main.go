@@ -34,6 +34,13 @@ func main() {
 	case "version":
 		fmt.Println(version)
 		return
+	case "install", "uninstall":
+		// The Windows service (install.ps1 runs it).
+		if err := service(cmd); err != nil {
+			fmt.Fprintln(os.Stderr, "farranest-agent:", err)
+			os.Exit(1)
+		}
+		return
 	case "app-data":
 		// Run by the agent itself as root, in a one-off unit (snapshot.go).
 		if err := agent.AppData(fs.Args(), os.Stdout); err != nil {
@@ -94,14 +101,15 @@ func main() {
 		}
 		return
 	}
+	log := slog.New(slog.NewTextHandler(logOutput(), nil))
 	cfg, err := agent.LoadConfig(*cfgPath)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "farranest-agent:", err)
+		log.Error("could not read the configuration", "err", err)
 		os.Exit(1)
 	}
 	st, err := agent.LoadState(cfg.StateDir)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "farranest-agent:", err)
+		log.Error("could not read the identity", "err", err)
 		os.Exit(1)
 	}
 	switch cmd {
@@ -110,14 +118,20 @@ func main() {
 	case "polkit":
 		fmt.Print(agent.PolkitRules(cfg, "farranest-agent"))
 	case "run":
-		log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 		a := agent.New(cfg, st, log, version)
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		log.Info("farranest-agent", "version", version, "fingerprint", st.Fingerprint())
+		if isService() {
+			if err := runService(a); err != nil {
+				log.Error("the service stopped", "err", err)
+				os.Exit(1)
+			}
+			return
+		}
 		a.Run(ctx)
 	default:
-		fmt.Fprintln(os.Stderr, "uso: farranest-agent [run|fingerprint|polkit|smart|jobs|packages|tasks|restic|version] [-config RUTA]")
+		fmt.Fprintln(os.Stderr, "uso: farranest-agent [run|fingerprint|polkit|smart|jobs|packages|tasks|restic|install|uninstall|version] [-config RUTA]")
 		os.Exit(2)
 	}
 }

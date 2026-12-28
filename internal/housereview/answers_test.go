@@ -56,6 +56,18 @@ func TestUnreadIsTold(t *testing.T) {
 	}
 }
 
+// The agent for Windows never reads logs: that is not something left unread.
+func TestWindowsLogsAreNotMissed(t *testing.T) {
+	f := newFixture(t)
+	f.house.Machines = append(f.house.Machines, fleet.Machine{ID: 2, Name: "study", Status: "up", Look: "unsupported", MonitorID: 2, Disks: f.house.Machines[0].Disks})
+	for _, u := range f.review().Unread {
+		// Its disk is new and has no history yet: that one is right.
+		if u.Machine == "study" && !slices.Equal(u.Kinds, []string{"disk_fills"}) {
+			t.Errorf("unread: %+v", u)
+		}
+	}
+}
+
 // A finding doesn't end because its check stopped seeing it.
 func TestOnlyWhatIsFixedEnds(t *testing.T) {
 	still := func(f *fixture, id string) {

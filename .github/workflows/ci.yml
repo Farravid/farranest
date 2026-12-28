@@ -47,6 +47,26 @@ jobs:
           go test -c -o /tmp/agent.test ./internal/agent
           cd internal/agent && sudo FARRANEST_TEST_ROOT=1 /tmp/agent.test -test.v -test.run '^TestAppData(KeepsOwners|MountPoints|MountChanges|ImmutableFolder)$'
 
+  # The agent for Windows. The hub is not built for Windows, so not ./... here.
+  windows-agent:
+    runs-on: windows-2025
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go vet ./cmd/farranest-agent ./internal/agent ./internal/agentproto
+      - run: go test -v -run Windows ./internal/agent
+      - run: go test ./internal/agentproto
+      - run: go build -trimpath -o farranest-agent-windows-amd64.exe ./cmd/farranest-agent
+      - name: Install, update and uninstall it as a service
+        shell: powershell
+        run: .github/e2e/windows-agent.ps1 -Binary farranest-agent-windows-amd64.exe
+
   web:
     runs-on: ubuntu-24.04
     permissions:

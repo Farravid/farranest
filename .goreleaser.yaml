@@ -11,15 +11,18 @@ builds:
     binary: farranest-agent
     # purego loads NVML at run time, so no cgo: arm64 cross-compiles anywhere.
     env: [CGO_ENABLED=0]
-    goos: [linux]
+    goos: [linux, windows]
     goarch: [amd64, arm64]
+    ignore:
+      - {goos: windows, goarch: arm64}
     flags: [-trimpath]
     ldflags: ["-s -w -X main.version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:
   # Bare binaries with fixed names: install.sh fetches
-  # releases/latest/download/farranest-agent-linux-<arch>.
+  # releases/latest/download/farranest-agent-linux-<arch>, and install.ps1
+  # farranest-agent-windows-amd64.exe (GoReleaser adds the .exe).
   - formats: [binary]
     name_template: "farranest-agent-{{ .Os }}-{{ .Arch }}"
 

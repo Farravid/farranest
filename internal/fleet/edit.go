@@ -28,6 +28,8 @@ const (
 // true in its agent.yml, or it has no compose.roots.
 func (m *mstate) edit() string {
 	switch {
+	case m.measuresOnly():
+		return checksUnsupported
 	case slices.Contains(m.features, agentproto.FeatureEditOff):
 		return checksDisabled
 	case m.peer == nil && (len(m.features) == 0 || slices.Contains(m.features, agentproto.FeatureEdit)):
@@ -49,6 +51,8 @@ func edit[T any](ctx context.Context, f *Fleet, id int64, wait time.Duration, na
 	p, state := m.peer, m.edit()
 	f.mu.Unlock()
 	switch {
+	case state == checksUnsupported:
+		return out, ErrMeasureOnly
 	case state == checksDisabled:
 		return out, ErrEditOff
 	case state == checksOld:

@@ -86,7 +86,9 @@ The first start of version 1.0 re-encrypts the secrets of earlier versions in th
 
 ## agent.yml
 
-Each machine's owner decides it; Farranest cannot change it. The full example is `deploy/agent/agent.example.yml`.
+Each machine's owner decides it; Farranest cannot change it. It is `/etc/farranest/agent.yml` on Linux and `C:\Program Files\Farranest\data\agent.yml` on Windows. The full example is `deploy/agent/agent.example.yml`.
+
+On Windows only `hub`, `hubKey`, `token`, `name`, `power`, `stateDir` and `interval` have any effect, because the agent [only measures](../install/#on-a-windows-machine).
 
 | Key | Default | What it does |
 |---|---|---|
@@ -96,7 +98,7 @@ Each machine's owner decides it; Farranest cannot change it. The full example is
 | `token` | none | One-time enrollment token. |
 | `name` | hostname | Name Farranest shows. |
 | `power` | `auto` | `auto`, `always` (silence raises an alert) or `intermittent` (being off is normal). `auto` decides from the chassis: laptops and desktops are intermittent. |
-| `stateDir` | `/var/lib/farranest-agent` | The agent's identity. |
+| `stateDir` | `/var/lib/farranest-agent`; on Windows, `state` next to `agent.yml` | The agent's identity. |
 | `interval` | `30` | Seconds between reports. |
 | `allow.look` | `true` | Lets Farranest [look inside this machine](../security/#what-farranest-reads-inside-a-machine) to find out why something fails: logs, processes, disks, units, ports and the configuration files of apps. It only reads, and the agent hides the secrets it recognises. `false` refuses all of it. |
 | `allow.edit` | `false` | Lets Farranest [change the compose file, `.env` and configuration files of apps](../security/#changing-an-apps-files) in the folders of `compose.roots`, and bring the app up again. It needs `allow.look`, and [some setup on the machine](../install/#changing-the-apps-files). |

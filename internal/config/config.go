@@ -46,7 +46,8 @@ type Config struct {
 	// listens: it renders the homelab map's diagrams.
 	ArchifySocket string
 	// AgentDist holds the agent binaries the hub offers for download
-	// (farranest-agent-linux-amd64, farranest-agent-linux-arm64).
+	// (farranest-agent-linux-amd64, farranest-agent-linux-arm64 and
+	// farranest-agent-windows-amd64.exe).
 	AgentDist string
 	// ReadOnly (FARRANEST_READ_ONLY): Farranest watches but never acts on the homelab.
 	// No restart, stop, prune, update or real runbook run, whoever asks

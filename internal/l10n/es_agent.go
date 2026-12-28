@@ -222,6 +222,7 @@ func init() {
 		"the schedule is missing":                                                            "falta el horario",
 		"the script is empty":                                                                "el script está vacío",
 		"the service has no ExecStart":                                                       "el servicio no tiene ExecStart",
+		"the agent for Windows only measures: it does nothing else on this machine":          "el agente para Windows solo mide: no hace nada más en esta máquina",
 		"the timer also had: %s (the task uses only '%s')":                                   "el timer tenía también: %s (la tarea usa solo «%s»)",
 		"the timer had %s=%s (Farranest uses its own values)":                                "el timer tenía %s=%s (Farranest usa sus valores)",
 		"the title cannot contain line breaks, control characters or '\\'":                   "el título no puede llevar saltos de línea, caracteres de control ni «\\»",

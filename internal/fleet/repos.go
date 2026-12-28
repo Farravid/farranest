@@ -127,8 +127,12 @@ func validateRepo(in RepoInput) error {
 }
 
 func (f *Fleet) CreateRepo(ctx context.Context, in RepoInput, actor string) (Repo, error) {
-	if _, ok := f.approvedMachine(in.MachineID); !ok {
+	name, ok := f.approvedMachine(in.MachineID)
+	if !ok {
 		return Repo{}, sql.ErrNoRows
+	}
+	if f.measuresOnly(in.MachineID) {
+		return Repo{}, ErrTaskInvalid{fmt.Sprintf(windowsNoTasks, name)}
 	}
 	if in.Options == nil {
 		in.Options = []string{}
@@ -181,6 +185,9 @@ func (f *Fleet) InitRepo(ctx context.Context, in InitRepoInput, actor string) (R
 		return Repo{}, err
 	}
 	if name, ok := f.hasFeature(in.MachineID, agentproto.FeatureResticInit); !ok {
+		if f.measuresOnly(in.MachineID) {
+			return Repo{}, ErrTaskInvalid{fmt.Sprintf(windowsNoTasks, name)}
+		}
 		return Repo{}, ErrTaskInvalid{fmt.Sprintf("The agent of %s cannot create repositories (it is older, or has not connected since Farranest started): update it with install.sh and try again", name)}
 	}
 	// Checked here so that a lost connection below always means that the

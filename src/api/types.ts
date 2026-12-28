@@ -579,8 +579,8 @@ export interface Gpu {
   stale: boolean
 }
 
-/** disabled: not allowed in its agent.yml. old: the agent doesn't know how. */
-export type MachineChecks = 'ready' | 'disabled' | 'old' | 'offline'
+/** disabled: not allowed in its agent.yml. old: the agent doesn't know how. unsupported: the agent for Windows, which only measures. */
+export type MachineChecks = 'ready' | 'disabled' | 'old' | 'unsupported' | 'offline'
 
 export interface Machine {
   id: number
@@ -743,9 +743,9 @@ export interface MetricSeries {
 export interface Enrollment {
   token: string
   expiresAt: string
-  // The public URL is http://: commands.linux expects install.sh fetched by hand.
+  // The public URL is http://: commands.linux and windows expect the script fetched by hand.
   insecure?: boolean
-  commands: { linux: string; compose: string }
+  commands: { linux: string; windows: string; compose: string }
 }
 
 // ---------- Phase 3: API, MCP, runbooks, approvals (ARCHITECTURE.md, «API») ----------

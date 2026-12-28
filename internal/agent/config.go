@@ -14,7 +14,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Config is /etc/farranest/agent.yml. The
+// Config is /etc/farranest/agent.yml (data\agent.yml next to the program on
+// Windows, where only hub, hubKey, token, name, power and interval count). The
 // hub can't change it: what this machine allows is decided here, by its owner.
 type Config struct {
 	// Hub is the hub's address (https://farranest.home.arpa); Socket the local hub
@@ -91,7 +92,23 @@ type Config struct {
 	Interval int `yaml:"interval"` // seconds between reports; default 30
 }
 
-func DefaultPath() string { return "/etc/farranest/agent.yml" }
+func DefaultPath() string {
+	if runtime.GOOS == "windows" {
+		return filepath.Join(windowsData(), "agent.yml")
+	}
+	return "/etc/farranest/agent.yml"
+}
+
+// windowsData is the folder of the configuration and the identity: inside the
+// program's own, in Program Files. In ProgramData any user could create it
+// first and own what is in it.
+func windowsData() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "data"
+	}
+	return filepath.Join(filepath.Dir(exe), "data")
+}
 
 func LoadConfig(p string) (*Config, error) {
 	c := &Config{}
@@ -123,6 +140,9 @@ func (c *Config) applyEnv() {
 func (c *Config) applyDefaults() {
 	if c.StateDir == "" {
 		c.StateDir = "/var/lib/farranest-agent"
+		if runtime.GOOS == "windows" {
+			c.StateDir = filepath.Join(windowsData(), "state")
+		}
 	}
 	if c.Socket == "" && runtime.GOOS == "linux" {
 		c.Socket = "/run/farranest/agent.sock"

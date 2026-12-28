@@ -127,6 +127,9 @@ func (f *Fleet) Packages() []PackagesView {
 	defer f.mu.Unlock()
 	out := []PackagesView{}
 	for _, m := range f.sortedLocked() {
+		if m.measuresOnly() {
+			continue // its agent never reports packages
+		}
 		out = append(out, f.packagesViewLocked(m, jobs, now))
 	}
 	return out

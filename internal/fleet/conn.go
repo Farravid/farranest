@@ -679,11 +679,12 @@ type Enrollment struct {
 	Token     string    `json:"token"`
 	ExpiresAt time.Time `json:"expiresAt"`
 	HubKey    string    `json:"hubKey"`
-	// Insecure: the public URL is http://, so Commands.Linux runs a script
-	// the person downloaded by hand instead of piping it from the hub.
+	// Insecure: the public URL is http://, so Commands.Linux and Windows run a
+	// script the person downloaded by hand instead of piping it from the hub.
 	Insecure bool `json:"insecure,omitempty"`
 	Commands struct {
 		Linux   string `json:"linux"`
+		Windows string `json:"windows"` // PowerShell, as administrator
 		Compose string `json:"compose"`
 	} `json:"commands"`
 }
@@ -711,11 +712,14 @@ func (f *Fleet) Enroll(ctx context.Context, actor, publicURL string) (Enrollment
 		// install.sh, which runs as root: no pipe, the person fetches the
 		// script by a trusted route (the UI says how).
 		e.Insecure = true
+		e.Commands.Windows = `powershell -ExecutionPolicy Bypass -File .\install.ps1`
 		e.Commands.Linux = fmt.Sprintf("sudo sh install.sh --hub %s --hub-key %s --token %s", hub, e.HubKey, tok)
 	} else {
+		e.Commands.Windows = fmt.Sprintf("& ([scriptblock]::Create((irm %s/api/v1/agent/install.ps1)))", hub)
 		e.Commands.Linux = fmt.Sprintf("curl -fsSL %s/api/v1/agent/install.sh | sudo sh -s -- --hub %s --hub-key %s --token %s", hub, hub, e.HubKey, tok)
 	}
 	e.Commands.Linux += f.agentPins()
+	e.Commands.Windows += fmt.Sprintf(" -Hub %s -HubKey %s -Token %s", hub, e.HubKey, tok) + f.windowsPins()
 	e.Commands.Compose = fmt.Sprintf(`services:
   farranest-agent:
     image: ghcr.io/farravid/farranest-agent:latest
@@ -754,10 +758,28 @@ func (f *Fleet) agentPins() string {
 		return ""
 	}
 	from := " --from-hub"
-	if tag, err := os.ReadFile(filepath.Join(f.AgentDist, "release")); err == nil {
-		from = " --version " + strings.TrimSpace(string(tag))
+	if tag := f.agentRelease(); tag != "" {
+		from = " --version " + tag
 	}
 	return from + " --sha256 " + strings.Join(sums, ",")
+}
+
+// windowsPins is agentPins for install.ps1.
+func (f *Fleet) windowsPins() string {
+	b, err := os.ReadFile(filepath.Join(f.AgentDist, "farranest-agent-windows-amd64.exe"))
+	if f.AgentDist == "" || err != nil {
+		return ""
+	}
+	from := " -FromHub"
+	if tag := f.agentRelease(); tag != "" {
+		from = " -Version " + tag
+	}
+	return fmt.Sprintf("%s -Sha256 %x", from, sha256.Sum256(b))
+}
+
+func (f *Fleet) agentRelease() string {
+	tag, _ := os.ReadFile(filepath.Join(f.AgentDist, "release"))
+	return strings.TrimSpace(string(tag))
 }
 
 // useToken spends a token if it exists, is unused and has not expired.

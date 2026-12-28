@@ -957,6 +957,10 @@ func (r *run) host() {
 			r.add(item{in: working, drop: healthy, text: fmt.Sprintf("memory at %.0f %%", *p)})
 		}
 	}
+	if m.Look == "unsupported" {
+		r.miss("logs, disks and services of "+m.Name, errors.New("it runs Windows, where the agent only measures"))
+		return
+	}
 	together(
 		func() { r.space(bad) },
 		func() {

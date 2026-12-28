@@ -33,7 +33,7 @@ Then open `http://127.0.0.1:8080` on that host. The full steps are on the [Insta
     A check has to fail several times in a row before anything is sent. Alerts go to ntfy, or to Telegram, Discord, Slack, email and more through shoutrrr.
   </Card>
   <Card title="Machines and containers">
-    A small agent reports CPU, memory, disks, SMART, GPUs, containers and systemd units from each Linux machine.
+    A small agent reports CPU, memory, disks, SMART, GPUs, containers and systemd units from each Linux machine. On Windows it reports CPU, memory, disks, network and NVIDIA GPUs.
   </Card>
   <Card title="Updates with a way back">
     Updates go through a commit or pull request to your Gitea, Forgejo or GitHub repository, the compose file on the host, or in place. They are checked after they apply, and are reverted if the service does not come back.

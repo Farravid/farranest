@@ -46,10 +46,10 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
  && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
     go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /out/farranest-archify ./cmd/farranest-archify \
  && mkdir -p /out/data /out/agent-state /out/agents \
- && for t in linux/amd64 linux/arm64; do \
-      os=${t%/*}; arch=${t#*/}; \
+ && for t in linux/amd64 linux/arm64 windows/amd64; do \
+      os=${t%/*}; arch=${t#*/}; ext=; [ $os = windows ] && ext=.exe; \
       CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" \
-        -o /out/agents/farranest-agent-$os-$arch ./cmd/farranest-agent; \
+        -o /out/agents/farranest-agent-$os-$arch$ext ./cmd/farranest-agent; \
     done
 
 # The agents the hub offers. A release takes the files of its GitHub release
@@ -59,10 +59,10 @@ FROM build AS agents
 ARG AGENT_RELEASE=
 RUN if [ -n "$AGENT_RELEASE" ]; then \
       cd /out/agents && rm -f -- * \
-      && for f in farranest-agent-linux-amd64 farranest-agent-linux-arm64 checksums.txt; do \
+      && for f in farranest-agent-linux-amd64 farranest-agent-linux-arm64 farranest-agent-windows-amd64.exe checksums.txt; do \
         curl -fsSL --retry 3 -o "$f" "https://github.com/farravid/farranest/releases/download/$AGENT_RELEASE/$f" || exit 1; \
       done \
-      && for f in farranest-agent-linux-amd64 farranest-agent-linux-arm64; do \
+      && for f in farranest-agent-linux-amd64 farranest-agent-linux-arm64 farranest-agent-windows-amd64.exe; do \
         grep "  $f\$" checksums.txt | sha256sum -c --strict - || exit 1; \
       done \
       && rm checksums.txt && chmod 755 farranest-agent-* && echo "$AGENT_RELEASE" > release; \

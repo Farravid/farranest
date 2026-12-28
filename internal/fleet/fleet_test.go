@@ -429,7 +429,13 @@ func TestEnrollCommandRefusesPipeOverHTTP(t *testing.T) {
 	if !strings.Contains(e.Commands.Linux, "--hub-key "+e.HubKey) || !strings.Contains(e.Commands.Linux, "--hub http://farranest.home.arpa") {
 		t.Fatalf("manual command lost its flags: %q", e.Commands.Linux)
 	}
+	if strings.Contains(e.Commands.Windows, "irm") || !strings.Contains(e.Commands.Windows, `-File .\install.ps1 -Hub http://farranest.home.arpa -HubKey `+e.HubKey+" -Token "+e.Token) {
+		t.Fatalf("http:// enrollment: windows=%q", e.Commands.Windows)
+	}
 	e, _ = f.Enroll(context.Background(), "sam", "https://farranest.home.arpa")
+	if want := "& ([scriptblock]::Create((irm https://farranest.home.arpa/api/v1/agent/install.ps1))) -Hub https://farranest.home.arpa -HubKey " + e.HubKey + " -Token " + e.Token; e.Commands.Windows != want {
+		t.Fatalf("https:// enrollment: windows=%q", e.Commands.Windows)
+	}
 	if e.Insecure || !strings.Contains(e.Commands.Linux, "| sudo sh -s --") {
 		t.Fatalf("https:// enrollment: insecure=%v linux=%q", e.Insecure, e.Commands.Linux)
 	}
@@ -491,5 +497,17 @@ func TestEnrollCommandPinsAgentSHA256(t *testing.T) {
 	write("release", "v1.2.3\n")
 	if got := linux("https://farranest.home.arpa"); !strings.HasSuffix(got, " --version v1.2.3"+sums) {
 		t.Errorf("a release: %q", got)
+	}
+	if e, _ := f.Enroll(context.Background(), "sam", "https://farranest.home.arpa"); strings.Contains(e.Commands.Windows, "-Sha256") {
+		t.Errorf("no Windows binary to pin: %q", e.Commands.Windows)
+	}
+	write("farranest-agent-windows-amd64.exe", "exe")
+	pin := fmt.Sprintf(" -Sha256 %x", sha256.Sum256([]byte("exe")))
+	if e, _ := f.Enroll(context.Background(), "sam", "https://farranest.home.arpa"); !strings.HasSuffix(e.Commands.Windows, " -Version v1.2.3"+pin) {
+		t.Errorf("a release for Windows: %q", e.Commands.Windows)
+	}
+	os.Remove(filepath.Join(f.AgentDist, "release"))
+	if e, _ := f.Enroll(context.Background(), "sam", "https://farranest.home.arpa"); !strings.HasSuffix(e.Commands.Windows, " -FromHub"+pin) {
+		t.Errorf("a hub that is no release, for Windows: %q", e.Commands.Windows)
 	}
 }

@@ -2,10 +2,10 @@ package farranest
 
 import "embed"
 
-// The agent install script, served by the hub at /api/v1/agent/install.sh so
-// the enrollment command works without anything else.
+// The agent install scripts, served by the hub under /api/v1/agent so the
+// enrollment commands work without anything else.
 //
-//go:embed deploy/agent/install.sh
+//go:embed deploy/agent/install.sh deploy/agent/install.ps1
 var agentScripts embed.FS
 
 // AgentScript returns one of the embedded install scripts by file name.

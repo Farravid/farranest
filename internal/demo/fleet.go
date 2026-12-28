@@ -16,7 +16,8 @@ import (
 )
 
 // Phase 2 demo: atlas (the host, an AMD APU), tower (Linux PC with
-// an RTX 4080, switched off) and sam-laptop (waiting for approval).
+// an RTX 4080, switched off), sam-laptop (waiting for approval) and study (a
+// Windows PC, where the agent only measures).
 
 const (
 	gib = 1 << 30
@@ -143,6 +144,27 @@ func towerMetrics(off time.Time) func(t time.Time) (agentproto.Metrics, bool) {
 		m.Mem.Pct = f64(float64(m.Mem.UsedBytes) / float64(m.Mem.TotalBytes) * 100)
 		m.Swap.Pct = f64(6.25)
 		return m, true
+	}
+}
+
+// studyMetrics has what the agent for Windows measures: no load and no CPU temperature.
+func studyMetrics(off time.Time) func(t time.Time) (agentproto.Metrics, bool) {
+	return func(t time.Time) (agentproto.Metrics, bool) {
+		// On for the 9 hours before it was switched off, every day.
+		if t.After(off) || off.Sub(t)%(24*time.Hour) > 9*time.Hour {
+			return agentproto.Metrics{}, false
+		}
+		mem := clamp(wave(t, 48, 12, 13, 1.1), 0, 100)
+		return agentproto.Metrics{At: t.UnixMilli(),
+			CPU:  agentproto.CPU{Pct: f64(clamp(wave(t, 18, 12, 19, 0.8), 1, 100)), Cores: 16},
+			Mem:  agentproto.Mem{UsedBytes: uint64(mem / 100 * 32 * gib), TotalBytes: 32 * gib, Pct: f64(mem)},
+			Swap: agentproto.Mem{UsedBytes: 1 * gib, TotalBytes: 8 * gib, Pct: f64(12.5)},
+			Disks: []agentproto.Disk{{Mount: `C:\`, UsedBytes: 402 * gib, TotalBytes: 931 * gib, Pct: 43.2},
+				{Mount: `D:\`, UsedBytes: 1210 * gib, TotalBytes: 1863 * gib, Pct: 64.9}},
+			Net: agentproto.Net{RxBps: f64(clamp(wave(t, 9e5, 7e5, 11, 0.3), 1e4, 3e6)), TxBps: f64(1.2e5)},
+			GPUs: []agentproto.GPU{{Index: 0, Vendor: "nvidia", Name: "NVIDIA GeForce RTX 3060", BusyPct: f64(clamp(wave(t, 22, 18, 17, 0.5), 0, 100)),
+				VRAMUsed: u64(3 * gib), VRAMTotal: u64(12 * gib), PowerW: f64(clamp(wave(t, 48, 25, 17, 0.5), 14, 170)), TempC: f64(clamp(wave(t, 47, 8, 17, 0.5), 30, 83))}},
+		}, true
 	}
 }
 
@@ -580,6 +602,7 @@ var demoAddrs = map[string][]agentproto.Addr{
 	"atlas":      {{Iface: "eth0", CIDR: "192.0.2.10/24", MAC: "9c:6b:00:31:5a:10"}, {Iface: "tailscale0", CIDR: "100.64.12.10/32"}},
 	"tower":      {{Iface: "Ethernet", CIDR: "192.0.2.20/24", MAC: "04:42:1a:88:3d:20"}},
 	"sam-laptop": {{Iface: "tailscale0", CIDR: "100.64.12.21/32"}, {Iface: "wlp0s20f3", CIDR: "192.0.2.21/24", MAC: "a4:c3:f0:62:91:aa"}},
+	"study":      {{Iface: "Ethernet", CIDR: "192.0.2.22/24", MAC: "d8:bb:c1:47:0e:22"}},
 }
 
 func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
@@ -624,6 +647,16 @@ func SeedFleet(ctx context.Context, f *fleet.Fleet, now time.Time) error {
 			Net:   agentproto.Net{RxBps: f64(2e5), TxBps: f64(5e4)}}
 		if _, err := f.PutDemoMachine(ctx, fleet.DemoMachine{Name: "sam-laptop", Hostname: "sam-laptop", OS: "linux", OSVersion: "Fedora 43", Chassis: "laptop", Arch: "amd64",
 			Power: "intermittent", Approval: "pending", AgentVersion: "0.2.0", Fingerprint: "SHA256:9cRzdemoanakT40", LastSeen: now.Add(-30 * time.Second), Latest: &sam}); err != nil {
+			return err
+		}
+		away := now.Add(-40 * time.Minute)
+		lastStudy, _ := studyMetrics(away)(away.Add(-time.Minute))
+		study, err := f.PutDemoMachine(ctx, fleet.DemoMachine{Name: "study", Hostname: "STUDY", OS: "windows", OSVersion: "Windows 11 Pro 24H2", Chassis: "desktop", Arch: "amd64",
+			Power: "intermittent", Approval: "approved", AgentVersion: "0.2.0", Fingerprint: "SHA256:Wn4rdemoestudio2Kc", LastSeen: away, ByeAt: away, Latest: &lastStudy})
+		if err != nil {
+			return err
+		}
+		if err := f.BackfillMetrics(ctx, study, now, studyMetrics(away)); err != nil {
 			return err
 		}
 		if err := checkFromMachines(ctx, f, map[string]int64{"atlas": atlas, "tower": tower}); err != nil {

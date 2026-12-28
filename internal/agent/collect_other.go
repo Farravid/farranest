@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !windows
 
 package agent
 
@@ -10,7 +10,7 @@ import (
 	"github.com/farravid/farranest/internal/agentproto"
 )
 
-// Other systems only report the basics; farranest-agent ships for Linux.
+// Other systems only report the basics; farranest-agent ships for Linux and Windows.
 type other struct{}
 
 func NewSystem() System { return other{} }

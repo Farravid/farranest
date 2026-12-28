@@ -290,6 +290,21 @@ without an account, so its port is treated as reachable by anyone
   the proxy download the machine's images, private ones included. With
   tecnativa's proxy and `CONTAINERS=1`, anyone on the machine could copy files out
   of any container.
+- `farranest-agent` on Windows (`deploy/agent/install.ps1`,
+  `cmd/farranest-agent/service_windows.go`): a service under its virtual account,
+  `NT SERVICE\farranest-agent`, which has no password, cannot sign in and belongs to no
+  administrators group. The service asks for one privilege, `SeChangeNotifyPrivilege`,
+  so Windows takes the rest from its token, `SeImpersonatePrivilege` included: that
+  one is the usual way from a service account to `SYSTEM`. It only measures: it
+  refuses every command of the hub, so a compromised hub gets measurements and
+  nothing else. Whoever took over the process could still read what any user of
+  that machine can read, use the network, and read the agent's own key.
+  The program, `agent.yml` and the key are in `%ProgramFiles%\Farranest`, where only
+  administrators write (in `%ProgramData%` any user can create the folder first
+  and keep control of it). `data` is closed to other users, and the service writes only in
+  `data\state`. The installer downloads into that same folder, so no other
+  program can change the file between the hash check and the install. `nvml.dll`
+  is loaded only from `System32`.
 
 ### Agents (phase 2)
 - **Identity**: each agent generates its **ed25519** pair and stores it with mode
@@ -316,7 +331,8 @@ without an account, so its port is treated as reachable by anyone
   change. When the Farranest address is `http://`, Add machine does not offer
   `curl … | sudo sh` (anyone on the path could serve their own script, which runs
   as root): it shows a warning and a command that runs an `install.sh` fetched by
-  another route. The command also carries the **SHA-256 of the agent** the hub
+  another route. The Windows command follows the same rules: no `irm` over
+  `http://`, and `install.ps1` refuses to run without `-HubKey` the first time. The command also carries the **SHA-256 of the agent** the hub
   ships, and `install.sh` installs no other. That protects from a release changed
   later (with its `checksums.txt`), from a corrupt download and, when the script came
   by another route, from a binary swapped on an `http://` network. It does **not**

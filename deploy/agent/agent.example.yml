@@ -1,4 +1,6 @@
 # /etc/farranest/agent.yml
+# On Windows: C:\Program Files\Farranest\data\agent.yml. The agent only measures
+# there: only hub, hubKey, token, name, power, stateDir and interval apply.
 # The owner of this machine decides it; Farranest (the hub) cannot change it.
 # Every key is optional except hub and hubKey on a remote machine.
 

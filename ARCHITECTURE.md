@@ -74,7 +74,7 @@ reads a summary and approves only what is irreversible or changes trust.
 | `socket-proxy-prune` | Own haproxy config (`deploy/socket-proxy/prune.cfg`): `POST /images/prune` and `POST /build/prune`, nothing else. | `docker prune` of images and build cache. Volumes are never pruned. |
 | `socket-proxy-updater` | `CONTAINERS`, `IMAGES`, `NETWORKS`, `POST`. Compose profile `updater`, off by default. | In-place container updates. |
 | `farranest-scanner` (`cmd/farranest-scanner`) | `network_mode: host`, root inside the container with only `NET_RAW`, `read_only`, no Docker, no database. | ARP/ping/mDNS/NetBIOS/reverse-DNS sweeps of the LAN, reported to the hub. |
-| `farranest-agent` (`cmd/farranest-agent`) | Native systemd unit (preferred) or container. Reads `/proc`, `/sys`, D-Bus, the journal; optional Docker group, SMART capabilities, polkit rules for tasks. | Metrics, containers, units, backups, packages, tasks and restic repositories of one machine. Answers a closed set of commands. |
+| `farranest-agent` (`cmd/farranest-agent`) | Native systemd unit (preferred) or container. Reads `/proc`, `/sys`, D-Bus, the journal; optional Docker group, SMART capabilities, polkit rules for tasks. | Metrics, containers, units, backups, packages, tasks and restic repositories of one machine. Answers a closed set of commands. On Windows it is a service under a virtual account that only measures. |
 
 `cmd/farranest` also has the subcommands `healthcheck` (used by the image's
 `HEALTHCHECK`), `hash-password`, `hostscan` (run as root by a systemd timer on
@@ -107,7 +107,8 @@ message, never "down".
   also built without CGO, but loads NVML through `purego` and the system's
   dynamic loader, so it needs glibc (Debian, Ubuntu, Fedora) and does not run
   on musl/Alpine. The build stage is Debian bookworm for that reason. Images
-  are `linux/amd64` and `linux/arm64`: the hub and agent on
+  are `linux/amd64` and `linux/arm64`; the agent is also built for
+  `windows/amd64`, where it needs nothing but Windows. In the images, the hub and agent on
   `distroless/base-debian12:nonroot`, the scanner on `distroless/static`.
   The hub image carries the agent binaries for download
   (`/usr/local/share/farranest/agents`): in a release, the very files attached
@@ -686,16 +687,16 @@ Rules worth knowing:
 The agent samples every 10 s and sends aggregates every 30 s; the hub keeps
 1 min / 15 min / 1 h.
 
-| Metric | Source (Linux) |
-|---|---|
-| CPU, load, RAM, swap, uptime | `/proc` |
-| Disk usage and I/O per mount | `/proc/mounts`, `statfs`, `/proc/diskstats` |
-| Network per interface | `/proc/net/dev` |
-| Temperatures | hwmon |
-| NVIDIA GPU | NVML loaded at run time with `purego` |
-| AMD GPU | sysfs: busy %, VRAM and GTT, `gpu_metrics` v1–v3, hwmon power and temperature |
-| Containers | local Docker API |
-| systemd | D-Bus and `journalctl` |
+| Metric | Linux | Windows |
+|---|---|---|
+| CPU, load, RAM, swap, uptime | `/proc` | `GetSystemTimes`, `GlobalMemoryStatusEx`, `GetTickCount64`; no load |
+| Disk usage and I/O per mount | `/proc/mounts`, `statfs`, `/proc/diskstats` | `GetDiskFreeSpaceEx` per fixed drive; no I/O |
+| Network per interface | `/proc/net/dev` | `GetIfTable2`, physical interfaces that are up |
+| Temperatures | hwmon | not measured: Windows has no API for them without a separate driver |
+| NVIDIA GPU | NVML loaded at run time with `purego` | `nvml.dll`, only from System32 |
+| AMD GPU | sysfs: busy %, VRAM and GTT, `gpu_metrics` v1–v3, hwmon power and temperature | no |
+| Containers | local Docker API | no |
+| systemd | D-Bus and `journalctl` | no |
 
 AMD sysfs reads go through the SMU and **can hang**: each file is read in its
 own goroutine with a 2 s timeout and at most one read in flight; after a
@@ -785,10 +786,15 @@ confirming, because its services stop before the silence makes it off.
   There is no command to run an arbitrary program; the agent has no such code,
   and a test checks that `shell.exec`, `containers.exec` and similar are
   refused.
-- Install: the hub serves `/api/v1/agent/install.sh` and
-  `/api/v1/agent/download/{linux-amd64,linux-arm64}` without a session. They
+- **On Windows the agent only measures.** `agent.newFor` leaves out everything
+  else and `Agent.Handle` refuses every command, whatever `agent.yml` says. On
+  the hub, `mstate.measuresOnly()` makes `checks`, `look` and `edit` of that
+  machine `unsupported`, so the web says why instead of asking for an update,
+  and tasks and repositories are refused before they are saved.
+- Install: the hub serves `/api/v1/agent/install.sh`, `/api/v1/agent/install.ps1` and
+  `/api/v1/agent/download/{linux-amd64,linux-arm64,windows-amd64}` without a session. They
   hold no secrets; the token is in the command. So are the SHA-256 of the
-  agents the hub ships (`--sha256`), with `--version` on a release and
+  agents the hub ships (`--sha256`, `-Sha256` on Windows), with `--version` on a release and
   `--from-hub` on any other build. In a container the agent reads
   `FARRANEST_HUB`, `FARRANEST_HUB_KEY`, `FARRANEST_TOKEN` and `FARRANEST_NAME` when
   there is no `agent.yml`.
