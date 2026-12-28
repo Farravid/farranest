@@ -10,7 +10,7 @@ mkdir -p "$certs"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=E2E CA" \
   -keyout "$E2E_WORK/ca.key" -out my-ca.crt 2>/dev/null
 san=
-for n in farranest status whoami whoami-private whoami-labels whoami-labels-private; do
+for n in farranest status whoami whoami-private whoami-labels whoami-labels-private registry; do
   san=$san,DNS:$n.example.com
 done
 openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj "/CN=farranest.example.com" \

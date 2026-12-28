@@ -37,14 +37,16 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Docker Hub images (the socket proxies, the Dockerfile's bases) through
       # Google's cache: its pulls don't count against Docker Hub's anonymous
       # limit, and a miss falls back to Docker Hub.
       # https://cloud.google.com/artifact-registry/docs/pull-cached-dockerhub-images
-      - name: Pull Docker Hub images through mirror.gcr.io
+      - &mirror
+        name: Pull Docker Hub images through mirror.gcr.io
         run: |
           f=/etc/docker/daemon.json
           { sudo cat "$f" 2>/dev/null || echo '{}'; } |
@@ -55,3 +57,18 @@ jobs:
       - run: .github/e2e/install.sh
         env:
           E2E_PROXY: ${{ matrix.proxy }}
+
+  # Updates of a test app that migrates its data, with the installed agent:
+  # good, failing, and with the agent or the hub cut halfway. The cases are in
+  # .github/e2e/update.sh.
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - *checkout
+      - *mirror
+      - run: .github/e2e/install.sh
+        env:
+          E2E_STEPS: update
