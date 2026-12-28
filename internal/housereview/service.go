@@ -183,13 +183,14 @@ func (s *Service) ReviewNow() error {
 	if !s.On() {
 		return ErrNoModel
 	}
-	if s.Running() {
-		return ErrBusy
+	if err := s.acquire(); err != nil {
+		return err
 	}
 	go func() {
+		defer s.release()
 		ctx, cancel := context.WithTimeout(context.Background(), s.limit())
 		defer cancel()
-		if err := s.Review(ctx, "person"); err != nil && !errors.Is(err, ErrBusy) {
+		if err := s.whole(ctx, "person"); err != nil {
 			s.log().Warn("house review failed", "err", err)
 		}
 	}()
@@ -203,6 +204,10 @@ func (s *Service) Review(ctx context.Context, by string) error {
 		return err
 	}
 	defer s.release()
+	return s.whole(ctx, by)
+}
+
+func (s *Service) whole(ctx context.Context, by string) error {
 	start := s.now()
 	run := &Run{At: start, By: by, Unread: []Unread{}}
 	answered, err := s.review(ctx, run)

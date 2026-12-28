@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,17 +18,32 @@ import (
 	"github.com/farravid/farranest/internal/uptime"
 )
 
-type quietAgent struct{}
+type quietAgent struct{ judge func() }
 
-func (quietAgent) Run(context.Context, perfiles.Call) (perfiles.Reply, error) {
+func (a quietAgent) Run(context.Context, perfiles.Call) (perfiles.Reply, error) {
+	if a.judge != nil {
+		a.judge()
+	}
 	return perfiles.Reply{Text: `{"findings":[{"key":"F1","tell":true,"why":"nobody uses it","todo":""}],"also":[]}`}, nil
 }
 func (quietAgent) Correct(context.Context, perfiles.Correction) {}
 
 func TestHouseReview(t *testing.T) {
-	model := false
+	var model, reading atomic.Bool
+	judging, judge := make(chan struct{}), make(chan struct{})
+	agent := quietAgent{judge: func() { close(judging); <-judge }}
 	c := newAgentsServer(t, func(s *Server) {
-		s.HouseReview = &housereview.Service{Store: housereview.Store{S: s.Store}, Agents: quietAgent{}, AIOn: func() bool { return model },
+		// Farranest asks whether there is a model after it reads the findings: the review ends right there.
+		on := func() bool {
+			if reading.CompareAndSwap(true, false) {
+				close(judge)
+				for s.HouseReview.Running() {
+					time.Sleep(time.Millisecond)
+				}
+			}
+			return model.Load()
+		}
+		s.HouseReview = &housereview.Service{Store: housereview.Store{S: s.Store}, Agents: agent, AIOn: on,
 			Gather: func(context.Context) housereview.House {
 				return housereview.House{Monitors: []uptime.View{{ID: 4, Name: "old", Status: "retired"}}}
 			},
@@ -42,16 +58,21 @@ func TestHouseReview(t *testing.T) {
 	if resp, _ := c.do("POST", "/api/v1/house-review/run", nil, true); resp.StatusCode != 409 {
 		t.Fatalf("without a model: %d", resp.StatusCode)
 	}
-	model = true
+	model.Store(true)
 	if resp, _ := c.do("POST", "/api/v1/house-review/run", nil, true); resp.StatusCode != 202 {
 		t.Fatalf("run: %d", resp.StatusCode)
 	}
-	var d map[string]any
-	for range 200 {
-		if _, d = c.do("GET", "/api/v1/house-review", nil, false); d["last"] != nil && d["running"] == false {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
+	if resp, _ := c.do("POST", "/api/v1/house-review/run", nil, true); resp.StatusCode != 409 {
+		t.Fatalf("a second one at once: %d", resp.StatusCode)
+	}
+	<-judging
+	reading.Store(true)
+	_, d := c.do("GET", "/api/v1/house-review", nil, false)
+	if d["running"] != true {
+		t.Fatalf("it gives as final what was read before the review ended: %v", d)
+	}
+	if _, d = c.do("GET", "/api/v1/house-review", nil, false); d["running"] != false || d["last"] == nil {
+		t.Fatalf("it does not say that it ended: %v", d)
 	}
 	fs, _ := d["findings"].([]any)
 	if len(fs) != 1 || d["next"] == nil {
