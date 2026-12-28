@@ -431,6 +431,10 @@ a.ov-strong:hover {
 .ov-svc__menu:focus-within {
   opacity: 1;
 }
+/* Open, it covers the cards after it, whose own buttons and figures share its layer. */
+.ov-svc__menu:has(.menu) {
+  z-index: 2;
+}
 @media (hover: none) and (pointer: coarse) {
   .ov-svc__menu {
     opacity: 1;
