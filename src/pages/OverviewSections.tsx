@@ -11,6 +11,7 @@ import { ErrorState, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { Link } from '../lib/router'
 import { REVIEW_KEYS } from '../lib/eventKeys'
+import { removedLink } from '../lib/ignored'
 import { useSession } from '../session'
 import { ChangeBadge, shortDigest } from './Updates'
 import { useSavePilot } from './Pilot'
@@ -290,7 +291,10 @@ export function WaitingForYou() {
     try {
       await api.post(`/review/${r.id}/${verb}`)
       REVIEW_KEYS.forEach((k) => invalidate(k))
-      if (verb === 'undo') toast({ text: t('review.removed', { name: r.title }) })
+      if (verb === 'undo') {
+        const to = removedLink(r.resource)
+        toast({ text: t('review.removed', { name: r.title }), link: to ? { to, label: t('review.seeIgnored') } : undefined })
+      }
       if (verb === 'approve') toast({ text: t('review.approved', { name: r.title }) })
     } catch (e) {
       if ((e as ApiError).status === 409) {

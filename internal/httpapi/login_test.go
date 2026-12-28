@@ -274,7 +274,11 @@ func TestLoginLabelOfAnotherAppOfTheProject(t *testing.T) {
 			if got := loginText(svc); got != x.want {
 				t.Fatalf("notes: %q, want %q", got, x.want)
 			}
-			if usage, _ := json.Marshal(svc["usage"]); !strings.Contains(string(usage), x.other.name) {
+			counted := svc
+			if x.other.name == "farranest" { // it has a card of its own
+				counted, _ = serviceMonitors(c, "Farranest")
+			}
+			if usage, _ := json.Marshal(counted["usage"]); !strings.Contains(string(usage), x.other.name) {
 				t.Fatalf("CPU and memory go on counting it: %s", usage)
 			}
 			if x.other.name == "farranest" {

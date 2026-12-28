@@ -1091,6 +1091,7 @@ export const en: Record<keyof typeof es, string> = {
   'review.ackAll': "Got it",
   'review.remove': "Remove",
   'review.removed': "“{name}” removed; it won’t be added again",
+  'review.seeIgnored': "See ignored",
   'review.approved': "“{name}” approved",
   'review.alreadyDecided': '“{name}” was already decided elsewhere',
   'review.deciding': 'In progress: decided by {who}',

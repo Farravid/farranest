@@ -5,6 +5,7 @@ import { invalidate } from '../api/store'
 import type { AuditEntry } from '../api/types'
 import { useI18n } from '../i18n'
 import { writeClipboard } from '../lib/clipboard'
+import { Link } from '../lib/router'
 
 interface ConfirmOpts {
   title: string
@@ -17,6 +18,8 @@ interface ToastOpts {
   tone?: 'info' | 'error'
   /** Offer "Undo": reverts the newest undoable audit entry with this action (the one just made). */
   undo?: { action: string; target: string }
+  /** A way to where it can be taken back, when there is no single entry to undo. */
+  link?: { to: string; label: string }
 }
 interface Ctx {
   confirm: (o: ConfirmOpts) => Promise<boolean>
@@ -56,7 +59,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   const toast = useCallback((o: ToastOpts) => {
     const id = ++seq.current
     setToasts((ts) => [...ts.slice(-2), { ...o, id }])
-    window.setTimeout(() => dismiss(id), o.undo ? 8000 : 5000)
+    window.setTimeout(() => dismiss(id), o.undo || o.link ? 8000 : 5000)
   }, [])
 
   const undo = async (item: ToastItem) => {
@@ -102,6 +105,11 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
               <button className="btn btn--sm" onClick={() => undo(item)}>
                 {t('action.undo')}
               </button>
+            )}
+            {item.link && (
+              <Link className="btn btn--sm" to={item.link.to} onClick={() => dismiss(item.id)}>
+                {item.link.label}
+              </Link>
             )}
             <button className="icon-btn" aria-label={t('action.close')} onClick={() => dismiss(item.id)}>
               <X />

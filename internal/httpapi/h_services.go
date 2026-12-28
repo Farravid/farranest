@@ -174,7 +174,7 @@ func (s *Server) serviceViews(ctx context.Context, archived bool) ([]serviceView
 	var hubLabel string
 	if s.Fleet != nil {
 		cs := s.Fleet.Containers(0)
-		usage, labels = usageByService(cs), labelLogins(cs, s.ownApp(ctx))
+		usage, labels = usageByService(s.tieCards(cs, list)), labelLogins(cs, s.ownApp(ctx))
 		if s.Discovery != nil {
 			hubLabel = s.hubLogin(cs)
 		}
