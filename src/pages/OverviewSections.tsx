@@ -333,7 +333,7 @@ export function WaitingForYou({ focus }: { focus?: number }) {
         {() => (
           <>
             {gone && (
-              <p ref={goneNote} className="muted" role="status" style={{ marginBottom: 'var(--space-3)' }}>
+              <p ref={goneNote} className="muted" role="status" style={{ marginBottom: 'var(--s-3)' }}>
                 {t('review.gone')}
               </p>
             )}

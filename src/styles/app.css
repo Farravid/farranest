@@ -3116,6 +3116,12 @@ details.fold[open] .fold__icon {
   display: block;
   font-size: var(--text-xs);
 }
+.inc-table__meta > * {
+  vertical-align: middle;
+}
+.inc-table__meta > .btn {
+  padding-inline: var(--s-1);
+}
 .inc-table__reason .diag,
 .inc-table__reason .remediations {
   margin-top: 4px;
