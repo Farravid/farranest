@@ -67,7 +67,7 @@ func NewCompose(cfg *Config) *Compose {
 
 func runProgram(ctx context.Context, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.WaitDelay = 2 * time.Second
+	cmd.Env, cmd.WaitDelay = dockerEnv(os.Environ()), 2*time.Second
 	killWhole(cmd)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out

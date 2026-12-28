@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -25,5 +26,15 @@ func TestRunProgramStopsWhatItStarted(t *testing.T) {
 	time.Sleep(time.Until(start.Add(2500 * time.Millisecond)))
 	if _, err := os.Stat(late); err == nil {
 		t.Error("the child went on after the time was over")
+	}
+}
+
+// A compose file can name any variable: the agent's own never reach it.
+func TestRunProgramHidesTheAgentsEnvironment(t *testing.T) {
+	t.Setenv("FARRANEST_AGENT_EXAMPLE", "secret")
+	t.Setenv("DOCKER_HOST", "tcp://192.0.2.10:2375")
+	out, err := runProgram(context.Background(), "env")
+	if err != nil || strings.Contains(string(out), "FARRANEST_AGENT_EXAMPLE") || !strings.Contains(string(out), "DOCKER_HOST=tcp://192.0.2.10:2375") {
+		t.Errorf("%v: %s", err, out)
 	}
 }
