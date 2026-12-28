@@ -1,6 +1,9 @@
 package agent
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // A driver with 391 MiB in use and 203 reserved: v1 adds them up.
 func TestNVMLMemory(t *testing.T) {
@@ -32,10 +35,36 @@ func TestNVMLMemory(t *testing.T) {
 			power:       func(uintptr, *uint32) int32 { return 1 },
 			temperature: func(uintptr, uint32, *uint32) int32 { return 1 },
 		}}
-		n.once.Do(func() {})
 		g := n.Sample(0)
 		if len(g) != 1 || g[0].VRAMUsed == nil || *g[0].VRAMUsed != c.used*mib || *g[0].VRAMTotal != 8192*mib {
 			t.Errorf("%s: %+v", c.name, g)
 		}
+	}
+}
+
+// An agent that starts before the driver is ready shows the GPU once it is.
+func TestNVMLStartsLate(t *testing.T) {
+	inits := 0
+	n := &NVIDIA{lib: &nvmlAPI{
+		init: func() int32 {
+			if inits++; inits == 1 {
+				return 9 // NVML_ERROR_DRIVER_NOT_LOADED
+			}
+			return 0
+		},
+		count: func(n *uint32) int32 { *n = 0; return 0 },
+	}}
+	if n.Sample(0); n.api != nil {
+		t.Fatal("started with a driver that was not ready")
+	}
+	if n.Sample(0); inits != 1 {
+		t.Errorf("%d attempts in a row", inits)
+	}
+	n.tried = n.tried.Add(-5 * time.Minute)
+	if n.Sample(0); n.api == nil {
+		t.Error("the GPU does not come back")
+	}
+	if n.Sample(0); inits != 2 {
+		t.Errorf("%d attempts, want 2", inits)
 	}
 }
