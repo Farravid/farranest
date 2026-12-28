@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { api, connect, isPreview, setCsrf } from './api/client'
+import { api, connect, isPreview, onSignedOut, setCsrf } from './api/client'
 import { clearCache, startLiveUpdates } from './api/store'
 import { SCOPES, type Bootstrap, type Scope, type User } from './api/types'
 import { Lazy, lazyNamed } from './components/Lazy'
@@ -156,6 +156,15 @@ export function App() {
     [setLang],
   )
 
+  const signOut = useCallback(() => {
+    setCsrf('')
+    clearCache()
+    setBoot((b) => b && { ...b, authenticated: false, user: undefined })
+  }, [])
+  useEffect(() => {
+    if (authed) return onSignedOut(signOut)
+  }, [authed, signOut])
+
   const session = useMemo<Session | null>(() => {
     if (!boot?.user) return null
     return {
@@ -165,9 +174,7 @@ export function App() {
       can: (scope) => scopesOf(boot.user!).includes(scope),
       logout: async () => {
         await api.post('/auth/logout').catch(() => {})
-        setCsrf('')
-        clearCache()
-        setBoot((b) => b && { ...b, authenticated: false, user: undefined })
+        signOut()
         navigate('/', true)
       },
       refresh: async () => {
@@ -175,7 +182,7 @@ export function App() {
         setBoot(b)
       },
     }
-  }, [boot])
+  }, [boot, signOut])
 
   if (failed)
     return (
