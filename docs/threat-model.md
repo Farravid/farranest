@@ -961,16 +961,23 @@ receives what the model asks. Each line has its test in `internal/outside`, `int
   reading a log. No outside tool gives a permission.
 - **It changes a tool after it was approved**: the name, title, description, arguments and
   `readOnlyHint` are pinned. They are compared before every call; if they differ, nothing is sent, the
-  tool goes off and the person sees both versions. Invisible characters are shown.
+  tool goes off and the person sees both versions. Invisible characters are taken out of what
+  the model reads, and the web shows any that is left as its code. A tool whose name has them is left out.
 - **It copies the name of a Farranest tool**: every outside tool carries its server's name in front,
-  with a separator that no tool of the house has.
-- **It returns 100 MB, or does not answer**: 1 MiB, 20 seconds, and one minute without calling it
-  again. The agent goes on without it.
+  with a separator that no tool of the house has. A new tool that would get the name of an approved
+  one, even one that is gone, is left out.
+- **It returns 100 MB, or does not answer**: 1 MiB per answer, 2 MiB for the whole list of tools,
+  20 seconds, and one minute without calling it again. The agent goes on without it. Arguments of more
+  than 16 KiB are neither decoded nor kept, and that tool cannot be approved. Tools nobody approved are
+  not read when an agent works.
 - **It redirects to an internal address**: no redirect is followed. A server on the internet whose name
   starts to resolve to a private address is refused on connecting, and so is one at home that starts to
-  resolve to the internet.
+  resolve to the internet. A name is at home only if all its addresses are private; link-local
+  addresses never are, and the machine itself only if the person typed `localhost` or its IP. NAT64, 6to4
+  and Teredo addresses, which carry an IPv4 inside, are refused.
 - **It asks for data of the house**: what is sent is limited to the approved arguments and 2000 bytes, and
-  loses secrets, addresses, e-mails, own domains and names of machines. Encoded text is not sent. The
+  loses secrets, IP and MAC addresses, e-mails, own domains, names of machines and the user in
+  `/home/<user>`. Encoded text is not sent. The
   conversation shows what went out.
 - **It has a tool that changes something**: without `readOnlyHint`, a tool is only for the assistant of
   an administrator, always with a card that shows what will be sent. No automatic agent gets it.
@@ -1146,14 +1153,23 @@ the notes but the number of resources, and a person approves it. A person's own 
 ## Known and accepted risks
 
 - **What an outside MCP server can still learn**: the filter knows the names and domains that
-  Farranest knows, and common encodings. A model misled by a log could spell a name out,
-  translate it or describe it in other words, and that would go out; so would a name Farranest does not
+  Farranest knows, and common encodings. A model misled by a log could write a name with other
+  letters, separate them, encode it in another way, spread it over several calls, translate it or
+  describe it in other words, and that would go out; so would a name Farranest does not
   know, such as a person's. Names of containers and services that match a known app
   are left in, because a search without them finds nothing. The limit is 2000 bytes per call, and what
   went out can be read in the conversation or in the agent's activity.
 - **A server that lies about its tools**: `readOnlyHint` is its own word. One that declares "only
   reads" and changes something in its own service does so without a card. It cannot change anything in
   Farranest. Approve only servers you would trust with the text of the query.
+- **An outside text can sway a decision that was already allowed**: whether an agent restarts what had
+  already failed, or whether it waits with an update that the policy let through. It cannot widen what is
+  allowed.
+- **The arguments of an outside tool reach the model as approved**: their names and descriptions go in the
+  definition of the tool, where they cannot be wrapped as outside data. The person who approves has
+  to read them; the web shows them whole.
+- **A key in the address of an outside server**: Farranest rejects one in the query, but cannot recognize
+  one in the path. It is saved and shown in clear, and the form says so.
 - **Outside servers behind an outgoing proxy**: the proxy resolves the name, so Farranest cannot check
   that it does not lead to a private address. Redirects are still not followed.
 - **HTTP without TLS**: with `FARRANEST_COOKIE_SECURE=false` the cookie travels in clear. It is

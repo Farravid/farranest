@@ -3084,7 +3084,7 @@ export const en: Record<keyof typeof es, string> = {
   'outside.name': "Name",
   'outside.nameHint': "Its tools carry it in front: “Web” gives web__search.",
   'outside.url': "Address",
-  'outside.urlHint': "Its MCP endpoint over HTTP. Outside your network it needs https://.",
+  'outside.urlHint': "Its MCP endpoint over HTTP. Outside your network it needs https://. A key written in the address is saved and shown in clear: put it in the token or in a header.",
   'outside.token': "Token (optional)",
   'outside.tokenHint': "Sent as “Authorization: Bearer …”. It is stored encrypted and never shown again.",
   'outside.tokenKeep': "One is saved. Leave it empty to keep it.",

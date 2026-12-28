@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -23,7 +24,9 @@ const (
 	protocol = "2025-06-18"
 	dialTime = 5 * time.Second
 	// maxBody is what one answer may weigh, already decompressed.
-	maxBody  = 1 << 20
+	maxBody = 1 << 20
+	// maxList is what all the pages of a list of tools may weigh together.
+	maxList  = 2 << 20
 	maxPages = 10
 )
 
@@ -57,32 +60,58 @@ type session struct {
 	id      string
 	started bool
 	next    int
+	room    int // what the answers may still weigh
 }
 
-// public: an address of the internet. The home, the machine itself and private
-// networks such as a VPN (100.64.0.0/10) are not.
+// special are addresses that are neither of the internet nor of the home: some
+// carry an IPv4 inside (NAT64, 6to4, Teredo), which may be one of the house.
+var special = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("240.0.0.0/4"),
+	netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("64:ff9b:1::/48"), netip.MustParsePrefix("2002::/16"),
+	netip.MustParsePrefix("2001::/32"), netip.MustParsePrefix("fec0::/10"),
+}
+
+var vpn = netip.MustParsePrefix("100.64.0.0/10")
+
+// public: an address of the internet.
 func public(ip netip.Addr) bool {
 	ip = ip.Unmap()
-	return ip.IsGlobalUnicast() && !ip.IsPrivate() && !netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
+	return ip.IsGlobalUnicast() && !homeAddr(ip) && !slices.ContainsFunc(special, func(p netip.Prefix) bool { return p.Contains(ip) })
 }
 
-// atHome: the person typed the address of something on their own network.
+// homeAddr: an address of a private network, such as the home or a VPN. The
+// machine itself and link-local, where clouds keep their metadata, are not.
+func homeAddr(ip netip.Addr) bool {
+	ip = ip.Unmap()
+	return ip.IsPrivate() || vpn.Contains(ip)
+}
+
+// itself: the person wrote the address of this same machine, as it is.
+func itself(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	return strings.EqualFold(host, "localhost") || err == nil && ip.Unmap().IsLoopback()
+}
+
+// lookup resolves a name. The tests change it.
+var lookup = net.DefaultResolver.LookupNetIP
+
+// atHome: the person typed the address of something on their own network. A
+// name with one address outside it is not.
 func atHome(ctx context.Context, host string) bool {
-	if outbound.IsLocal(host) {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	if itself(host) {
 		return true
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return homeAddr(ip)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil {
-		return false
+	addrs, err := lookup(ctx, "ip", host)
+	if err != nil || len(addrs) == 0 {
+		return outbound.LocalName(host) // it may be off; each connection checks its address
 	}
-	for _, a := range addrs {
-		if !public(a) {
-			return true
-		}
-	}
-	return false
+	return !slices.ContainsFunc(addrs, func(a netip.Addr) bool { return !homeAddr(a) })
 }
 
 func newSession(out *outbound.Registry, s Server, sec secret) *session {
@@ -104,10 +133,11 @@ func newSession(out *outbound.Registry, s Server, sec secret) *session {
 		// call something in it.
 		d.Control = func(_, address string, _ syscall.RawConn) error {
 			ap, err := netip.ParseAddrPort(address)
-			if err != nil || public(ap.Addr()) == s.Home {
-				return errNetwork
+			ip := ap.Addr()
+			if err == nil && (!s.Home && public(ip) || s.Home && (homeAddr(ip) || ip.Unmap().IsLoopback() && itself(u.Hostname()))) {
+				return nil
 			}
-			return nil
+			return errNetwork
 		}
 	}
 	tr.DialContext = d.DialContext
@@ -196,7 +226,9 @@ func (s *session) rpc(ctx context.Context, method string, params any, notify boo
 	if v := resp.Header.Get("Mcp-Session-Id"); method == "initialize" && len(v) <= 1024 {
 		s.id = v
 	}
-	body := &capped{r: resp.Body, left: maxBody}
+	size := min(maxBody, s.room)
+	body := &capped{r: resp.Body, left: size}
+	defer func() { s.room -= size - body.left }()
 	var a rpcAnswer
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		a, err = fromStream(body, id)
@@ -277,6 +309,7 @@ func plainErr(err error) error {
 }
 
 func (s *session) start(ctx context.Context) error {
+	s.room = maxBody
 	_, err := s.rpc(ctx, "initialize", map[string]any{"protocolVersion": protocol, "capabilities": map[string]any{},
 		"clientInfo": map[string]any{"name": "Farranest", "version": "1"}}, false)
 	if err != nil {
@@ -293,6 +326,8 @@ func (s *session) list(ctx context.Context) ([]Definition, error) {
 	var out []Definition
 	seen := map[string]bool{}
 	cursor := ""
+	s.room = maxList
+	count := 0
 	for range maxPages {
 		var params any
 		if cursor != "" {
@@ -303,20 +338,31 @@ func (s *session) list(ctx context.Context) ([]Definition, error) {
 			return nil, err
 		}
 		var page struct {
-			Tools      []rawTool `json:"tools"`
-			NextCursor string    `json:"nextCursor"`
+			Tools      json.RawMessage `json:"tools"`
+			NextCursor string          `json:"nextCursor"`
 		}
 		if json.Unmarshal(raw, &page) != nil {
 			return nil, errProtocol
 		}
-		for _, t := range page.Tools {
-			if t.Name == "" || len(t.Name) > 128 || seen[t.Name] {
+		// One by one: a page of empty tools takes far more once decoded.
+		dec := json.NewDecoder(bytes.NewReader(page.Tools))
+		if t, err := dec.Token(); err != nil || t != json.Delim('[') {
+			return nil, errProtocol
+		}
+		for dec.More() {
+			if count++; count > maxTools {
+				return nil, fmt.Errorf("it has more than %d tools", maxTools)
+			}
+			var t rawTool
+			if dec.Decode(&t) != nil {
+				return nil, errProtocol
+			}
+			// Cleaning a name would make it another tool's.
+			if t.Name == "" || len(t.Name) > 128 || seen[t.Name] || visible(t.Name) != t.Name || strings.ContainsAny(t.Name, "\n\t") {
 				continue
 			}
 			seen[t.Name] = true
-			if out = append(out, t.definition()); len(out) > maxTools {
-				return nil, fmt.Errorf("it has more than %d tools", maxTools)
-			}
+			out = append(out, t.definition())
 		}
 		if cursor = page.NextCursor; cursor == "" {
 			break
@@ -327,6 +373,7 @@ func (s *session) list(ctx context.Context) ([]Definition, error) {
 
 // call runs one tool and returns its text.
 func (s *session) call(ctx context.Context, name string, args map[string]any) (text string, failed bool, err error) {
+	s.room = maxBody
 	raw, err := s.rpc(ctx, "tools/call", map[string]any{"name": name, "arguments": args}, false)
 	if err != nil {
 		return "", false, err
@@ -346,6 +393,7 @@ func (s *session) call(ctx context.Context, name string, args map[string]any) (t
 		return "", false, errProtocol
 	}
 	var parts []string
+	other := false
 	for _, c := range r.Content {
 		switch {
 		case c.Text != "":
@@ -353,8 +401,11 @@ func (s *session) call(ctx context.Context, name string, args map[string]any) (t
 		case c.Resource.Text != "":
 			parts = append(parts, c.Resource.Text)
 		case c.Type != "text":
-			parts = append(parts, "(something that is not text was left out)")
+			other = true
 		}
+	}
+	if other {
+		parts = append(parts, "(something that is not text was left out)")
 	}
 	if len(parts) == 0 && len(r.Structured) > 0 {
 		parts = append(parts, string(r.Structured))

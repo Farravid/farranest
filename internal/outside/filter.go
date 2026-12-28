@@ -27,22 +27,29 @@ import (
 // than this is somebody else's data leaving the house.
 const maxSent = 2000
 
+// maxRounds is how many times a text may be percent-encoded over itself.
+const maxRounds = 5
+
 const (
 	hiddenMachine = "[machine]"
 	hiddenHost    = "[host]"
 	hiddenAddress = "[address]"
 	hiddenEmail   = "[email]"
+	hiddenUser    = "[user]"
 )
 
 var (
 	localRE  = regexp.MustCompile(`(?i)(?:[\pL\pN_-]+\.)+(?:local|lan|home\.arpa|internal|localhost|localdomain|home|intranet)\b\.?`)
 	emailRE  = regexp.MustCompile(`[\pL\pN._%+-]+@[\pL\pN.-]+`)
-	macRE    = regexp.MustCompile(`(?i)\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b`)
+	userRE   = regexp.MustCompile("([/\\\\](?:home|Users)[/\\\\])[^/\\\\\\s\"'`:;,()<>]+")
+	macRE    = regexp.MustCompile(`(?i)[0-9a-f]{1,2}(?::[0-9a-f]{1,2}){5,}`)
+	otherMAC = regexp.MustCompile(`(?i)(^|[^\pL\pN])(?:[0-9a-f]{2}(?:-[0-9a-f]{2}){5}|[0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}|[0-9a-f]{12})($|[^\pL\pN])`)
 	v4RE     = regexp.MustCompile(`\d+(?:\.\d+){3,}`)
-	v6RE     = regexp.MustCompile(`[\pL\pN_:.]*:[\pL\pN_:.]*:[\pL\pN_:.]*`)
+	v6RE     = regexp.MustCompile(`[\pL\pN:.]*:[\pL\pN:.]*:[\pL\pN:.]*`)
+	pctRE    = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
 	base64RE = regexp.MustCompile(`[A-Za-z0-9+/_-]{16,}`)
 	hexRE    = regexp.MustCompile(`(?i)[0-9a-f]{16,}`)
-	hiddenRE = regexp.MustCompile(`\[(?:machine|host|address|email)\]|‹[^›]*›`)
+	hiddenRE = regexp.MustCompile(`\[(?:machine|host|address|email|user)\]|‹[^›]*›`)
 )
 
 // filter replaces what would tell an outside server about this house: its
@@ -55,15 +62,19 @@ type filter struct {
 // visible drops the characters a person does not see, which would show them
 // one text and give the model another. It also joins what looks the same.
 func visible(s string) string {
-	return norm.NFKC.String(strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' {
-			return r
-		}
-		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Co, unicode.Cs) {
-			return -1
-		}
+	// Twice: joining turns some letters into others that are not seen.
+	return strings.Map(seenRune, norm.NFKC.String(strings.Map(seenRune, s)))
+}
+
+func seenRune(r rune) rune {
+	const emptyBraille = '\u2800'
+	if r == '\n' || r == '\t' {
 		return r
-	}, s))
+	}
+	if r == emptyBraille || unicode.In(r, unicode.Cc, unicode.Cf, unicode.Co, unicode.Cs, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) {
+		return -1
+	}
+	return r
 }
 
 // anyOf matches the words whole, the longest first.
@@ -137,17 +148,29 @@ func swap(re *regexp.Regexp, s, with string) string {
 	return s
 }
 
-// hideV6 also finds the address after a word: "ip:fe80::1".
+// hideV6 also finds the address between words: "ip:fe80::1:error". In
+// "std::dead" there is none, because it would start in the middle of a word.
 func hideV6(m string) string {
-	for i := range m {
-		if i > 0 && m[i-1] != ':' {
+	const longest = 45
+	edge := func(i int) bool { return i <= 0 || i >= len(m) || m[i] == ':' || m[i] == '.' }
+	var out strings.Builder
+	from := 0
+	for i := 0; i < len(m); i++ {
+		if i > 0 && !edge(i-1) {
 			continue
 		}
-		if ip, err := netip.ParseAddr(strings.TrimRight(m[i:], ".")); err == nil && ip.Is6() && !ip.IsUnspecified() {
-			return m[:i] + hiddenAddress
+		for j := min(len(m), i+longest); j > i+2; j-- {
+			if !edge(j) {
+				continue
+			}
+			if ip, err := netip.ParseAddr(m[i:j]); err == nil && ip.Is6() && !ip.IsUnspecified() {
+				out.WriteString(m[from:i] + hiddenAddress)
+				from, i = j, j-1
+				break
+			}
 		}
 	}
-	return m
+	return out.String() + m[from:]
 }
 
 // hideV4 leaves alone a version such as 4.0.10.2544.
@@ -163,8 +186,10 @@ func hideV4(m string) string {
 func (f *filter) text(s string) string {
 	s = redact.Text(visible(s))
 	s = emailRE.ReplaceAllString(s, hiddenEmail)
-	s = macRE.ReplaceAllString(s, hiddenAddress)
+	s = userRE.ReplaceAllString(s, "${1}"+hiddenUser)
 	s = v6RE.ReplaceAllStringFunc(s, hideV6)
+	s = macRE.ReplaceAllString(s, hiddenAddress)
+	s = swap(otherMAC, s, hiddenAddress)
 	s = v4RE.ReplaceAllStringFunc(s, hideV4)
 	s = swap(f.domains, s, hiddenHost)
 	s = localRE.ReplaceAllString(s, hiddenHost)
@@ -177,8 +202,13 @@ func printable(b []byte) bool {
 
 // encoded: the text carries another one inside, which the filter would not read.
 func (f *filter) encoded(s string) bool {
-	if strings.Contains(s, "%") {
-		if d, err := url.PathUnescape(s); err == nil && d != s && f.text(d) != visible(d) {
+	s = visible(s)
+	for d, round := s, 0; pctRE.MatchString(d); round++ {
+		if round == maxRounds {
+			return true
+		}
+		d = pctRE.ReplaceAllStringFunc(d, func(p string) string { b, _ := hex.DecodeString(p[1:]); return string(b) })
+		if f.text(d) != visible(d) {
 			return true
 		}
 	}
@@ -204,7 +234,7 @@ func (e *withheld) Error() string { return "Nothing was sent: " + e.why }
 
 // clean returns the arguments as they may leave the house, or why they may not.
 func (f *filter) clean(d Definition, args map[string]any) (map[string]any, error) {
-	props, _ := d.Schema["properties"].(map[string]any)
+	props, _ := d.schema()["properties"].(map[string]any)
 	out := map[string]any{}
 	for k, v := range args {
 		if _, ok := props[k]; !ok {

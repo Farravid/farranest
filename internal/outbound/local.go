@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
 )
@@ -21,13 +22,8 @@ func IsLocal(host string) bool {
 	if ip, err := netip.ParseAddr(host); err == nil {
 		return localAddr(ip)
 	}
-	if !strings.Contains(host, ".") {
+	if LocalName(host) {
 		return true
-	}
-	for _, s := range []string{".local", ".lan", ".home.arpa", ".internal", ".localhost"} {
-		if strings.HasSuffix(host, s) {
-			return true
-		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -46,4 +42,11 @@ func IsLocal(host string) bool {
 func localAddr(ip netip.Addr) bool {
 	ip = ip.Unmap()
 	return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast()
+}
+
+// LocalName reports whether a name can only be of the person's own network,
+// without resolving it: a single label or a home suffix.
+func LocalName(host string) bool {
+	return !strings.Contains(host, ".") || slices.ContainsFunc([]string{".local", ".lan", ".home.arpa", ".internal", ".localhost"},
+		func(s string) bool { return strings.HasSuffix(host, s) })
 }

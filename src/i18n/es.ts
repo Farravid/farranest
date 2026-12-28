@@ -3082,7 +3082,7 @@ export const es = {
   'outside.name': "Nombre",
   'outside.nameHint': "Sus herramientas lo llevan delante: «Web» da web__search.",
   'outside.url': "Dirección",
-  'outside.urlHint': "Su punto de acceso MCP por HTTP. Fuera de tu red necesita https://.",
+  'outside.urlHint': "Su punto de acceso MCP por HTTP. Fuera de tu red necesita https://. Una clave escrita en la dirección se guarda y se ve en claro: ponla en el token o en una cabecera.",
   'outside.token': "Token (opcional)",
   'outside.tokenHint': "Se envía como «Authorization: Bearer …». Se guarda cifrado y no se vuelve a mostrar.",
   'outside.tokenKeep': "Hay uno guardado. Déjalo vacío para conservarlo.",
