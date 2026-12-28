@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/upd"
+
 	"github.com/farravid/farranest/internal/perfiles"
 )
 
@@ -360,5 +362,35 @@ func TestSizeWord(t *testing.T) {
 		if got := sizeWord(b); got != want {
 			t.Errorf("%d: %q, want %q", b, got, want)
 		}
+	}
+}
+
+// docker compose answered well and the container never became the new one: the
+// app went on writing with the old version, and the copy would undo that. If
+// the new one ran and died, it may have migrated the data: the copy goes back.
+func TestBackupIsOnlyPutBackIfTheNewVersionRan(t *testing.T) {
+	for name, c := range map[string]struct{ image, state, log string }{
+		"the old one went on": {"1.2.3", "running", "[copy 1.2.3 forget]"},
+		"the new one died":    {"1.2.4", "exited", "[copy 1.2.3 restore 1.2.3 forget]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, h := backupSetup(t)
+			first := true
+			h.hook = func(op string) error {
+				if op == "up" && first {
+					first = false
+					ref, _ := upd.ParseImageRef("acme/app:" + c.image)
+					h.setImage("app", ref)
+					h.targets["1:app"].State = c.state
+				}
+				return nil
+			}
+			run := apply(t, m, "1.2.4")
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if run.State != RReverted || fmt.Sprint(h.snapLog) != c.log || !strings.Contains(h.files[hostCompose], "1.2.3") {
+				t.Fatalf("copies %v: %+v", h.snapLog, run)
+			}
+		})
 	}
 }

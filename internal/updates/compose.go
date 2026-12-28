@@ -202,7 +202,10 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 		return false
 	}
 	if !x.waitDeploy(ctx, x.to, "deploy") {
-		x.rollback(ctx, "The new version did not start")
+		// The old one may have gone on running, and writing, all this time.
+		if fresh, ok := x.waitAgent(ctx); ok {
+			x.settle(ctx, "The new version did not start", fresh)
+		}
 		return false
 	}
 	return true
