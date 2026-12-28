@@ -1,5 +1,5 @@
 import { AlertTriangle, ArrowDown, ArrowUp, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
 import { setQueryData, useQuery } from '../api/store'
 import type { Monitor, StatusPageItem, StatusPageSettings } from '../api/types'
@@ -29,12 +29,10 @@ export function StatusPageSection() {
   const q = useQuery<StatusPageSettings>(isAdmin ? '/status-page' : null)
   const mq = useQuery<Monitor[]>('/monitors')
   const saved = q.data
-  const [d, setD] = useState<Draft | null>(null)
+  const [edited, setD] = useState<Draft | null>(null)
+  const d = edited ?? (saved && draftOf(saved))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  useEffect(() => {
-    if (saved && !d) setD(draftOf(saved))
-  }, [saved, d])
   const byId = useMemo(() => new Map((mq.data ?? []).map((m) => [m.id, m])), [mq.data])
 
   if (!isAdmin) return <Forbidden />
@@ -70,7 +68,7 @@ export function StatusPageSection() {
     try {
       const next = await api.put<StatusPageSettings>('/status-page', d)
       setQueryData('/status-page', next)
-      setD(draftOf(next))
+      setD(null)
       toast({ text: t('settings.saved'), undo: { action: 'settings.statuspage', target: 'statuspage' } })
     } catch (er) {
       setErr(er instanceof ApiError && er.message && er.message !== er.code ? er.message : t('error.generic.title'))

@@ -58,6 +58,7 @@ import { actorName } from '../lib/actor'
 import { subnetOf } from '../lib/cidr'
 import { Link } from '../lib/router'
 import { applyTheme, getThemePref, type ThemePref } from '../lib/theme'
+import { useFeed } from '../lib/useFeed'
 import { useSession } from '../session'
 import { UpdatesSettingsSection } from './SettingsUpdatePolicy'
 import { ApiAndMcp, McpSnippets } from './SettingsApi'
@@ -168,18 +169,17 @@ function useSettingsSection<K extends keyof SettingsT>(key: K) {
   const { t } = useI18n()
   const { toast } = useFeedback()
   const q = useQuery<SettingsT>('/settings')
-  const [draft, setDraft] = useState<SettingsT[K] | null>(null)
+  // Only what is being edited: the rest follows the server, so saving never sends an old copy.
+  const [edited, setDraft] = useState<SettingsT[K] | null>(null)
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    if (q.data && draft === null) setDraft(q.data[key])
-  }, [q.data, draft, key])
+  const draft = edited ?? q.data?.[key] ?? null
   const save = async (e?: FormEvent, value = draft) => {
     e?.preventDefault()
     setBusy(true)
     try {
       const next = await api.put<SettingsT>(`/settings/${key.toLowerCase()}`, key === 'airgap' || key === 'versionCheck' ? { enabled: value } : value)
       setQueryData('/settings', next)
-      setDraft(next[key])
+      setDraft(null)
       invalidate('/outbound')
       invalidate('/widgets')
       toast({ text: t('settings.saved'), undo: { action: `settings.${key.toLowerCase()}`, target: key.toLowerCase() } })
@@ -517,13 +517,11 @@ function Alerts() {
   const { toast } = useFeedback()
   const q = useQuery<NotificationSettings>('/settings/notifications')
   const gen = useSettingsSection('general')
-  const [d, setD] = useState<NotificationSettings | null>(null)
+  const [edited, setD] = useState<NotificationSettings | null>(null)
+  const d = edited ?? q.data
   const [busy, setBusy] = useState(false)
   const [openMsg, setOpenMsg] = useState<Set<string>>(new Set())
   const [showReport, setShowReport] = useState(false)
-  useEffect(() => {
-    if (q.data && !d) setD(q.data)
-  }, [q.data, d])
   const err = q.error ?? gen.q.error
   if (err) return <ErrorState error={err} onRetry={() => (q.reload(), gen.q.reload())} />
   if (!d || !gen.draft) {
@@ -546,12 +544,12 @@ function Alerts() {
       if (gen.dirty) {
         const next = await api.put<SettingsT>('/settings/general', g)
         setQueryData('/settings', next)
-        gen.setDraft(next.general)
+        gen.setDraft(null)
       }
       if (notifDirty) {
         const next = await api.put<NotificationSettings>('/settings/notifications', d)
         setQueryData('/settings/notifications', next)
-        setD(next)
+        setD(null)
         invalidate('/outbound')
       }
       invalidate('/settings/notifications/report')
@@ -891,7 +889,7 @@ function Discovery() {
           </thead>
           <tbody>
             {q.data
-              ? q.data.filter(pick).map((p) => <ProviderRow key={`${p.kind}:${p.endpoint}:${p.enabled}`} p={p} onSave={(patch) => update(p, patch)} fmtRel={fmt.rel} />)
+              ? q.data.filter(pick).map((p) => <ProviderRow key={p.kind} p={p} onSave={(patch) => update(p, patch)} fmtRel={fmt.rel} />)
               : [0, 1].map((i) => (
                   <tr key={i}>
                     <td colSpan={3}>
@@ -946,8 +944,13 @@ const PROVIDER_STATUS = { ok: 'up', error: 'down', off: 'unknown' } as const
 
 function ProviderRow({ p, onSave, fmtRel }: { p: DiscoveryProvider; onSave: (patch: ProviderPatch) => void; fmtRel: (s: string | null) => string }) {
   const { t } = useI18n()
-  const [endpoint, setEndpoint] = useState(p.endpoint)
-  const [user, setUser] = useState(p.user ?? '')
+  const [typedEndpoint, setEndpoint] = useState<string | null>(null)
+  const [typedUser, setUser] = useState<string | null>(null)
+  const endpoint = typedEndpoint ?? p.endpoint
+  const user = typedUser ?? p.user ?? ''
+  // Once saved, the field follows the server again; what was typed meanwhile stays.
+  useEffect(() => setEndpoint((v) => (v === p.endpoint ? null : v)), [p.endpoint])
+  useEffect(() => setUser((v) => (v === p.user ? null : v)), [p.user])
   const [cred, setCred] = useState('')
   const fixed: Record<string, string> = { docker: 'Docker', systemd: 'systemd', caddyfile: 'Caddyfile', npm: 'Nginx Proxy Manager' }
   const name = fixed[p.kind] ?? t(`discovery.kind.${p.kind}` as Key)
@@ -1013,12 +1016,10 @@ function Scanner() {
   const { toast } = useFeedback()
   const q = useQuery<NetworkSettings>('/settings/network')
   const scanner = useQuery<ScannerStatus>('/network/scanner')
-  const [d, setD] = useState<(NetworkSettings & { subnetsText: string }) | null>(null)
+  const [edited, setD] = useState<(NetworkSettings & { subnetsText: string }) | null>(null)
+  const d = edited ?? (q.data && { ...q.data, subnetsText: q.data.subnets.join('\n') })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<{ subnets?: string; interval?: string; away?: string }>({})
-  useEffect(() => {
-    if (q.data && !d) setD({ ...q.data, subnetsText: q.data.subnets.join('\n') })
-  }, [q.data, d])
   const head = <SectionHead title={t('settings.network')} intro={t('netset.intro')} />
   if (q.error) return <ErrorState error={q.error} onRetry={q.reload} />
   if (!d)
@@ -1050,7 +1051,7 @@ function Scanner() {
     try {
       const saved = await api.put<NetworkSettings>('/settings/network', body)
       setQueryData('/settings/network', saved)
-      setD({ ...saved, subnetsText: saved.subnets.join('\n') })
+      setD(null)
       invalidate('/network/scanner')
       toast({ text: t('settings.saved'), undo: { action: 'settings.network', target: 'network' } })
     } catch (er) {
@@ -1661,21 +1662,23 @@ function Audit() {
   const { t, fmt } = useI18n()
   const { isAdmin } = useSession()
   const { confirm, toast } = useFeedback()
-  const q = useQuery<AuditEntry[]>('/audit?limit=100')
+  const q = useFeed<AuditEntry>('/audit', (e) => new Date(e.at).getTime())
+  const [loading, setLoading] = useState(false)
   const [who, setWho] = useState<Who>('all')
   const counts = useMemo(() => {
     const c = { all: 0, user: 0, apikey: 0, system: 0 }
-    for (const e of q.data ?? []) {
+    for (const e of q.rows ?? []) {
       c.all++
       c[whoOf(e)]++
     }
     return c
-  }, [q.data])
+  }, [q.rows])
   const undo = async (e: AuditEntry) => {
     const ok = await confirm({ title: t('audit.undoTitle'), body: t('audit.undoBody', { what: e.summary }), action: t('action.undo') })
     if (!ok) return
     try {
       await api.post(`/audit/${e.id}/undo`)
+      q.change(e.id, { undoneAt: new Date().toISOString() })
       ;['/audit', '/services', '/monitors', '/discovered', '/maintenance', '/settings', '/uptime'].forEach((k) => invalidate(k))
       toast({ text: t('toast.undone') })
     } catch (err) {
@@ -1683,11 +1686,21 @@ function Audit() {
       toast({ text: err instanceof ApiError && ['superseded', 'undo_failed'].includes(err.code) ? err.message : t('toast.undoFailed'), tone: 'error' })
     }
   }
+  const loadMore = async () => {
+    setLoading(true)
+    try {
+      await q.loadMore()
+    } catch (err) {
+      toast({ text: errText(err, t), tone: 'error' })
+    } finally {
+      setLoading(false)
+    }
+  }
   // Day bands, and a run of identical non-undoable entries (a login every few
   // minutes) folds into one row with a count.
   const rows = useMemo(() => {
     const out: { e: AuditEntry; n: number; day: string }[] = []
-    for (const e of q.data ?? []) {
+    for (const e of q.rows ?? []) {
       if (who !== 'all' && whoOf(e) !== who) continue
       const day = new Date(e.at).toDateString()
       const last = out[out.length - 1]
@@ -1695,12 +1708,12 @@ function Audit() {
       else out.push({ e, n: 1, day })
     }
     return out
-  }, [q.data, who])
+  }, [q.rows, who])
   const whoLabel: Record<Who, string> = { all: t('set.whoAll'), user: t('set.whoPeople'), apikey: t('set.whoKeys'), system: t('set.whoFarranest') }
   return (
     <>
       <SectionHead title={t('settings.audit')} intro={t('set.auditIntro')} />
-      {q.data && q.data.length > 0 && (
+      {q.rows && q.rows.length > 0 && (
         <div className="filter-tabs set-gap" role="group" aria-label={t('set.filterWho')}>
           {(['all', 'user', 'apikey', 'system'] as Who[])
             .filter((w) => w === 'all' || counts[w] > 0)
@@ -1714,7 +1727,7 @@ function Audit() {
       <Block>
         {q.error ? (
           <ErrorState error={q.error} onRetry={q.reload} />
-        ) : q.data?.length === 0 ? (
+        ) : q.rows?.length === 0 ? (
           <EmptyState icon={<History />} title={t('audit.emptyTitle')} body={t('audit.emptyBody')} />
         ) : (
           <div className="table-wrap set-table">
@@ -1758,7 +1771,7 @@ function Audit() {
                   </tr>
                   </Fragment>
                 ))}
-                {!q.data &&
+                {!q.rows &&
                   [0, 1, 2, 3].map((i) => (
                     <tr key={i}>
                       <td colSpan={4}>
@@ -1768,6 +1781,13 @@ function Audit() {
                   ))}
               </tbody>
             </table>
+            {q.more && (
+              <div className="ax-more">
+                <button className="btn btn--sm btn--ghost" disabled={loading} aria-busy={loading} onClick={loadMore}>
+                  {t('ax.loadMore')}
+                </button>
+              </div>
+            )}
           </div>
         )}
       </Block>

@@ -14,3 +14,11 @@ export function mergeRows<T extends { id: number }>(newest: T[], older: T[]): T[
   const seen = new Set<number>()
   return [...newest, ...older].filter((r) => !seen.has(r.id) && !!seen.add(r.id))
 }
+
+/**
+ * What to keep beside the live newest page once another page is loaded: every row on
+ * screen, not only the new page. When rows arrive, the newest page drops its last ones.
+ */
+export function withPage<T>(shown: T[], page: T[]): T[] {
+  return [...shown, ...page]
+}

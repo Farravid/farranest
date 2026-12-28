@@ -1,5 +1,5 @@
 import { AlertTriangle, Check, PlugZap } from 'lucide-react'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { api, ApiError } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
 import type { ProxmoxSettings, ProxmoxTest, ProxmoxView, Settings } from '../api/types'
@@ -32,18 +32,14 @@ export function ProxmoxSection() {
   const { isAdmin } = useSession()
   const q = useQuery<Settings>('/settings')
   const saved = q.data?.proxmox
-  const [d, setD] = useState<Draft | null>(null)
-  const [cert, setCert] = useState<Cert>('fingerprint')
+  const [edited, setD] = useState<Draft | null>(null)
+  const d = edited ?? (saved && draftOf(saved))
+  const [picked, setCert] = useState<Cert | null>(null)
+  const cert = picked ?? (saved?.ca && !saved.fingerprint ? 'ca' : 'fingerprint')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [test, setTest] = useState<ProxmoxTest | { failed: string } | null>(null)
   const [testing, setTesting] = useState(false)
-  useEffect(() => {
-    if (saved && !d) {
-      setD(draftOf(saved))
-      setCert(saved.ca && !saved.fingerprint ? 'ca' : 'fingerprint')
-    }
-  }, [saved, d])
 
   const head = <SectionHead title={t('settings.proxmox')} intro={t('pve.intro')} />
   if (!isAdmin) return <Forbidden />
@@ -68,7 +64,7 @@ export function ProxmoxSection() {
     try {
       const next = await api.put<Settings>('/proxmox/settings', bodyOf(d))
       setQueryData('/settings', next)
-      setD(draftOf(next.proxmox))
+      setD(null)
       invalidate('/proxmox')
       invalidate('/outbound')
       toast({ text: t('settings.saved'), undo: { action: 'settings.proxmox', target: 'proxmox' } })
