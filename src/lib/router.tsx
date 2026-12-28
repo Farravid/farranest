@@ -1,5 +1,5 @@
 import { useEffect, useState, type AnchorHTMLAttributes } from 'react'
-import { canonical } from './routes'
+import { canonical, scrollOnNav } from './routes'
 
 export function current() {
   const h = window.location.hash.replace(/^#/, '')
@@ -21,6 +21,16 @@ export function usePath() {
     return n
   })
   useEffect(() => {
+    // Each history entry gets a key, so returning to it finds where the page was.
+    const positions = new Map<string, number>()
+    const mark = (): string => {
+      const key: string = window.history.state?.key ?? Math.random().toString(36).slice(2)
+      window.history.replaceState({ key }, '')
+      return key
+    }
+    window.history.scrollRestoration = 'manual'
+    let key = mark()
+    let from = current()
     const on = () => {
       const c = current()
       const n = canonical(c)
@@ -28,8 +38,14 @@ export function usePath() {
         window.location.replace('#' + n)
         return
       }
+      // The old page is still rendered here, so this is its position.
+      positions.set(key, window.scrollY)
+      key = mark()
+      const y = scrollOnNav(from, c, positions.get(key))
+      from = c
       setPath(c)
-      window.scrollTo(0, 0)
+      // After React has drawn the page being scrolled.
+      if (y !== null) requestAnimationFrame(() => window.scrollTo(0, y))
     }
     window.addEventListener('hashchange', on)
     return () => window.removeEventListener('hashchange', on)
