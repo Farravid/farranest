@@ -8,7 +8,7 @@ import { ErrorState, Skeleton, SkeletonRows } from './components/ui'
 import { useI18n } from './i18n'
 import { FarranestMark } from './lib/icons'
 import { match, navigate, usePath } from './lib/router'
-import { openChat, setDrawerConversation } from './lib/chat'
+import { closeChat, openChat, setDrawerConversation } from './lib/chat'
 import { Home } from './pages/Home'
 import { SessionCtx, type Session } from './session'
 
@@ -159,6 +159,7 @@ export function App() {
   const signOut = useCallback(() => {
     setCsrf('')
     clearCache()
+    closeChat()
     setBoot((b) => b && { ...b, authenticated: false, user: undefined })
   }, [])
   useEffect(() => {
