@@ -106,6 +106,14 @@ export function watch(key: string, cb: () => void) {
   }
 }
 
+/**
+ * Not when an event or another component fetched it a moment ago, nor in a hidden tab: once seen again, its events
+ * reconnect and everything is fetched.
+ */
+export function due(key: string, refetchMs: number) {
+  return !document.hidden && Date.now() - (entry(key).at ?? 0) >= refetchMs / 2
+}
+
 export function useQuery<T>(key: string | null, refetchMs?: number): QueryResult<T> {
   const sub = useCallback((cb: () => void) => (key ? watch(key, cb) : () => {}), [key])
   const snap = useSyncExternalStore(sub, () => (key ? entry(key) : undefined))
@@ -114,8 +122,7 @@ export function useQuery<T>(key: string | null, refetchMs?: number): QueryResult
     if (!key) return
     if (entry(key).stale) void load(key)
     if (!refetchMs) return
-    // An event or another component may have fetched it a moment ago.
-    const id = window.setInterval(() => Date.now() - (entry(key).at ?? 0) >= refetchMs / 2 && void load(key), refetchMs)
+    const id = window.setInterval(() => due(key, refetchMs) && void load(key), refetchMs)
     return () => window.clearInterval(id)
   }, [key, refetchMs])
 
