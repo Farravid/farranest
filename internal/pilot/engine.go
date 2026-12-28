@@ -1010,8 +1010,12 @@ func (p *Pilot) Braked(ctx context.Context, source string) *time.Time {
 // Release lets a braked agent act on its own again, in what its policies allow.
 func (p *Pilot) Release(ctx context.Context, source, by string) {
 	p.mu.Lock()
-	res, _ := p.DB.ExecContext(ctx, `DELETE FROM pilot_state WHERE key=?`, "brake:"+source)
+	res, err := p.DB.ExecContext(ctx, `DELETE FROM pilot_state WHERE key=?`, "brake:"+source)
 	p.mu.Unlock()
+	if err != nil {
+		p.log().Error("pilot: could not release a brake", "source", source, "err", err)
+		return
+	}
 	if n, _ := res.RowsAffected(); n > 0 && p.Audit != nil {
 		p.Audit.Record(ctx, by, "pilot.brake.release", source, "Acts on its own again: "+source, nil)
 	}

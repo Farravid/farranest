@@ -1143,7 +1143,11 @@ func (s *Service) resolve(ctx context.Context, actionID int64, state, summary, t
 		return
 	}
 	now := s.now()
-	res, _ := s.DB.ExecContext(ctx, `UPDATE chat_actions SET state=?, decided_at=? WHERE id=? AND state IN ('pending','running')`, state, now.UnixMilli(), actionID)
+	res, err := s.DB.ExecContext(ctx, `UPDATE chat_actions SET state=?, decided_at=? WHERE id=? AND state IN ('pending','running')`, state, now.UnixMilli(), actionID)
+	if err != nil {
+		slog.Error("chat: could not close a card", "action", actionID, "err", err)
+		return
+	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		return
 	}

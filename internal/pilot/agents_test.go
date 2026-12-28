@@ -234,3 +234,13 @@ func TestUndoneWhileVerifying(t *testing.T) {
 		})
 	}
 }
+
+func TestReleaseWithoutDatabase(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	w.p.putState(ctx, "brake:agent:x", w.now.Format(time.RFC3339))
+	if _, err := w.p.DB.Exec(`CREATE TRIGGER full BEFORE DELETE ON pilot_state BEGIN SELECT RAISE(ABORT,'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	w.p.Release(ctx, "agent:x", "sam")
+}
