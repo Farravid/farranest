@@ -4,6 +4,7 @@ export const en: Record<keyof typeof es, string> = {
   'a11y.skip': 'Skip to content',
   'a11y.mainNav': 'Main navigation',
   'readOnly.note': 'Farranest is in read-only mode: it changes nothing in the homelab',
+  'shell.lost': 'No connection to Farranest. Last data: {when}.',
   'preview.banner': 'Serverless preview: demo data that only lives in this browser',
 
   'nav.machines': 'Machines',

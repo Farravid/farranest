@@ -1,6 +1,7 @@
 /**
  * The hub's events while the tab is visible. `open` says whether some may have been `missed`: the connection was
- * lost, the tab was hidden, or the caller says so of the time before.
+ * lost, the tab was hidden, or the caller says so of the time before. `lost`: the connection failed; each retry that
+ * fails says it again, and hiding the tab doesn't.
  *
  * A hidden tab lets go of its connection because without HTTPS a browser opens six to a host, all its tabs
  * together: with one held by each tab, the sixth can't load anything.
@@ -34,6 +35,7 @@ export function liveSource(url: string, types: string[], onEvent: (type: string,
     es.onerror = () => {
       close()
       missed = true
+      onEvent('lost', null)
       timer = setTimeout(open, retry)
       retry = Math.min(retry * 2, 30000)
     }

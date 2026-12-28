@@ -1,7 +1,7 @@
-import { Activity, Boxes, Ellipsis, Info, LayoutGrid, Lock, LogOut, MessageSquare, Moon, Pause, Search, Server, Settings as SettingsIcon, Sun, User as UserIcon, Workflow, type LucideIcon } from 'lucide-react'
+import { Activity, Boxes, Ellipsis, Info, LayoutGrid, Lock, LogOut, MessageSquare, Moon, Pause, Search, Server, Settings as SettingsIcon, Sun, Unplug, User as UserIcon, Workflow, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { isPreview } from '../api/client'
-import { useQuery } from '../api/store'
+import { heardAt, onLiveEvent, useQuery } from '../api/store'
 import type { Incident, Monitor, NewVersion, PilotStatus, ReviewItem } from '../api/types'
 import { useI18n } from '../i18n'
 import { closeChat, openChat, useChatDrawer, useChatStatus } from '../lib/chat'
@@ -54,8 +54,31 @@ export function useAttention() {
   }, [incidents.data, monitors.data])
 }
 
+const LOST_AFTER = 10_000
+
+/** When what is shown is from, once the hub has been out of reach for a while; null with a connection. */
+function useLost() {
+  const [since, setSince] = useState<number | null>(null)
+  useEffect(() => {
+    let timer: number | undefined
+    const off = onLiveEvent((type) => {
+      if (type === 'lost') timer ??= window.setTimeout(() => setSince(heardAt()), LOST_AFTER)
+      if (type !== 'open') return
+      window.clearTimeout(timer)
+      timer = undefined
+      setSince(null)
+    })
+    return () => {
+      off()
+      window.clearTimeout(timer)
+    }
+  }, [])
+  return since
+}
+
 export function Shell({ path, children }: { path: string; children: ReactNode }) {
-  const { t } = useI18n()
+  const { t, fmt } = useI18n()
+  const lost = useLost()
   const { boot, user, logout } = useSession()
   const nv = useQuery<NewVersion>(user ? '/system/new-version' : null, 6 * 3600 * 1000)
   const [palette, setPalette] = useState(false)
@@ -212,6 +235,14 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
         </header>
 
         <div className="main">
+          <div className="lost" role="status">
+            {lost != null && (
+              <div className="banner banner--quiet">
+                <Unplug />
+                <span>{t('shell.lost', { when: fmt.when(lost) })}</span>
+              </div>
+            )}
+          </div>
           {isPreview() && (
             <div className="banner">
               <Info />

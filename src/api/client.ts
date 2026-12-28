@@ -16,7 +16,10 @@ export class ApiError extends Error {
 
 export interface Transport {
   request(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<{ status: number; body: unknown }>
-  /** Live events. «open» is the client's own: connected; `missed` in it says that something may have happened before. */
+  /**
+   * Live events. Two are the client's own: «open», connected (`missed` in it says that something may have happened
+   * before), and «lost», not connected.
+   */
   subscribe(onEvent: (type: string, data: unknown) => void, missed: boolean): () => void
   /** One SSE stream (e.g. live container logs); returns a closer. */
   stream(path: string, onData: (data: unknown) => void, onError: () => void): () => void
@@ -70,20 +73,30 @@ export function isPreview() {
   return previewMode
 }
 
-/** Probe the real API; fall back to the in-browser preview backend when dist/ is served as static files. */
+/**
+ * Probe the real API; fall back to the in-browser preview backend when dist/ is served as static files: they answer
+ * /bootstrap with a page or a 404. Anything else is a hub that isn't answering, and throws.
+ */
 export async function connect(): Promise<Bootstrap> {
-  try {
-    const res = await fetchTransport.request('GET', '/bootstrap')
-    if (res.body && typeof res.body === 'object' && 'setupRequired' in res.body) {
-      return res.body as Bootstrap
-    }
-  } catch {
-    // network error: no backend behind this origin
+  const res = await fetchTransport.request('GET', '/bootstrap')
+  if (res.body && typeof res.body === 'object' && 'setupRequired' in res.body) {
+    return res.body as Bootstrap
   }
+  if (res.body !== null || (res.status !== 200 && res.status !== 404)) throw new ApiError(res.status, { error: `http_${res.status}` })
   const { previewTransport } = await import('./preview')
   transport = previewTransport
   previewMode = true
   return request<Bootstrap>('GET', '/bootstrap')
+}
+
+let signedOut: (() => void) | undefined
+
+/** What to do when the hub no longer knows the session. */
+export function onSignedOut(fn: () => void) {
+  signedOut = fn
+  return () => {
+    signedOut = undefined
+  }
 }
 
 export async function request<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<T> {
@@ -94,6 +107,8 @@ export async function request<T>(method: string, path: string, body?: unknown, h
     throw new ApiError(0, { error: 'network', message: 'network' })
   }
   if (res.status >= 400) {
+    // Under /auth/ a 401 is a wrong password or code.
+    if (res.status === 401 && !path.startsWith('/auth/')) signedOut?.()
     const b = (res.body as ApiErrorBody) ?? { error: `http_${res.status}` }
     throw new ApiError(res.status, b)
   }

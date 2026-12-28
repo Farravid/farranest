@@ -26,15 +26,20 @@ function useMapToken() {
     if (isPreview()) return
     let timer: number | undefined
     let live = true
+    let loaded = false
     const fetchToken = async () => {
       try {
         const r = await api.post<{ token: string; expiresAt: string }>('/map/token')
         if (!live) return
+        loaded = true
         setToken(r.token)
         setError(undefined)
         timer = window.setTimeout(fetchToken, tokenRefreshDelay(r.expiresAt, Date.now()))
       } catch (err) {
-        if (live) setError(err instanceof ApiError ? err : new ApiError(0, { error: 'network' }))
+        if (!live) return
+        // The one it has is still good for a few minutes, and the open diagram doesn't need it.
+        if (loaded) timer = window.setTimeout(fetchToken, 30_000)
+        else setError(err instanceof ApiError ? err : new ApiError(0, { error: 'network' }))
       }
     }
     void fetchToken()

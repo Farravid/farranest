@@ -918,6 +918,14 @@ main:focus {
   color: var(--accent);
   flex: none;
 }
+.lost {
+  position: sticky;
+  top: var(--topbar-h);
+  z-index: 19;
+}
+.lost:not(:empty) + .banner {
+  border-radius: 0;
+}
 .banner--quiet {
   background: var(--bg-sunken);
   color: var(--text-2);
