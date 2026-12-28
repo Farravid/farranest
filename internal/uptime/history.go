@@ -199,7 +199,8 @@ func queryIncidents(ctx context.Context, db *sql.DB, monitorID, machineID, id in
 		q += ` AND json_extract(m.config,'$.machineId')=?`
 		args = append(args, machineID)
 	}
-	q += ` ORDER BY i.started_at DESC LIMIT ?`
+	// The open ones always fit in the limit, however old they are; the list is still newest first.
+	q = `SELECT * FROM (` + q + ` ORDER BY i.ended_at IS NOT NULL, i.started_at DESC LIMIT ?) ORDER BY started_at DESC`
 	args = append(args, limit)
 	rows, err := db.QueryContext(ctx, q, args...)
 	if err != nil {

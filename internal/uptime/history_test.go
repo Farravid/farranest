@@ -64,6 +64,29 @@ func TestMachineIncidentsOnlyThoseOfThatMachine(t *testing.T) {
 	}
 }
 
+func TestAnOldOpenIncidentIsListedBeforeNewerResolvedOnes(t *testing.T) {
+	te := newTestEngine(t)
+	ctx := context.Background()
+	stuck, flaky := te.create(t, "stuck"), te.create(t, "flaky")
+	const start = int64(1_700_000_000_000)
+	add := func(id, at int64, ended any) {
+		if _, err := te.DB.Exec(`INSERT INTO incidents(monitor_id,status,started_at,ended_at,cause) VALUES(?,'down',?,?,'check')`, id, at, ended); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(stuck, start, nil)
+	for i := int64(1); i <= 5; i++ {
+		add(flaky, start+i*1000, start+i*1000+500)
+	}
+	got, err := Incidents(ctx, te.DB, 0, 5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 5 || got[0].StartedAt.UnixMilli() != start+5000 || got[4].MonitorID != stuck {
+		t.Fatalf("got %+v, want the 4 newest resolved ones and then the open one", got)
+	}
+}
+
 func TestCompactCatchesUpAfterAStop(t *testing.T) {
 	te := newTestEngine(t)
 	ctx := context.Background()
