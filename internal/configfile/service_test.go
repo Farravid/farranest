@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -685,5 +686,59 @@ func TestExportRoundTrip(t *testing.T) {
 	// Only the cookie changes: from now on it is stored as a secret.
 	if len(res.Created)+len(res.Retired) != 0 || !slices.Equal(res.Updated, []string{"Büro: true"}) {
 		t.Errorf("%+v\n%s", res, out)
+	}
+}
+
+// Two monitors must not ask for the same variable: one value would be sent to
+// both servers.
+func TestExportSecretVariablesAreDistinct(t *testing.T) {
+	fx := start(t, t.TempDir(), "")
+	ctx := context.Background()
+	for _, c := range []uptime.Config{
+		{Name: "jellyfin", Headers: []uptime.HTTPHeader{{Name: "Api-Token", Value: "a", Secret: true}}},
+		{Name: "jellyfin api", Auth: "bearer", AuthSecret: "b"},
+		{Name: "jellyfin api 2", Auth: "bearer", AuthSecret: "c"},
+	} {
+		c.Type, c.Target, c.Paused = "http", "https://m.example.com", true
+		if _, err := fx.Engine.Create(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := Export(fx.Engine.Views(), fx.Machines())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, m := range regexp.MustCompile(`\{env: (\w+)\}`).FindAllStringSubmatch(string(out), -1) {
+		if seen[m[1]] {
+			t.Errorf("%s is asked twice:\n%s", m[1], out)
+		}
+		seen[m[1]] = true
+	}
+	if len(seen) != 3 {
+		t.Errorf("%d variables\n%s", len(seen), out)
+	}
+}
+
+// A file exported before, with a variable two monitors share, still loads.
+func TestExportWithSharedVariableStillLoads(t *testing.T) {
+	src := `version: 1
+monitors:
+  jellyfin:
+    name: jellyfin
+    type: http
+    target: https://m.example.com
+    headers:
+      Api-Token: {env: JELLYFIN_API_TOKEN}
+  jellyfin-api:
+    name: jellyfin api
+    type: http
+    target: https://m.example.com
+    auth:
+      type: bearer
+      token: {env: JELLYFIN_API_TOKEN}
+`
+	if _, ps := Parse([]byte(src), lookupIn(map[string]string{"env:JELLYFIN_API_TOKEN": "hunter2"})); len(ps) > 0 {
+		t.Fatal(ps)
 	}
 }
