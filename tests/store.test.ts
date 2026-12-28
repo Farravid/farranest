@@ -1,6 +1,6 @@
 import { test, mock, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { clearCache, due, entry, invalidate, load, startLiveUpdates, watch } from '../src/api/store.ts'
+import { clearCache, due, entry, heardAt, invalidate, load, startLiveUpdates, watch } from '../src/api/store.ts'
 
 // The real cache and client on a pretend hub: each request waits until the test answers it.
 interface Asked {
@@ -160,6 +160,23 @@ test('what failed to load is asked for again by whoever shows it next', async ()
   await asked[0].answer({ error: 'internal' }, 500)
   assert.equal(entry('/audit').error?.status, 500)
   assert.equal(entry('/audit').stale, true)
+})
+
+test('what is shown is as old as the last answer or event, not as the last failure', async () => {
+  mock.timers.reset()
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e12 })
+  live()
+  send('jobs', {})
+  assert.equal(heardAt(), 1e12)
+  mock.timers.tick(5000)
+  void load('/audit')
+  await asked[0].answer([])
+  assert.equal(heardAt(), 1e12 + 5000)
+  mock.timers.tick(5000)
+  source.onerror!()
+  void load('/audit')
+  await asked[1].answer({ error: 'internal' }, 500)
+  assert.equal(heardAt(), 1e12 + 5000)
 })
 
 test('an event refreshes the page of the thing it is about', async () => {

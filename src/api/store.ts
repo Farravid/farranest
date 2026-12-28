@@ -22,6 +22,10 @@ interface Entry {
 
 const cache = new Map<string, Entry>()
 const listeners = new Map<string, Set<() => void>>()
+let heard = Date.now()
+
+/** When the hub last answered or sent an event: how old what is shown may be. */
+export const heardAt = () => heard
 
 function emit(key: string) {
   listeners.get(key)?.forEach((l) => l())
@@ -43,6 +47,7 @@ export async function load(key: string) {
   emit(key)
   try {
     const data = await api.get(key)
+    heard = Date.now()
     const { stale, again, patches = [] } = entry(key)
     cache.set(key, { data: patches.reduce((d, patch) => patch(d), data), loading: false, stale, again, version: e.version + 1, at: Date.now() })
   } catch (err) {
@@ -181,6 +186,7 @@ export function startLiveUpdates(lang: string) {
   heardIn = lang
   const batch = batcher((k) => invalidate(...parse(k)))
   const stop = subscribe((type, data) => {
+    if (type !== 'lost') heard = Date.now()
     eventListeners.forEach((l) => l(type, data))
     if (type === 'open') {
       if ((data as { missed?: boolean } | null)?.missed) batch.soon(['/*'])

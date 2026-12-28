@@ -85,7 +85,7 @@ test('a hidden tab holds no connection, and says it missed events when it is bac
     stop()
     show(true)
     assert.equal(open.size, 0)
-    assert.deepEqual(got, [['open', { missed: true }], ['jobs', { id: 1 }], ['open', { missed: true }]])
+    assert.deepEqual(got, [['open', { missed: true }], ['jobs', { id: 1 }], ['open', { missed: true }], ['lost', null]])
   } finally {
     mock.timers.reset()
   }
@@ -95,7 +95,7 @@ test('after a cut it connects again, waiting longer each time, and says it misse
   doc.hidden = false
   mock.timers.enable({ apis: ['setTimeout'] })
   const got: unknown[] = []
-  const stop = liveSource('/events', [], (_, data) => got.push(data))
+  const stop = liveSource('/events', [], (type, data) => got.push(type === 'lost' ? type : data))
   try {
     last.onopen!()
     for (const wait of [1000, 2000]) {
@@ -106,7 +106,7 @@ test('after a cut it connects again, waiting longer each time, and says it misse
       assert.equal(open.size, 1)
     }
     last.onopen!()
-    assert.deepEqual(got, [{ missed: false }, { missed: true }])
+    assert.deepEqual(got, [{ missed: false }, 'lost', 'lost', { missed: true }])
   } finally {
     stop()
     mock.timers.reset()

@@ -2,6 +2,7 @@ export const es = {
   'a11y.skip': 'Saltar al contenido',
   'a11y.mainNav': 'Navegación principal',
   'readOnly.note': 'Farranest está en modo solo lectura: no cambia nada del homelab',
+  'shell.lost': 'Sin conexión con Farranest. Últimos datos: {when}.',
   'preview.banner': 'Vista previa sin servidor: datos de demostración que solo viven en este navegador',
 
   'nav.machines': 'Máquinas',
