@@ -56,6 +56,9 @@ export function howItEnded(end: Pick<CommandEnd, 'state' | 'exitCode' | 'seconds
   return { key: 'cmd.end.unknown', vars, ok: false }
 }
 
+/** The title over a followed command that is over: one that never ran has no end. */
+export const endTitle = (end?: CommandEnd | null) => (end ? 'pcmd.end.title' : 'pcmd.end.notRun')
+
 /** Longer than this, what a command printed starts folded. */
 export const longOutput = (text: string) => text.length > 800 || text.split('\n').length > 12
 

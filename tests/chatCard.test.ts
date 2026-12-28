@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cardArgs, howItEnded, keepsRefusing, longOutput, stoppable, whatToLookAt } from '../src/lib/chatCard.ts'
+import { cardArgs, endTitle, howItEnded, keepsRefusing, longOutput, stoppable, whatToLookAt } from '../src/lib/chatCard.ts'
 import { en } from '../src/i18n/en.ts'
 import { es } from '../src/i18n/es.ts'
 
@@ -97,6 +97,11 @@ test('the card of a command says why it ended', () => {
   assert.deepEqual(said('done', 3), { key: 'cmd.end.done', vars: { seconds: 7, code: 3 }, ok: false })
   assert.equal(said('done', 0).ok, true)
   assert.equal(said('stopped', 0).ok, false)
+})
+
+test('a command that never ran is not told as ended', () => {
+  assert.equal(en[endTitle(undefined)], 'The command did not run')
+  assert.equal(en[endTitle({ state: 'done', exitCode: 1, seconds: 2, output: null, dropped: 0 })], 'The command ended')
 })
 
 test('a long output starts folded', () => {

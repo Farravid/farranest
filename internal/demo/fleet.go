@@ -523,7 +523,7 @@ func (a *agent) Call(ctx context.Context, name string, args any) (json.RawMessag
 		case a.stop <- struct{}{}:
 			return nil, nil
 		default:
-			return nil, &fleet.RemoteError{Msg: "that command is not running"}
+			return nil, &fleet.RemoteError{Msg: agentproto.CommandNotRunning}
 		}
 	}
 	a.mu.Lock()

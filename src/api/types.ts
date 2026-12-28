@@ -1263,6 +1263,8 @@ export interface CommandEnd {
   output: string | null
   /** Bytes left out of the output. */
   dropped: number
+  /** The output lacks a part that was left out for the AI. */
+  cut?: boolean
 }
 
 export interface ChatAction {

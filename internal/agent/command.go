@@ -55,7 +55,7 @@ func (s *commandSlot) stop(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.id == "" || s.id != id {
-		return errors.New("that command is not running")
+		return errors.New(agentproto.CommandNotRunning)
 	}
 	s.cancel(errCommandStopped)
 	return nil

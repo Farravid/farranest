@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/pilotgate"
 )
 
@@ -127,5 +128,15 @@ func TestCommandThatCouldNotStartWaits(t *testing.T) {
 		if err := w.p.approve(ctx, id, "alex"); err != nil {
 			t.Errorf("%s, again: %v", code, err)
 		}
+	}
+}
+
+func TestOnlyTheLastEndsAreKept(t *testing.T) {
+	var e commandEnds
+	for id := range int64(21) {
+		e.keep(id, agentproto.CommandEnd{Seconds: int(id)})
+	}
+	if _, old := e.byID[0]; old || len(e.byID) != 20 || len(e.ids) != 20 || e.byID[20].Seconds != 20 {
+		t.Errorf("%v", e.ids)
 	}
 }

@@ -5,7 +5,7 @@ import { api, ApiError } from '../api/client'
 import { invalidate } from '../api/store'
 import type { ChatCommand, CommandEnd, PilotCommand } from '../api/types'
 import { useI18n, type Key } from '../i18n'
-import { howItEnded, keepsRefusing, longOutput } from '../lib/chatCard'
+import { endTitle, howItEnded, keepsRefusing, longOutput } from '../lib/chatCard'
 import type { CardProof } from '../lib/reviewApproval'
 import { useFeedback } from './feedback'
 
@@ -82,6 +82,7 @@ export function CommandResult({ end }: { end: CommandEnd }) {
         </>
       )}
       {end.dropped > 0 && <p className="muted">{t('cmd.out.dropped', { n: end.dropped })}</p>}
+      {end.cut && <p className="muted">{t('cmd.out.cut')}</p>}
     </div>
   )
 }
@@ -105,7 +106,7 @@ export function FollowedCommand({ id, title, onClose }: { id: number; title: str
   if (!over && !p?.end) return null
   return (
     <li className="well" role="status">
-      <p className="ov-dec__meta">{t('pcmd.end.title')}</p>
+      <p className="ov-dec__meta">{t(endTitle(p?.end))}</p>
       <strong className="ov-strong">{title}</strong>
       <div className="ov-command">
         <pre className="chat-command__text mono" aria-label={t('chat.command.text')}>

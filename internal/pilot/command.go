@@ -113,17 +113,24 @@ func (e *commandEnds) keep(id int64, end agentproto.CommandEnd) {
 	}
 }
 
-func (p *Pilot) commandEnd(ctx context.Context, id int64) *agentproto.CommandEnd {
+// commandEnd is nil while the command runs, and when it never did.
+func (p *Pilot) commandEnd(ctx context.Context, a *Action) *agentproto.CommandEnd {
 	p.ends.mu.Lock()
-	end, ok := p.ends.byID[id]
+	end, ok := p.ends.byID[a.ID]
 	p.ends.mu.Unlock()
 	if ok {
 		return &end
 	}
 	var from, to int64
-	if p.DB.QueryRowContext(ctx, `SELECT state, exit_code, started_at, ended_at FROM commands WHERE approval=? AND state<>'running' AND ended_at IS NOT NULL`,
-		fmt.Sprintf("pilot:%d", id)).Scan(&end.State, &end.ExitCode, &from, &to) != nil {
+	if p.DB.QueryRowContext(ctx, `SELECT state, exit_code, started_at, COALESCE(ended_at, started_at) FROM commands WHERE approval=? AND state<>'failed'`,
+		fmt.Sprintf("pilot:%d", a.ID)).Scan(&end.State, &end.ExitCode, &from, &to) != nil {
 		return nil
+	}
+	if end.State == "running" {
+		if a.State == "applying" {
+			return nil
+		}
+		end.State = "unknown" // Farranest restarted meanwhile
 	}
 	end.Seconds = int((to - from + 500) / 1000)
 	return &end
@@ -265,7 +272,7 @@ func (p *Pilot) hCommand(w http.ResponseWriter, r *http.Request, c caller.Caller
 	out.State, out.Result = a.State, a.Result
 	if a.State != "awaiting" {
 		out.Card, out.Refused, out.RefusedCode = nil, "", ""
-		out.End = p.commandEnd(ctx, id)
+		out.End = p.commandEnd(ctx, a)
 	}
 	writeJSON(w, 200, out)
 }

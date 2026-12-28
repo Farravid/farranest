@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/llm"
 )
 
@@ -155,6 +157,71 @@ func TestCommandCardTellsTheEnd(t *testing.T) {
 		e.svc.DB.QueryRow(`SELECT count(*) FROM chat_messages WHERE calls LIKE '%what it printed%'`).Scan(&twice)
 		if twice != 0 {
 			t.Error("the output is written a second time")
+		}
+	}
+}
+
+// The model gets a long output cut, and the card says that it is.
+func TestCommandCardTellsALongEnd(t *testing.T) {
+	for name, output := range map[string]string{"long": strings.Repeat("0123456789abcdef", 1300), "of signs": strings.Repeat("<&>\n", 1000)} {
+		e, id, _, _ := commandEnv(t)
+		preview := e.doer.post
+		e.doer.post = func(ctx context.Context, path string) (int, string) {
+			if strings.HasSuffix(path, "/command") {
+				return 200, string(mustJSON(map[string]any{"id": 1, "state": "done", "exitCode": 3, "output": output, "seconds": 2}))
+			}
+			return preview(ctx, path)
+		}
+		admin := sam
+		admin.Scopes = []string{"read", "logs", "admin"}
+		tools := e.decide(t, admin, id, true).find("tool")
+		check := func(when string, call any) {
+			var c struct {
+				Action struct{ End *agentproto.CommandEnd }
+			}
+			json.Unmarshal(mustJSON(call), &c)
+			end := c.Action.End
+			if end == nil || !end.Cut || end.ExitCode == nil || *end.ExitCode != 3 || end.Output == nil || len(*end.Output) < 1000 || !strings.HasPrefix(output, (*end.Output)[:500]) {
+				t.Errorf("%s, %s: %.300s", name, when, mustJSON(call))
+			}
+		}
+		check("live", tools[len(tools)-1]["call"])
+		var conv int64
+		e.svc.DB.QueryRow(`SELECT conversation_id FROM chat_actions WHERE id=?`, id).Scan(&conv)
+		_, msgs, err := e.svc.Get(t.Context(), admin.UserID, conv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check("opened again", msgs[1].Tools[0])
+	}
+}
+
+// Some servers use the same call ids again in the next answer.
+func TestCommandEndsWithRepeatedCallIDs(t *testing.T) {
+	e, id, _, _ := commandEnv(t)
+	var conv int64
+	e.svc.DB.QueryRow(`SELECT conversation_id FROM chat_actions WHERE id=?`, id).Scan(&conv)
+	add := func(code int) int64 {
+		text := "<<<untrusted_data>>>\n" + fmt.Sprintf(`{"state":"done","exitCode":%d,"output":"x"}`, code) + "\n<<<end>>>"
+		r, err := e.svc.DB.Exec(`INSERT INTO chat_messages(conversation_id,role,call_id,tool_name,text,created_at) VALUES(?,'tool','c1','run_command',?,0)`, conv, text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, _ := r.LastInsertId()
+		return n
+	}
+	card := func(msg int64) Message {
+		return Message{ID: msg, Tools: []ToolCallView{{ID: "c1", Name: "run_command", State: "confirmed", Action: &Action{}}}}
+	}
+	first := add(1)
+	add(2)
+	msgs := []Message{card(first - 1), card(first)}
+	if err := e.svc.commandEnds(t.Context(), conv, msgs); err != nil {
+		t.Fatal(err)
+	}
+	for i, m := range msgs {
+		if end := m.Tools[0].Action.End; end == nil || *end.ExitCode != i+1 {
+			t.Errorf("answer %d: %+v", i+1, end)
 		}
 	}
 }

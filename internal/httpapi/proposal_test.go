@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/auth"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/pilot"
@@ -390,5 +391,79 @@ func TestCommandSaysWhatItIsFor(t *testing.T) {
 		if st, b := h.as(h.sam, h.path+"/preview", map[string]any{"command": h.cmd, "why": c.why}, nil); st != c.want {
 			t.Errorf("%s: %d %.200s", name, st, b)
 		}
+	}
+}
+
+// tried reads what the incident says of its command, or nil without one.
+func (h *pilotHouse) tried() *Remediation {
+	h.t.Helper()
+	list := h.srv.remediationsFor(h.t.Context(), 8, &req{User: &auth.User{Role: "admin"}})
+	if len(list) == 0 {
+		return nil
+	}
+	return &list[0]
+}
+
+func TestProposedCommandThatDidNotRun(t *testing.T) {
+	h := newPilotHouse(t)
+	h.pa.err = &fleet.RemoteError{Msg: "this machine no longer allows it"}
+	_, approve, open := h.propose(h.a)
+	h.do("POST", approve, h.seenCard(), true)
+	_, out := h.do("POST", open, nil, true)
+	if out["state"] != "failed" || out["end"] != nil || !strings.Contains(fmt.Sprint(out["result"]), "no longer allows it") {
+		t.Errorf("told as if it had run: %v", out)
+	}
+	if r := h.tried(); h.pa.count() != 1 || r != nil {
+		t.Errorf("an attempt in the incident: %+v", r)
+	}
+}
+
+// Farranest restarted while it ran: it did run, and nobody knows how it ended.
+func TestProposedCommandAfterARestart(t *testing.T) {
+	h := newPilotHouse(t)
+	id, _, open := h.propose(h.a)
+	cmd := h.exec(`INSERT INTO commands(ref,approval,machine_id,machine,command,sha256,why,asked_by,approved_by,started_at) VALUES('r',?,?,'nas-0',?,'x','x','agent:watchdog','sam',?)`,
+		fmt.Sprintf("pilot:%d", id), h.a, "echo a\u202eb", time.Now().UnixMilli())
+	h.exec(`INSERT INTO incident_remediations(incident_id,actor,action,at,check_at,command_id) VALUES(8,'sam','x',0,0,?)`, cmd)
+	end := func(state string) any {
+		h.exec(`UPDATE pilot_actions SET state=? WHERE id=?`, state, id)
+		_, out := h.do("POST", open, nil, true)
+		if out["state"] != state {
+			t.Fatal(out)
+		}
+		return out["end"]
+	}
+	if e := end("applying"); e != nil {
+		t.Errorf("while it runs: %v", e)
+	}
+	if e, _ := end("failed").(map[string]any); e["state"] != "unknown" {
+		t.Errorf("after the restart: %v", e)
+	}
+	if r := h.tried(); r.Command.State != "running" || strings.Contains(r.Command.Text, "\u202e") || !strings.Contains(r.Command.Text, "U+202E") {
+		t.Errorf("in the incident: %+v", r.Command)
+	}
+	h.exec(`UPDATE commands SET started_at=?`, time.Now().Add(-commandStale-time.Second).UnixMilli())
+	if r := h.tried(); r.Command.State != "unknown" {
+		t.Errorf("long after: %+v", r.Command)
+	}
+}
+
+func TestApprovedCommandIsCheckedLater(t *testing.T) {
+	h := newPilotHouse(t)
+	var later []func()
+	h.srv.after = func(d time.Duration, fn func()) {
+		if d == defaultVerify {
+			later = append(later, fn)
+		}
+	}
+	_, approve, _ := h.propose(h.a)
+	h.do("POST", approve, h.seenCard(), true)
+	if r := h.tried(); r == nil || r.Outcome != "pending" || len(later) != 1 {
+		t.Fatalf("%+v, %d checks", r, len(later))
+	}
+	h.exec(`UPDATE incidents SET ended_at=1 WHERE id=8`)
+	later[0]()
+	if r := h.tried(); r.Outcome != "resolved" {
+		t.Errorf("%+v", r)
 	}
 }

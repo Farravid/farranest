@@ -135,7 +135,7 @@ func (c *req) caller() caller.Caller {
 	case c.Key != nil:
 		return caller.Caller{Kind: "apikey", Name: c.Key.Name, Actor: c.actor(), Scopes: c.Key.Scopes, KeyID: c.Key.ID, Approved: c.approved || c.handsOn}
 	case c.User != nil:
-		return caller.Caller{Kind: "user", Name: c.User.Username, Actor: c.actor(), Scopes: c.User.Scopes, UserID: c.User.ID, SessionID: c.SessionID, Via: c.Via, Unasked: c.Unasked}
+		return caller.Caller{Kind: "user", Name: c.User.Username, Actor: c.actor(), Scopes: c.User.Scopes, UserID: c.User.ID, SessionID: c.SessionID, Via: c.Via, Conv: c.Conv, Unasked: c.Unasked}
 	case c.Agent != "":
 		return caller.Agent(c.Agent, c.Sys...)
 	}
@@ -165,7 +165,7 @@ func (s *Server) reqFor(ctx context.Context, c caller.Caller) (*req, error) {
 		if c.Via == "chat" && c.SessionID != 0 && !s.Auth.SessionLive(ctx, c.SessionID) {
 			return nil, errSessionGone
 		}
-		return &req{User: u, IP: "internal", Via: c.Via, Unasked: c.Unasked}, nil
+		return &req{User: u, IP: "internal", Via: c.Via, Conv: c.Conv, Unasked: c.Unasked}, nil
 	}
 	sc := c.Scopes
 	if sc == nil {

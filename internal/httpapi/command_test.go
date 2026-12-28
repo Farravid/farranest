@@ -24,6 +24,7 @@ type shellPeer struct {
 	stops  []string
 	answer agentproto.CommandResult
 	err    error
+	noStop error
 	hold   chan struct{}
 }
 
@@ -45,8 +46,9 @@ func (p *shellPeer) Call(_ context.Context, name string, args any) (json.RawMess
 	case "command.stop":
 		p.mu.Lock()
 		p.stops = append(p.stops, q.ID)
+		err := p.noStop
 		p.mu.Unlock()
-		return nil, nil // as the agent answers
+		return nil, err // as the agent answers
 	}
 	return nil, errors.New("unknown_command")
 }
@@ -132,6 +134,7 @@ func (h *shellHouse) exec(q string, args ...any) int64 {
 func (h *shellHouse) card(user int64, state string, age time.Duration) int64 {
 	args, _ := json.Marshal(map[string]any{"machineId": h.a, "command": h.cmd, "sha256": h.sha, "why": "it is stuck", "seen": h.seen})
 	conv := h.exec(`INSERT INTO chat_conversations(user_id,created_at,updated_at) VALUES(?,0,0)`, user)
+	h.sam.Conv = conv
 	return h.exec(`INSERT INTO chat_actions(conversation_id,message_id,call_id,tool,args,state,created_at) VALUES(?,1,'c','run_command',?,?,?)`,
 		conv, string(args), state, time.Now().Add(-age).UnixMilli())
 }
@@ -365,6 +368,10 @@ func TestCommandPreview(t *testing.T) {
 	if st, b = h.as(h.sam, h.path+"/preview", map[string]any{"command": withSecret, "why": "a test"}, nil); st != 400 || !strings.Contains(b, "secret") {
 		t.Errorf("a password: %d %s", st, b)
 	}
+	piped := "yes " + "hunter" + "2secret | passwd sam"
+	if st, b = h.as(h.sam, h.path+"/preview", map[string]any{"command": piped, "why": "a test"}, nil); st != 400 || !strings.Contains(b, "secret") {
+		t.Errorf("one from the input: %d %s", st, b)
+	}
 	split := "mysql --pass\u200b" + "word=" + "hunter" + "2secret -e 'select 1'"
 	if st, b = h.as(h.sam, h.path+"/preview", map[string]any{"command": split, "why": "a test"}, nil); st != 400 || !strings.Contains(b, "secret") {
 		t.Errorf("one split by a character that does not show: %d %s", st, b)
@@ -461,6 +468,38 @@ func TestStopChatCommand(t *testing.T) {
 	if ok, err := h.srv.StopChatCommand(t.Context(), "sam", mine); !ok || err != nil || len(h.pa.stops) != 1 || h.pa.stops[0] != h.pa.ran[0].ID {
 		t.Errorf("its card: %v %v %v", ok, err, h.pa.stops)
 	}
+	// Written down, but the machine has not started it or has just ended it: the
+	// chat tries again.
+	h.pa.mu.Lock()
+	h.pa.noStop = &fleet.RemoteError{Msg: agentproto.CommandNotRunning}
+	h.pa.mu.Unlock()
+	if ok, err := h.srv.StopChatCommand(t.Context(), "sam", mine); ok || err != nil {
+		t.Errorf("not there yet: %v %v", ok, err)
+	}
+	h.pa.mu.Lock()
+	h.pa.noStop = &fleet.RemoteError{Msg: "another reason"}
+	h.pa.mu.Unlock()
+	if _, err := h.srv.StopChatCommand(t.Context(), "sam", mine); err == nil {
+		t.Error("another error is not told")
+	}
 	close(h.pa.hold)
 	<-ended
+}
+
+// The same command, approved in two conversations, runs once for each.
+func TestCommandApprovedInTwoConversations(t *testing.T) {
+	h := newShellHouse(t)
+	first := h.card(1, "running", time.Minute)
+	one := h.sam
+	second := h.card(1, "running", time.Minute)
+	for _, who := range []caller.Caller{h.sam, one} {
+		if st, b := h.as(who, h.path, h.in(), nil); st != 200 {
+			t.Errorf("conversation %d: %d %s", who.Conv, st, b)
+		}
+	}
+	var used string
+	h.srv.Store.DB.QueryRow(`SELECT group_concat(approval) FROM (SELECT approval FROM commands ORDER BY id)`).Scan(&used)
+	if want := fmt.Sprintf("chat:%d,chat:%d", second, first); used != want || h.pa.count() != 2 {
+		t.Errorf("used %s, want %s", used, want)
+	}
 }

@@ -332,8 +332,8 @@ func (s *Server) remediations(ctx context.Context, incID int64) []Remediation {
 func (s *Server) remediationsFor(ctx context.Context, incID int64, c *req) []Remediation {
 	whole := c != nil && c.User != nil && c.User.Role == "admin"
 	out := []Remediation{}
-	rows, err := s.Store.DB.QueryContext(ctx, `SELECT r.at,r.actor,r.action,r.run_id,r.outcome,c.machine,c.command,c.state,c.exit_code
-		FROM incident_remediations r LEFT JOIN commands c ON c.id=r.command_id WHERE r.incident_id=? ORDER BY r.id`, incID)
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT r.at,r.actor,r.action,r.run_id,r.outcome,c.machine,c.command,CASE WHEN c.state='running' AND c.started_at<? THEN 'unknown' ELSE c.state END,c.exit_code
+		FROM incident_remediations r LEFT JOIN commands c ON c.id=r.command_id WHERE r.incident_id=? ORDER BY r.id`, time.Now().Add(-commandStale).UnixMilli(), incID)
 	if err != nil {
 		return out
 	}
@@ -348,7 +348,7 @@ func (s *Server) remediationsFor(ctx context.Context, incID int64, c *req) []Rem
 		if state.Valid {
 			x.Command = &RemediationCommand{Machine: machine.String, State: state.String, ExitCode: exit}
 			if whole {
-				x.Command.Text = text.String
+				x.Command.Text, _ = agentproto.ShownCommand(text.String)
 			}
 		}
 		x.At = time.UnixMilli(at)

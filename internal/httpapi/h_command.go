@@ -93,7 +93,7 @@ func (s *Server) commandInput(w http.ResponseWriter, r *http.Request) (in comman
 	}
 	// It would be kept in the chat, the audit log and the AI provider. And with
 	// a value hidden, nobody would approve what runs.
-	if plain := redact.Plain(in.Command); redact.Text(in.Command) != in.Command || redact.Text(plain) != plain || strings.Contains(in.Command, redact.Masked) {
+	if plain := redact.Plain(in.Command); redact.FeedsPassword(in.Command) || redact.FeedsPassword(plain) || redact.Text(in.Command) != in.Command || redact.Text(plain) != plain || strings.Contains(in.Command, redact.Masked) {
 		writeErr(w, 400, "secret", "The command seems to carry a password or another secret: write it so that it reads the secret from a file on the machine")
 		return in, m, id, false
 	}
@@ -179,8 +179,8 @@ func (s *Server) approvedCommand(r *http.Request, c *req, machine int64, in comm
 	// The person pressed the card's button: only that leaves it running.
 	if s.Store.DB.QueryRowContext(r.Context(), `SELECT a.id, a.created_at, COALESCE(json_extract(a.args,'$.why'),'') FROM chat_actions a JOIN chat_conversations v ON v.id=a.conversation_id
 			WHERE v.user_id=? AND a.tool='run_command' AND a.state='running' AND a.created_at>?
-			AND json_extract(a.args,'$.machineId')=? AND json_extract(a.args,'$.command')=? AND json_extract(a.args,'$.sha256')=? AND json_extract(a.args,'$.seen')=?
-			ORDER BY a.id LIMIT 1`, c.User.ID, time.Now().Add(-agentproto.CommandLife).UnixMilli(), machine, in.Command, in.SHA256, in.Seen).Scan(&id, &at, &why) != nil {
+			AND json_extract(a.args,'$.machineId')=? AND json_extract(a.args,'$.command')=? AND json_extract(a.args,'$.sha256')=? AND json_extract(a.args,'$.seen')=? AND v.id=?
+			ORDER BY a.id LIMIT 1`, c.User.ID, time.Now().Add(-agentproto.CommandLife).UnixMilli(), machine, in.Command, in.SHA256, in.Seen, c.Conv).Scan(&id, &at, &why) != nil {
 		return a, false
 	}
 	return commandApproval{ref: fmt.Sprintf("chat:%d", id), asked: "chat", by: c.actor(), why: why, until: time.UnixMilli(at).Add(agentproto.CommandLife)}, true
@@ -350,5 +350,10 @@ func (s *Server) StopChatCommand(ctx context.Context, by string, action int64) (
 	if err != nil {
 		return false, err
 	}
-	return true, s.stopCommand(ctx, by, id, ref, name)
+	err = s.stopCommand(ctx, by, id, ref, name)
+	// Written down before the machine starts it, and until it says how it ended.
+	if err != nil && err.Error() == agentproto.CommandNotRunning {
+		return false, nil
+	}
+	return true, err
 }

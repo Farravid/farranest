@@ -482,7 +482,7 @@ func (s *Service) Begin(ctx context.Context, c caller.Caller, conv int64) (*Turn
 	if err != nil {
 		return nil, err
 	}
-	c.Via = "chat"
+	c.Via, c.Conv = "chat", conv
 	return &Turn{s: s, c: c, conv: conv, l: l, prov: p, info: info}, nil
 }
 
@@ -559,7 +559,7 @@ func (s *Service) BeginDecision(ctx context.Context, c caller.Caller, actionID i
 		return nil, ErrExpired
 	}
 	t.prov, t.info = s.provider()
-	t.c.Via = "chat"
+	t.c.Via, t.c.Conv = "chat", conv
 	return t, nil
 }
 
@@ -1178,11 +1178,13 @@ func endOf(state, toolText string) *agentproto.CommandEnd {
 		return nil
 	}
 	_, body, _ := strings.Cut(toolText, "\n")
-	i := strings.LastIndex(body, "\n")
+	dec := json.NewDecoder(strings.NewReader(body))
 	var end agentproto.CommandEnd
-	if i < 0 || json.Unmarshal([]byte(body[:i]), &end) != nil || end.State == "" {
+	if dec.Decode(&end) != nil || end.State == "" {
 		return nil
 	}
+	// A long one goes with a note of what was left out.
+	end.Cut = strings.HasPrefix(body[dec.InputOffset():], "\n(Cut to fit")
 	return &end
 }
 
