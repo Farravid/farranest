@@ -21,6 +21,7 @@ import (
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/upd"
+	"github.com/farravid/farranest/internal/versions"
 
 	"github.com/farravid/farranest/internal/pilotgate"
 )
@@ -355,6 +356,7 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 		it.Strategy.Auto = "none"
 		it.Strategy.Reason = fmt.Sprintf("%s It does not update by itself: %s use its network and recreating it leaves them without a network.", it.Strategy.Reason, strings.Join(t.NetworkFor, ", "))
 	}
+	it.StopRule = versions.StopRule(ref.Repository)
 	loc, hl, manual, unsure := m.where(ctx, t)
 	if loc != nil {
 		it.Source = "gitops"
@@ -380,7 +382,27 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 		it.State = StPinned
 		return it
 	}
-	cand, manifest, newest, err := m.candidate(ctx, ref, it.CurrentDigest, it.Strategy)
+	cand, manifest, newest, err := m.candidate(ctx, ref, it)
+	heldStop := ""
+	if err == nil && cand != nil {
+		var stop *upd.Stop
+		if stop, heldStop, err = m.movingStop(ctx, ref, it.Strategy, it.CurrentDigest, manifest); stop != nil {
+			it.Stop = stop
+			msg := stop.Text
+			if stop.Tag != "" {
+				msg = fmt.Sprintf("Tag %s now carries version %s, which skips a mandatory stop: write %s in its compose file first.", ref.Tag, stop.Target, stop.Tag)
+			}
+			it.State, it.Error = StError, &msg
+			return it
+		}
+	}
+	var db *Database
+	if err == nil && cand != nil {
+		if db, err = m.dbMajor(ctx, ref, it.CurrentDigest, cand.Tag, manifest); db != nil {
+			db.NoCopy = it.Source != "compose"
+			cand.Change = "major"
+		}
+	}
 	var na *upd.NoAccessError
 	if errors.As(err, &na) && !hasCred(set, ref.Registry) {
 		it.Strategy = homeBuilt(ref.Registry)
@@ -396,9 +418,12 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 			it.Available, it.Assessment, it.NotesURL = prev.Available, prev.Assessment, prev.NotesURL
 		}
 		if prev := m.cached(t.ID); prev != nil {
-			it.Beyond = prev.Beyond
+			it.Beyond, it.Stop = prev.Beyond, prev.Stop
 		}
 		return it
+	}
+	if s := isMissingStop(err); s != nil {
+		it.Stop = s
 	}
 	if err != nil {
 		msg := err.Error()
@@ -406,21 +431,25 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 		return it
 	}
 	if it.Strategy.Kind == "digest" {
-		newest = m.pastTag(ctx, t.ID, ref)
+		newest = m.pastTag(ctx, ref, it)
 	}
 	if cand != nil && cand.Change == "major" {
 		// Without a WUD range the newest allowed is often a major: while it
 		// waits for a person, the current major's versions go on.
 		skip := cand.Tag == pol.SkipTag
-		if a, _ := m.assess(ctx, ref, Version{Tag: ref.Tag, Digest: it.CurrentDigest}, *cand, manifest); skip || needsPerson(a, cand.Change) {
-			if alt, amf, err := m.inMajor(ctx, ref, it.Strategy); err == nil && alt != nil {
-				it.Beyond = &Beyond{Tag: cand.Tag, Change: cand.Change, Held: heldWhy(skip), Digest: cand.Digest, Assessment: a}
-				cand, manifest = alt, amf
+		if a, _ := m.assess(ctx, ref, Version{Tag: ref.Tag, Digest: it.CurrentDigest}, *cand, manifest); skip || db != nil || needsPerson(a, cand.Change) {
+			if alt, amf, err := m.inMajor(ctx, ref, it); err == nil && alt != nil {
+				it.Beyond = &Beyond{Tag: cand.Tag, Change: cand.Change, Held: heldWhy(skip, db), Digest: cand.Digest, Assessment: a, Database: db}
+				cand, manifest, db = alt, amf, nil
 			}
 		}
 	}
 	if it.Beyond == nil && newest != "" && (cand == nil || newest != cand.Tag) {
 		it.Beyond = &Beyond{Tag: newest, Change: m.Classify(ref.Tag, newest)}
+		if bdb, err := m.dbMajor(ctx, ref, it.CurrentDigest, newest, nil); err == nil && bdb != nil {
+			bdb.NoCopy = it.Source != "compose"
+			it.Beyond.Change, it.Beyond.Database = "major", bdb
+		}
 	}
 	if cand == nil {
 		it.State = StUpToDate
@@ -430,7 +459,7 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 	if cand.Created.IsZero() {
 		age = 0
 	}
-	it.Available = &Available{Tag: cand.Tag, Digest: cand.Digest, Created: cand.Created, AgeDays: float64(int(age*10)) / 10, Change: cand.Change}
+	it.Available = &Available{Tag: cand.Tag, Digest: cand.Digest, Created: cand.Created, AgeDays: float64(int(age*10)) / 10, Change: cand.Change, Database: db}
 	if cand.Tag == pol.SkipTag && cand.Change != "digest" {
 		// Skipped, not hidden: "up to date" here made a newer version invisible.
 		it.State = StSkipped
@@ -439,13 +468,14 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 		}
 		return it
 	}
-	if cand.Change == "digest" && it.Source == "gitops" {
+	sameTag := cand.Tag == ref.Tag
+	if sameTag && it.Source == "gitops" {
 		// Same tag, new digest: the compose in git doesn't change, so it is
 		// applied in place (ARCHITECTURE.md, "Where an update is applied").
 		// A host compose still goes through compose: pull + up keeps it the truth.
 		it.Source = "inplace"
 	}
-	if manual != "" && cand.Change != "digest" {
+	if manual != "" && !sameTag {
 		msg := fmt.Sprintf("There is a new version (%s), but Farranest cannot change this container's compose file (%s): update it by hand.", cand.Tag, manual)
 		it.State, it.Error = StError, &msg
 		return it
@@ -460,7 +490,9 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 	switch {
 	case !ok:
 		it.State, it.EligibleAt = StWaitingAge, &at
-	case needsPerson(a, cand.Change):
+	case heldStop != "":
+		it.State, it.Error = StAwaiting, &heldStop
+	case db != nil || needsPerson(a, cand.Change):
 		it.State = StAwaiting
 	case !m.AllowedWithoutApproval(it.Strategy, cand.Change, m.isDB(ref)):
 		it.State = StAvailable
@@ -556,7 +588,10 @@ func keyNeedsPerson(a *upd.Assessment, change string) bool {
 // candidate finds the update the strategy allows, if any, and the newest
 // version of the same kind in the registry, allowed or not ("" if none; for
 // a digest, evaluate asks pastTag).
-func (m *Manager) candidate(ctx context.Context, ref upd.ImageRef, localDigest string, s upd.Strategy) (*upd.Candidate, *upd.Manifest, string, error) {
+//
+// A version behind a mandatory stop gives way to the stop, in both.
+func (m *Manager) candidate(ctx context.Context, ref upd.ImageRef, it *Item) (*upd.Candidate, *upd.Manifest, string, error) {
+	s, localDigest := it.Strategy, it.CurrentDigest
 	switch s.Kind {
 	case "digest":
 		mf, err := m.Registry.Resolve(ctx, ref)
@@ -579,19 +614,21 @@ func (m *Manager) candidate(ctx context.Context, ref upd.ImageRef, localDigest s
 		if m.Newest != nil {
 			newest = m.Newest(ref, tags)
 		}
-		for _, tag := range m.Select(ref, s, tags) {
-			if tag == ref.Tag {
-				continue
-			}
-			r := ref
-			r.Tag, r.Digest = tag, ""
-			mf, err := m.Registry.Resolve(ctx, r)
-			if err != nil {
-				return nil, nil, "", err
-			}
-			return &upd.Candidate{Tag: tag, Digest: mf.Digest, Created: mf.Created, Change: m.Classify(ref.Tag, tag)}, &mf, newest, nil
+		tag, stop, err := reachable(ref, s, m.Select(ref, s, tags), newest, tags)
+		it.Stop = stop
+		if stop != nil && stop.Target == newest {
+			newest = stop.Tag
 		}
-		return nil, nil, newest, nil
+		if err != nil || tag == "" {
+			return nil, nil, newest, err
+		}
+		r := ref
+		r.Tag, r.Digest = tag, ""
+		mf, err := m.Registry.Resolve(ctx, r)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		return &upd.Candidate{Tag: tag, Digest: mf.Digest, Created: mf.Created, Change: m.Classify(ref.Tag, tag)}, &mf, newest, nil
 	}
 	return nil, nil, "", nil
 }
@@ -599,31 +636,36 @@ func (m *Manager) candidate(ctx context.Context, ref upd.ImageRef, localDigest s
 // pastTag is the newest version a tag followed by its digest does not reach
 // (v4.0.0 for v3), or "". The digest is what is checked: a tag list the
 // registry refuses (a rate limit, no access) leaves the last one known.
-func (m *Manager) pastTag(ctx context.Context, id string, ref upd.ImageRef) string {
+func (m *Manager) pastTag(ctx context.Context, ref upd.ImageRef, it *Item) string {
 	if m.Newest == nil || m.IsVersion == nil || !m.IsVersion(ref.Tag) {
 		return ""
 	}
 	tags, err := m.Registry.Tags(ctx, ref)
 	if err != nil {
 		m.log().Debug("updates: could not list tags to look past the digest", "image", ref.String(), "err", err)
-		if prev := m.cached(id); prev != nil && prev.CurrentTag == ref.Tag && prev.Beyond != nil && prev.Beyond.Held == "" {
+		if prev := m.cached(it.ContainerID); prev != nil && prev.CurrentTag == ref.Tag && prev.Beyond != nil && prev.Beyond.Held == "" {
+			it.Stop = prev.Stop
 			return prev.Beyond.Tag
 		}
 		return ""
 	}
-	return m.Newest(ref, tags)
+	newest := m.Newest(ref, tags)
+	if _, it.Stop, _ = reachable(ref, it.Strategy, nil, newest, tags); it.Stop != nil {
+		return it.Stop.Tag
+	}
+	return newest
 }
 
 // inMajor: the best version the strategy allows without leaving the
-// current major, or nil.
-func (m *Manager) inMajor(ctx context.Context, ref upd.ImageRef, s upd.Strategy) (*upd.Candidate, *upd.Manifest, error) {
+// current major (the app's and its database's) or skipping a stop, or nil.
+func (m *Manager) inMajor(ctx context.Context, ref upd.ImageRef, it *Item) (*upd.Candidate, *upd.Manifest, error) {
 	tags, err := m.Registry.Tags(ctx, ref)
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, tag := range m.Select(ref, s, tags) {
+	for _, tag := range m.Select(ref, it.Strategy, tags) {
 		change := m.Classify(ref.Tag, tag)
-		if change != "minor" && change != "patch" {
+		if change != "minor" && change != "patch" || versions.NextStop(ref.Repository, it.Strategy.OneMajor, ref.Tag, tag, tags) != nil {
 			continue
 		}
 		r := ref
@@ -632,15 +674,23 @@ func (m *Manager) inMajor(ctx context.Context, ref upd.ImageRef, s upd.Strategy)
 		if err != nil {
 			return nil, nil, err
 		}
+		if db, err := m.dbMajor(ctx, ref, it.CurrentDigest, tag, &mf); err != nil {
+			return nil, nil, err
+		} else if db != nil {
+			continue
+		}
 		return &upd.Candidate{Tag: tag, Digest: mf.Digest, Created: mf.Created, Change: change}, &mf, nil
 	}
 	return nil, nil, nil
 }
 
 // heldWhy tells a person why a major waits for them.
-func heldWhy(skipped bool) string {
-	if skipped {
+func heldWhy(skipped bool, db *Database) string {
+	switch {
+	case skipped:
 		return "You skipped it."
+	case db != nil:
+		return heldDatabase
 	}
 	return "The AI has not read its release notes yet."
 }
@@ -658,6 +708,9 @@ func (m *Manager) assess(ctx context.Context, ref upd.ImageRef, from Version, to
 	case "major":
 		// The majors a jump crosses, and so the notes read, depend on where it starts.
 		key = from.Tag + " → " + to.Tag
+		if from.Tag == to.Tag {
+			key = to.Digest // latest, now with another major of its database
+		}
 	}
 	var cached struct {
 		A   upd.Assessment `json:"assessment"`
@@ -1058,7 +1111,7 @@ func (m *Manager) SetPolicy(ctx context.Context, id string, in PolicyInput, acto
 		if min < 0 || min > 90 {
 			return Item{}, &ApplyError{"invalid_min_age", "The minimum age goes from 0 to 90 days"}
 		}
-		b, _ := json.Marshal(upd.Strategy{Kind: in.Kind, Constraint: strings.TrimSpace(in.Constraint), Pattern: in.Pattern, Auto: in.Auto, MinAgeDays: min, Source: "person"})
+		b, _ := json.Marshal(upd.Strategy{Kind: in.Kind, Constraint: strings.TrimSpace(in.Constraint), Pattern: in.Pattern, Auto: in.Auto, MinAgeDays: min, OneMajor: in.OneMajor, Source: "person"})
 		strat = string(b)
 	}
 	if in.VerifySeconds != 0 && (in.VerifySeconds < 60 || in.VerifySeconds > 7200) {
@@ -1131,14 +1184,17 @@ func (m *Manager) syncReview(ctx context.Context, it *Item) {
 	// What waits: the available version, or a major held back while the
 	// current major's versions go on.
 	var to, digest, change string
+	var db *Database
 	a := it.Assessment
 	switch b := it.Beyond; {
 	case it.State == StAwaiting && it.Available != nil:
 		to, digest, change = it.Available.Tag, it.Available.Digest, it.Available.Change
+		db = it.Available.Database
 	case b != nil && b.Held != "" && b.Tag != it.SkippedTag:
 		to, digest, change, a = b.Tag, b.Digest, b.Change, b.Assessment
+		db = b.Database
 	}
-	want := to != ""
+	want := to != "" && (db == nil || !db.NoCopy) // nothing to approve: a person does it by hand
 	tag := ""
 	if want {
 		tag = to + "@" + digest
@@ -1154,6 +1210,9 @@ func (m *Manager) syncReview(ctx context.Context, it *Item) {
 	summary := fmt.Sprintf("%s: version %s → %s (%s, %s).", it.Name, it.CurrentTag, to, changeWord(change), riskWord(a))
 	if a != nil && a.Summary != "" {
 		summary = fmt.Sprintf("%s: version %s → %s (%s, %s). %s", it.Name, it.CurrentTag, to, changeWord(change), riskWord(a), a.Summary)
+	}
+	if db != nil {
+		summary = fmt.Sprintf("%s: version %s → %s. %s %s", it.Name, it.CurrentTag, to, db.Why, db.Text)
 	}
 	id := m.Review.NeedsApproval(ctx, "update", it.ContainerID, fmt.Sprintf("Update %s?", it.Name), summary,
 		review.NewAction("update", map[string]string{"containerId": it.ContainerID, "tag": to, "digest": digest}))

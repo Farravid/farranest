@@ -283,7 +283,15 @@ func (x *exec) revertCompose(ctx context.Context, reason string) {
 		return
 	}
 	x.forgetHostEdit(ctx)
+	copied := x.run.Snapshot
 	x.forgetSnapshot(ctx)
+	if s := copied; x.run.DataBack && (s == nil || s.LeftOut == nil) {
+		x.reverted(ctx, fmt.Sprintf("%s. Went back to %s with the compose file as it was and the data in the copy as they were before updating. Farranest does not know whether the copy left anything out.", reason, x.run.From.Tag))
+		return
+	} else if x.run.DataBack && len(s.LeftOut) > 0 {
+		x.reverted(ctx, fmt.Sprintf("%s. Went back to %s with the compose file as it was. The copy of its data is back in %s, but it did not include %s, which stays as the new version left it.", reason, x.run.From.Tag, strings.Join(s.Paths, ", "), strings.Join(s.LeftOut, ", ")))
+		return
+	}
 	if x.run.DataBack {
 		x.reverted(ctx, fmt.Sprintf("%s. Went back to %s with the compose file as it was and its data as they were before updating.", reason, x.run.From.Tag))
 		return

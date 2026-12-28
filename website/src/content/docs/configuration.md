@@ -207,23 +207,61 @@ When such a version appears, an info notice says so once: which container, the v
 
 A version is not applied on its own until it is 3 days old (*Minimum age*), and only inside a time window (03:00 to 06:00 every day by default). Majors apply on their own only when the AI has read the release notes and judged them safe; without AI they wait for you. Databases never go above a patch on their own. After each update Farranest watches the container, its monitors and its logs for 10 minutes and reverts if it does not come back. All of this is set under *Settings → Update policy*; updates themselves are under *Containers & Updates*.
 
+### Mandatory stops
+
+Some apps do not support jumping to their newest version. Farranest knows two of them, from their official documentation:
+
+| Image | Rule |
+|---|---|
+| `nextcloud` | [One major version at a time](https://docs.nextcloud.com/server/latest/admin_manual/maintenance/upgrade.html), starting from the last release of the current one. |
+| `gitlab-ce`, `gitlab-ee` | [The versions of its upgrade path](https://docs.gitlab.com/update/upgrade_paths/). |
+
+For any other image you can tick *one major version at a time* when you edit how the container is updated.
+
+When the newest version is past a stop, Farranest offers the stop instead: the last published release of that major, or the listed version. The container's page says why and how many stops are left. Once a stop is applied, the next check offers the following one, under the usual rules for age, window and approval. Take your time between stops: some apps finish their migrations in the background, and Farranest does not check that they are done.
+
+Nobody can skip a stop: the automatic updates, the AI, an API key and a person get an error that names the version to install first. If the registry does not have the stop, Farranest proposes nothing and says which version is missing.
+
+A tag such as `nextcloud:latest` can also move past a stop. Farranest reads the version from the image and, if it skips one, asks you to write the stop's tag in the compose file. If the image does not say its version, as with `gitlab/gitlab-ce:latest`, the update waits for a person.
+
+### Major versions of a database
+
+A new major version of PostgreSQL, MySQL or MariaDB is never applied without a person, not even with `farranest.update.auto: major`. Farranest compares the major version of both images, so it also notices:
+
+- a tag that moves to another major version, such as `postgres:latest` or `mariadb:lts`;
+- images built on a database, such as `pgvector/pgvector:pg17`, `postgis/postgis:17-3.5`, TimescaleDB's or Immich's, whose tag says the database version in another way or not at all.
+
+If neither the tag nor the image says the version, the update waits for a person too.
+
+Before you confirm, Farranest says what happens with that database:
+
+- [PostgreSQL](https://www.postgresql.org/docs/current/upgrading.html) does not start on the data of another major version. Dump the databases first, start the new version on an empty volume and restore the dump there.
+- [MySQL](https://dev.mysql.com/doc/refman/8.4/en/upgrade-paths.html) converts its data when the new version starts, and the previous version cannot open them afterwards.
+- [MariaDB](https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/downgrading-between-major-versions-of-mariadb) does not support going back to the previous major version.
+
+If you go on, Farranest copies the data first and stops without changing the version if the copy fails, if there is no data folder to copy, or if the copy leaves out a folder the database can write to because it is outside `compose.roots`. The notice says which folder. An agent from before this check cannot say what it leaves out, so the change waits until you [reinstall the agent](../install/#add-machines-with-the-agent) on that machine. It can only make that copy when it [updates through the agent](#the-data-copy-before-an-update), so for a database updated through git or in place it shows the new version and leaves the change to you. Farranest does not migrate the data.
+
+Farranest reads the image again when you apply an update. If the tag has moved to another major version since the last check, it shows you what changes before doing anything.
+
+*Roll back* is refused when it would change the major version of a database, for people, API keys and MCP alike. The data are already converted, and an older version can start on them and damage them. The message says whether a copy from before is still on the machine, where it is and until when. To go back, stop the database, put that copy or a dump in place and change the version by hand.
+
 ### Where an update is applied
 
 | The container's compose file… | How Farranest updates it |
 |---|---|
 | is in a git repository on Gitea, Forgejo, Codeberg or GitHub | It changes the `image:` line as a commit, a pull request, or a pull request it merges itself, and your deploy picks it up. A revert is another commit or pull request. |
-| is only on its machine, inside the agent's `compose.roots` | The agent edits the `image:` line and runs `docker compose pull` and `up -d` for that service. Before every update it copies the service's data, so a failed update can go back. See [what the copy needs](#the-data-copy-before-an-update). |
+| is only on its machine, inside the agent's `compose.roots` | The agent edits the `image:` line and runs `docker compose pull` and `up -d` for that service. Before every update it copies the service's data, so a failed update can go back. A revert edits the same line again and does not touch the data. See [what the copy needs](#the-data-copy-before-an-update). |
 | is neither, or only the digest changed | In place: pull and recreate with the same configuration, through the `socket-proxy-updater` proxy. This is off until you start the compose profile `updater`, set `FARRANEST_DOCKER_UPDATER_HOST` and switch on *Update in place* in *Settings → Update policy*, because creating containers is equivalent to root on the host. |
 
 #### The data copy before an update
 
 Farranest copies the data before every update it makes through the agent: a major, a minor, a patch, and a new image under the same tag, such as `latest`. A patch can migrate a database too, and its release notes do not always say so. Updates through git or in place have no copy.
 
-The copy holds the folders the service mounts inside `compose.roots` and its named volumes, and those of the services it needs through `depends_on`. All of them stop while the copy is made, so the app is down for as long as copying its data takes, and then again for the restart of the update itself. Small data takes seconds; close to the 20 GB limit it can take several minutes, depending on the disk. The app runs between the copy and the update, so if the update fails, going back loses what the app wrote after the copy.
+The copy holds the folders the service mounts inside `compose.roots` and its named volumes, and those of the services it needs through `depends_on`. A folder mounted from outside `compose.roots` is not in the copy: the update's steps name it, and if the update fails, the notice says that folder stays as the new version left it. Read-only mounts, sockets and devices are not counted. All of them stop while the copy is made, so the app is down for as long as copying its data takes, and then again for the restart of the update itself. Small data takes seconds; close to the 20 GB limit it can take several minutes, depending on the disk. The app runs between the copy and the update, so if the update fails, going back loses what the app wrote after the copy.
 
 The copy stays on the machine until the update agent accepts the update a day later, until a later update of the app with its own copy goes well, or for 7 days, whichever comes first. A later update does not delete the copy if the agent found the app broken a day later, if the data could not be put back, or if you went back to the earlier version, from Farranest or by hand. Until the new update ends well, the previous copy is still on the disk, so there has to be room for both.
 
-Farranest only puts the copy back when the update itself fails: going back to an earlier version by hand later does not touch the data. If Farranest was away for a long time in the middle of an update and finds the app failing when it returns, it does not put the copy back either, because the app has been writing since. The app stays on the new version, and the notice says where the copy is. If Farranest cannot tell which version ran last, for example because the machine does not come back after a restart, it neither deletes the copy nor puts it back: the notice asks you to check it by hand.
+Farranest only puts the copy back when the update itself fails: going back to an earlier version by hand later does not touch the data, and is refused for a [major version of a database](#major-versions-of-a-database). If Farranest was away for a long time in the middle of an update and finds the app failing when it returns, it does not put the copy back either, because the app has been writing since. The app stays on the new version, and the notice says where the copy is. If Farranest cannot tell which version ran last, for example because the machine does not come back after a restart, it neither deletes the copy nor puts it back: the notice asks you to check it by hand.
 
 If something Farranest stopped for the copy does not start again, the update ends there, without changing the version, and you get a notice to start it by hand. If the agent itself is cut off in the middle of a copy, it starts what it had stopped when it comes back.
 
@@ -235,7 +273,7 @@ Farranest cannot make the copy, and leaves the app running and untouched, when:
 - the volume is mounted by Docker from elsewhere, such as an NFS volume;
 - the data takes more than 20 GB, or there is not enough free space.
 
-Without a copy, a major version is not installed. A minor, a patch or a new image under the same tag is installed, with a note in its steps saying why there is no copy. When the service mounts no data there is nothing to copy, and any update is installed. If the version changed without a copy and the new one fails, the app stays on the new version, because the old one may not be able to read data the new one has changed. A new image under the same tag goes back to the previous image, on the data as the new one left it. If putting the data back fails, the app stays stopped and the copy stays on the machine until 7 days after it was made. Take what you need from it before then. Farranest does not put the data back, and deletes nothing, if a disk was mounted or unmounted between the copy and the restore: the copy may hold the empty folder under a disk that was away. The same goes for an empty copy made by an older agent, if the folder has data now.
+Without a copy, a major version is not installed. A minor, a patch or a new image under the same tag is installed, with a note in its steps saying why there is no copy. When the service mounts no data, or all of it is outside `compose.roots`, there is nothing Farranest can copy, and any update is installed, except a [major version of a database](#major-versions-of-a-database). If the version changed without a copy and the new one fails, the app stays on the new version, because the old one may not be able to read data the new one has changed. A new image under the same tag goes back to the previous image, on the data as the new one left it. If putting the data back fails, the app stays stopped and the copy stays on the machine until 7 days after it was made. Take what you need from it before then. Farranest does not put the data back, and deletes nothing, if a disk was mounted or unmounted between the copy and the restore: the copy may hold the empty folder under a disk that was away. The same goes for an empty copy made by an older agent, if the folder has data now.
 
 This check has two limits:
 

@@ -111,7 +111,7 @@ func newFake(t *testing.T) *fake {
 		if strings.HasSuffix(r.URL.Path, "cfgarm") {
 			arch = "arm64"
 		}
-		fmt.Fprintf(w, `{"created":%q,"architecture":%q,"config":{"Labels":{"org.opencontainers.image.source":"https://github.com/immich-app/immich","arch":%q}}}`, created, arch, arch)
+		fmt.Fprintf(w, `{"created":%q,"architecture":%q,"config":{"Env":["PATH=/bin","PG_MAJOR=17"],"Labels":{"org.opencontainers.image.source":"https://github.com/immich-app/immich","arch":%q}}}`, created, arch, arch)
 	})
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -170,7 +170,7 @@ func TestResolveIndexPlatformConfig(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if m.Digest != "sha256:index1" || m.Created.Format(time.RFC3339) != created || m.Labels["arch"] != arch ||
+		if m.Digest != "sha256:index1" || m.Created.Format(time.RFC3339) != created || m.Labels["arch"] != arch || m.Env["PG_MAJOR"] != "17" ||
 			m.Labels["org.opencontainers.image.source"] != "https://github.com/immich-app/immich" {
 			t.Fatalf("%s: %+v", arch, m)
 		}

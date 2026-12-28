@@ -1044,6 +1044,8 @@ export interface UpdateStrategy {
   pattern?: string
   auto: AutoLevel
   minAgeDays: number
+  /** One major version at a time, asked by a person. */
+  oneMajor?: boolean
   source: 'inferred' | 'label' | 'person'
   reason?: string
 }
@@ -1055,6 +1057,18 @@ export interface Assessment {
   migrations: string[]
   newEnv: string[]
   by: 'heuristic' | 'ai'
+}
+
+/** The update changes the major version of a database: what a person reads before applying it. */
+export interface UpdateDatabase {
+  engine: string
+  from?: string
+  to?: string
+  why: string
+  text: string
+  doc: string
+  /** Farranest can't copy its data first, so it doesn't apply it. */
+  noCopy?: boolean
 }
 
 export interface UpdateItem {
@@ -1070,10 +1084,14 @@ export interface UpdateItem {
   repo: { repo: string; branch: string; path: string; mode: UpdateMode } | null
   /** Third-party app: the compose file on its machine that Farranest changes. */
   compose?: { path: string; service: string; line: number } | null
-  available: { tag: string; digest: string; created: string; ageDays: number; change: UpdateChange } | null
+  available: { tag: string; digest: string; created: string; ageDays: number; change: UpdateChange; database?: UpdateDatabase } | null
   /** Newest version in the registry that its strategy keeps out (a 0.x minor, a major): shown, applied only by a person. */
   /** held: why a major waits for a person while the current major's versions go on. */
-  beyond?: { tag: string; change: UpdateChange; held?: string } | null
+  beyond?: { tag: string; change: UpdateChange; held?: string; database?: UpdateDatabase } | null
+  /** The mandatory version before the newest one (target); missing: the registry doesn't have it. */
+  stop?: { tag?: string; target: string; left: number; missing?: string; text: string } | null
+  /** The rule its image is born with: one major at a time, or specific versions. */
+  stopRule?: { kind: 'major' | 'versions'; doc: string } | null
   eligibleAt: string | null
   assessment: Assessment | null
   notesUrl: string | null

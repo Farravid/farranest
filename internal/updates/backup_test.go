@@ -37,6 +37,32 @@ func apply(t *testing.T, m *Manager, tag string) Run {
 	return run
 }
 
+// What the copy left out does not come back, and the message says so.
+func TestRollbackSaysWhatDidNotComeBack(t *testing.T) {
+	for name, c := range map[string]struct {
+		mut  func(*hostWorld)
+		says string
+		kept bool // without a copy it stays on the new version
+	}{
+		"left out":                   {func(h *hostWorld) { h.leftOut = []string{"/mnt/pool/media"} }, "/mnt/pool/media", false},
+		"an agent that does not say": {func(h *hostWorld) { h.oldAgent = true }, "does not know whether", false},
+		"nothing copied":             {func(h *hostWorld) { h.noData, h.leftOut = true, []string{"/mnt/pool/media"} }, "It stays on 1.3.0", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, h := backupSetup(t)
+			h.failTag = "1.3.0"
+			c.mut(h)
+			run := apply(t, m, "1.3.0")
+			if run.KeptNew != c.kept || (run.State == RReverted) == c.kept || run.Diagnosis == nil || strings.Contains(*run.Diagnosis, "its data as they were") || !strings.Contains(*run.Diagnosis, c.says) {
+				t.Errorf("%s %v", run.State, *run.Diagnosis)
+			}
+			if s := stepOf(run, stepBackup); len(h.leftOut) > 0 && !strings.Contains(s.Message, "/mnt/pool/media") {
+				t.Errorf("%+v", s)
+			}
+		})
+	}
+}
+
 // A minor that fails goes back to the old version with its data as it was.
 func TestBackupFailedMinorRestoresTheData(t *testing.T) {
 	m, h := backupSetup(t)

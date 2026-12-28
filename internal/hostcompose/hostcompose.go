@@ -183,7 +183,7 @@ func (c *Client) Snapshot(ctx context.Context, loc upd.HostLocation, id string, 
 	if err := json.Unmarshal(raw, &s); err != nil {
 		return upd.Snapshot{}, err
 	}
-	return upd.Snapshot{ID: id, MachineID: loc.MachineID, Paths: s.Paths, Bytes: s.Bytes}, nil
+	return upd.Snapshot{ID: id, MachineID: loc.MachineID, Paths: s.Paths, Bytes: s.Bytes, LeftOut: s.LeftOut, Dir: s.Dir}, nil
 }
 
 func (c *Client) RestoreSnapshot(ctx context.Context, loc upd.HostLocation, s upd.Snapshot) error {

@@ -75,8 +75,11 @@ func updActor(c *req) updates.Actor {
 var updStates = map[string]bool{"": true, updates.StUpToDate: true, updates.StAvailable: true, updates.StWaitingAge: true, updates.StAwaiting: true, updates.StSkipped: true,
 	updates.StScheduled: true, updates.StInProgress: true, updates.StFailed: true, updates.StPinned: true, updates.StRateLimit: true, updates.StError: true, updates.StDisabled: true}
 
+// updateKeys are the messages the server writes in an update or a run, for l10n.Keys.
+var updateKeys = []string{"strategy.reason", "beyond.held", "stop.text", "database.why", "database.text"}
+
 func (s *Server) updatesList(w http.ResponseWriter, r *http.Request, c *req) {
-	l10n.Keys(r, "strategy.reason")
+	l10n.Keys(r, updateKeys...)
 	st := r.URL.Query().Get("state")
 	if !updStates[st] {
 		writeErr(w, 400, "bad_state", "state is not an update state")
@@ -91,6 +94,7 @@ type updateDetail struct {
 }
 
 func (s *Server) updatesGet(w http.ResponseWriter, r *http.Request, c *req) {
+	l10n.Keys(r, updateKeys...)
 	it, runs, err := s.Updates.Item(r.Context(), r.PathValue("containerId"))
 	if err != nil {
 		s.updatesErr(w, err)
@@ -100,6 +104,7 @@ func (s *Server) updatesGet(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) detail(w http.ResponseWriter, r *http.Request, id string) {
+	l10n.Keys(r, updateKeys...)
 	it, runs, err := s.Updates.Item(r.Context(), id)
 	if err != nil {
 		s.updatesErr(w, err)
@@ -121,11 +126,12 @@ func (s *Server) updatesPolicy(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) updatesApply(w http.ResponseWriter, r *http.Request, c *req) {
+	l10n.Keys(r, updateKeys...)
 	var in struct {
 		Tag string `json:"tag"`
+		// Seen: the database warning in the approval; only from one a person gave.
+		Seen string `json:"seen"`
 	}
-	// Keep the body: an approval stores and replays it.
-	body := readBody(r)
 	if !decode(w, r, &in) {
 		return
 	}
@@ -143,16 +149,27 @@ func (s *Server) updatesApply(w http.ResponseWriter, r *http.Request, c *req) {
 			actor = updates.Actor{Name: "pilot", Kind: "system", PilotID: id}
 		}
 	}
-	run, err := s.Updates.Apply(r.Context(), r.PathValue("containerId"), in.Tag, actor, person)
+	var run updates.Run
+	var err error
+	if c.approved {
+		run, err = s.Updates.ApplyApproved(r.Context(), r.PathValue("containerId"), in.Tag, in.Seen, actor)
+	} else {
+		run, err = s.Updates.Apply(r.Context(), r.PathValue("containerId"), in.Tag, actor, person)
+	}
 	var ae *updates.ApplyError
 	if errors.As(err, &ae) && ae.Code == "approval_required" && c.Key != nil {
-		if in.Tag == "" {
-			// The approval stores the version the person sees, not "whatever
-			// is available" when they approve: a newer one may appear meanwhile.
-			if it, _, err := s.Updates.Item(r.Context(), r.PathValue("containerId")); err == nil && it.Available != nil {
-				body, _ = json.Marshal(map[string]string{"tag": it.Available.Tag})
+		// The approval stores the version and the warning the person sees, not
+		// "whatever is available" when they approve: a check may come meanwhile.
+		stored := map[string]string{"tag": in.Tag}
+		if it, _, err := s.Updates.Item(r.Context(), r.PathValue("containerId")); err == nil {
+			if in.Tag == "" && it.Available != nil {
+				stored["tag"] = it.Available.Tag
+			}
+			if db := it.DatabaseFor(stored["tag"]); db != nil {
+				stored["seen"] = db.Why
 			}
 		}
+		body, _ := json.Marshal(stored)
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		s.requestApproval(w, r, c, s.routeByOp("updatesApply"))
 		return
@@ -201,6 +218,7 @@ func (s *Server) updatesCheck(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) updateRunsList(w http.ResponseWriter, r *http.Request, c *req) {
+	l10n.Keys(r, updateKeys...)
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
 	runs, err := s.Updates.RunsBefore(r.Context(), r.URL.Query().Get("container"), limit, before)
@@ -212,6 +230,7 @@ func (s *Server) updateRunsList(w http.ResponseWriter, r *http.Request, c *req) 
 }
 
 func (s *Server) updateRunsGet(w http.ResponseWriter, r *http.Request, c *req) {
+	l10n.Keys(r, updateKeys...)
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	run, err := s.Updates.Run(r.Context(), id)
 	if err != nil {
@@ -222,6 +241,7 @@ func (s *Server) updateRunsGet(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) updateRunsRevert(w http.ResponseWriter, r *http.Request, c *req) {
+	l10n.Keys(r, updateKeys...)
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	run, err := s.Updates.Revert(r.Context(), id, updActor(c), c.User != nil && !c.Unasked || c.approved)
 	var ae *updates.ApplyError
@@ -316,7 +336,7 @@ func (s *Server) updateFixDiscard(w http.ResponseWriter, r *http.Request, c *req
 }
 
 func (s *Server) widgetUpdates(w http.ResponseWriter, r *http.Request, c *req) {
-	l10n.Keys(r, "strategy.reason")
+	l10n.Keys(r, updateKeys...)
 	writeJSON(w, 200, s.Updates.Widget(r.Context()))
 }
 

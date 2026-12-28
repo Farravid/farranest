@@ -166,28 +166,15 @@ func applyWUD(s *upd.Strategy, ref upd.ImageRef, labels map[string]string) {
 	s.Reason = fmt.Sprintf("WUD labels: %s; %s.", what, alone)
 }
 
-// oneMajorAtATime: apps that refuse to skip a major on upgrade.
-var oneMajorAtATime = map[string]bool{"nextcloud": true}
-
 // openRange drops the version cap of a WUD range and keeps the shape of the
 // tag: the literal numbers of the version it starts with become \d+
 // (35\.\d+\.\d+-apache → \d+\.\d+\.\d+-apache; _v2 after it stays). A
-// database keeps its range: Postgres 16's data doesn't start on 17. An app in
-// oneMajorAtATime reaches the next major only. A range that doesn't start
-// with a version stays as it is.
+// database keeps its range: Postgres 16's data doesn't start on 17. A range
+// that doesn't start with a version stays as it is.
 func openRange(p string, ref upd.ImageRef) (string, string) {
 	kept := fmt.Sprintf("only tags matching %s", p)
 	if IsDatabase(ref.Repository) {
 		return p, fmt.Sprintf("only tags matching %s (it is a database: it goes no further)", p)
-	}
-	repo := ref.Repository[strings.LastIndex(ref.Repository, "/")+1:]
-	next := ""
-	if oneMajorAtATime[repo] {
-		v, ok := Parse(ref.Tag)
-		if !ok {
-			return p, kept
-		}
-		next = fmt.Sprintf("(?:%d|%d)", v.Nums[0], v.Nums[0]+1)
 	}
 	var out strings.Builder
 	i, n := 0, 0
@@ -222,8 +209,6 @@ func openRange(p string, ref upd.ImageRef) (string, string) {
 			break // the version is over: the rest is the tag's shape
 		}
 		switch tok := p[i:j]; {
-		case n == 0 && next != "":
-			out.WriteString(next)
 		case tok[0] == '\\':
 			out.WriteString(tok)
 		default:
@@ -235,9 +220,6 @@ func openRange(p string, ref upd.ImageRef) (string, string) {
 	open := out.String()
 	if _, err := regexp.Compile("^(?:" + open + ")$"); err != nil || open == p {
 		return p, kept
-	}
-	if next != "" {
-		return open, fmt.Sprintf("tags shaped like %s, up to the next major (it does not allow skipping any)", p)
 	}
 	return open, fmt.Sprintf("tags shaped like %s, with no version cap", p)
 }

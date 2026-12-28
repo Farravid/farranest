@@ -42,9 +42,11 @@ type hostWorld struct {
 	snapLog    []string
 	snapErr    error
 	noData     bool
-	failTag    string // this version starts unhealthy
-	upFailsTag string // docker compose can't bring this version up
-	readErr    error  // what the agent answers to compose.read
+	leftOut    []string // mounts the copy does not include
+	oldAgent   bool     // it does not say what it left out
+	failTag    string   // this version starts unhealthy
+	upFailsTag string   // docker compose can't bring this version up
+	readErr    error    // what the agent answers to compose.read
 	// hook runs once an order had its effect; its error replaces the answer.
 	hook func(op string) error
 }
@@ -205,7 +207,7 @@ func (h *hostWorld) Snapshot(_ context.Context, loc upd.HostLocation, id string,
 		return upd.Snapshot{}, h.snapErr
 	}
 	if h.noData {
-		return upd.Snapshot{ID: id, MachineID: loc.MachineID}, nil
+		return upd.Snapshot{ID: id, MachineID: loc.MachineID, LeftOut: h.left()}, nil
 	}
 	h.snaps[id] = h.data
 	h.snapLog = append(h.snapLog, "copy "+h.data)
@@ -214,7 +216,14 @@ func (h *hostWorld) Snapshot(_ context.Context, loc upd.HostLocation, id string,
 			return upd.Snapshot{}, err
 		}
 	}
-	return upd.Snapshot{ID: id, MachineID: loc.MachineID, Paths: []string{"/opt/appdata/app/db"}, Bytes: 3 << 20}, nil
+	return upd.Snapshot{ID: id, MachineID: loc.MachineID, Paths: []string{"/opt/appdata/app/db"}, Bytes: 3 << 20, LeftOut: h.left(), Dir: "/var/lib/farranest-agent/copias/" + id}, nil
+}
+
+func (h *hostWorld) left() []string {
+	if h.oldAgent {
+		return nil
+	}
+	return append([]string{}, h.leftOut...)
 }
 
 func (h *hostWorld) RestoreSnapshot(_ context.Context, _ upd.HostLocation, s upd.Snapshot) error {

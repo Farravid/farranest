@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,9 +28,9 @@ func snapFixture(t *testing.T) (*Compose, string, *[]string) {
 	os.MkdirAll(filepath.Join(base, "media"), 0o755)
 	os.WriteFile(filepath.Join(db, "base", "1"), []byte("v1"), 0o600)
 	os.WriteFile(filepath.Join(root, "nc", "config.php"), []byte("<?php v1"), 0o644)
-	mounts := fmt.Sprintf(`[{"Type":"bind","Source":%q},{"Type":"bind","Source":%q},{"Type":"bind","Source":%q},{"Type":"bind","Source":"/var/run/docker.sock"}]`,
+	mounts := fmt.Sprintf(`[{"Type":"bind","Source":%q,"RW":true},{"Type":"bind","Source":%q,"RW":true},{"Type":"bind","Source":%q,"RW":true},{"Type":"bind","Source":"/dev/null","RW":true}]`,
 		db, filepath.Join(db, "base"), filepath.Join(base, "media"))
-	appMounts := fmt.Sprintf(`[{"Type":"bind","Source":%q},{"Type":"bind","Source":%q}]`, filepath.Join(root, "nc", "config.php"), root)
+	appMounts := fmt.Sprintf(`[{"Type":"bind","Source":%q,"RW":true},{"Type":"bind","Source":%q,"RW":true}]`, filepath.Join(root, "nc", "config.php"), root)
 	var docker []string
 	c := &Compose{Roots: []string{root}, StateDir: filepath.Join(base, "state"), Docker: "docker",
 		Free: func(string) (int64, error) { return 100 << 30, nil },
@@ -72,6 +73,12 @@ func TestSnapshotCopiesAndRestores(t *testing.T) {
 	want := []string{filepath.Join(root, "nc", "config.php"), filepath.Join(root, "nc", "db")}
 	if strings.Join(s.Paths, ",") != strings.Join(want, ",") || s.Bytes != int64(len("v1")+len("<?php v1")) {
 		t.Fatalf("copied %+v", s)
+	}
+	if left := []string{root, filepath.Join(filepath.Dir(root), "media")}; !slices.Equal(s.LeftOut, left) || s.Dir != filepath.Join(c.snapDir(), "run-7") {
+		t.Errorf("left out %v, want %v; in %s", s.LeftOut, left, s.Dir)
+	}
+	if _, err := os.Stat(s.Dir); err != nil {
+		t.Error(err)
 	}
 	if got := strings.Join(*docker, "|"); !strings.Contains(got, "stop -t 120 aaa bbb|") || !strings.HasSuffix(got, "|start aaa bbb") {
 		t.Errorf("only what ran is stopped and started again: %s", got)
@@ -185,10 +192,41 @@ func TestSnapshotPrune(t *testing.T) {
 
 func TestDataPathsVolumes(t *testing.T) {
 	c := &Compose{Roots: []string{"/opt/appdata"}}
-	got := c.dataPaths([]projContainer{{ID: "a", Mounts: []mount{{"volume", "/var/lib/docker/volumes/kk_meili/_data"}, {"volume", "/var/lib/docker/volumes/../../etc"},
-		{"bind", "/opt/appdata-x/a"}, {"bind", "/opt/appdata/kk/data"}, {"bind", "/opt/appdata/kk/data-old"}}}})
+	got, _ := c.dataPaths([]projContainer{{ID: "a", Mounts: []mount{{Type: "volume", Source: "/var/lib/docker/volumes/kk_meili/_data", RW: true}, {Type: "volume", Source: "/var/lib/docker/volumes/../../etc", RW: true},
+		{Type: "bind", Source: "/opt/appdata-x/a"}, {Type: "bind", Source: "/opt/appdata/kk/data", RW: true}, {Type: "bind", Source: "/opt/appdata/kk/data-old", RW: true}}}})
 	if strings.Join(got, ",") != "/opt/appdata/kk/data,/opt/appdata/kk/data-old,/var/lib/docker/volumes/kk_meili/_data" {
 		t.Errorf("paths %v", got)
+	}
+}
+
+// The database's data are on another disk and only its conf.d is in the roots.
+func TestSnapshotSaysWhatItLeavesOut(t *testing.T) {
+	c, root, _ := snapFixture(t)
+	data := filepath.Join(t.TempDir(), "pg") // not there yet: it counts
+	conf := filepath.Join(root, "nc", "conf.d")
+	os.MkdirAll(conf, 0o755)
+	run := c.Run
+	mounts := ""
+	c.Run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		if args[0] == "inspect" {
+			return []byte("aaa bridge []\nbbb bridge " + mounts + "\nccc bridge []\n"), nil
+		}
+		return run(ctx, name, args...)
+	}
+	const other = `{"Type":"bind","Source":"/etc/localtime","RW":false},{"Type":"tmpfs","Destination":"/run","RW":true},{"Type":"volume","Source":"","Destination":"/nfs","RW":true}`
+	for id, in := range map[string]string{
+		"run-1": fmt.Sprintf(`[{"Type":"bind","Source":%q,"RW":true},{"Type":"bind","Source":%q,"RW":true},%s]`, conf, data, other),
+		"run-2": fmt.Sprintf(`[{"Type":"bind","Source":%q,"RW":true},%s]`, data, other),
+	} {
+		mounts = in
+		s, err := c.Snapshot(context.Background(), agentproto.ComposeSnapshotArgs{ID: id, Project: "nc", Service: "db", MaxBytes: 1 << 20})
+		if err != nil || !slices.Equal(s.LeftOut, []string{"/nfs", data}) || (id == "run-2") != (len(s.Paths) == 0) {
+			t.Errorf("%s: %+v %v", id, s, err)
+		}
+	}
+	mounts = "[]"
+	if s, err := c.Snapshot(context.Background(), agentproto.ComposeSnapshotArgs{ID: "run-3", Project: "nc", Service: "db"}); err != nil || s.LeftOut == nil {
+		t.Errorf("a hub takes nil for an older agent: %+v %v", s, err)
 	}
 }
 

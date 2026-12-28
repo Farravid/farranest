@@ -708,6 +708,11 @@ const NotStartedAgain = "did not start again"
 type ComposeSnapshot struct {
 	Paths []string `json:"paths"`
 	Bytes int64    `json:"bytes"`
+	// LeftOut: the folders those containers can write to that the copy does
+	// not include. Never nil: a missing field is an older agent, which does
+	// not check it.
+	LeftOut []string `json:"leftOut"`
+	Dir     string   `json:"dir"` // where the copy is on the machine
 }
 
 type ComposeRetag struct {

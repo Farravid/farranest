@@ -461,6 +461,10 @@ func (m *Manager) OpenFixPR(ctx context.Context, fixID int64, actor Actor, perso
 		}
 	}
 	change := m.Classify(run.From.Tag, run.To.Tag)
+	var db *Database
+	if run.Database != nil && !run.KeptNew {
+		db, change = run.Database, "major"
+	}
 	if !person && actor.Kind != "system" && keyNeedsPerson(run.Assessment, change) {
 		return Fix{}, &ApplyError{"approval_required", fmt.Sprintf("This change (%s, %s) needs a person's approval", changeWord(change), riskWord(run.Assessment))}
 	}
@@ -470,7 +474,7 @@ func (m *Manager) OpenFixPR(ctx context.Context, fixID int64, actor Actor, perso
 	if d.Host != nil && !person {
 		return Fix{}, &ApplyError{"approval_required", "Applying an AI fix to the compose on the host needs a person's approval"}
 	}
-	pr, err := m.start(ctx, it, run.To, run.Assessment, run.NotesURL, change, actor, nil, d.ID)
+	pr, err := m.start(ctx, it, run.To, run.Assessment, run.NotesURL, change, actor, nil, d.ID, db)
 	if err != nil {
 		return Fix{}, err
 	}

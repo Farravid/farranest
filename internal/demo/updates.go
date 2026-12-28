@@ -90,7 +90,7 @@ func NewUpdatesWorld(now time.Time) *UpdatesWorld {
 			"postgres":                                   {{"16.4", 90 * day, ""}, {"16.6", 12 * day, ""}, {"17.2", 12 * day, ""}},
 			"lscr.io/linuxserver/radarr":                 {{"6.0.4", 25 * day, ""}, {"6.0.5", 26 * time.Hour, ""}},
 			"ghcr.io/paperless-ngx/paperless-ngx":        {{"2.19", 60 * day, ""}, {"3.0.0", 8 * day, ""}},
-			"nextcloud":                                  {{"32.0.1-apache", 30 * day, ""}, {"32.0.2-apache", 5 * day, ""}, {"32.0.2-fpm", 5 * day, ""}},
+			"nextcloud":                                  {{"32.0.1-apache", 30 * day, ""}, {"32.0.2-apache", 5 * day, ""}, {"32.0.2-fpm", 5 * day, ""}, {"33.0.1-apache", 15 * day, ""}, {"34.0.0-apache", 8 * day, ""}},
 			"vaultwarden/server":                         {{"1.34.2", 20 * day, ""}, {"1.34.3", 9 * day, ""}},
 			"lscr.io/linuxserver/sonarr":                 {{"4.0.16", 30 * day, ""}, {"4.0.17", 10 * day, ""}},
 			"ghcr.io/immich-app/immich-machine-learning": {{"v2.2.3", 30 * day, ""}},

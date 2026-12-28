@@ -156,6 +156,9 @@ func (s *Server) describe(ctx context.Context, rt Route, r *http.Request, body [
 				default:
 					who = fmt.Sprintf("update “%s” from %s to %s (%s)", it.Name, it.CurrentTag, to, it.Available.Change)
 				}
+				if db := it.DatabaseFor(to); db != nil {
+					who += ". " + db.Why + " " + db.Text
+				}
 			}
 		}
 	case "updateRunsRevert":
