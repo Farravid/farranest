@@ -97,7 +97,7 @@ On Windows only `hub`, `hubKey`, `token`, `name`, `power`, `stateDir` and `inter
 | `hubKey` | none | The hub's key (`ed25519:...`), pinned from the start. Required when the agent reaches the hub over the network: without it the agent does not connect. Over the local socket it is not needed. |
 | `token` | none | One-time enrollment token. |
 | `name` | hostname | Name Farranest shows. |
-| `power` | `auto` | `auto`, `always` (silence raises an alert) or `intermittent` (being off is normal). `auto` decides from the chassis: laptops and desktops are intermittent. |
+| `power` | `auto` | `auto`, `always` (silence raises an alert) or `intermittent` (being off is normal). `auto` decides from the chassis: laptops and desktops are intermittent. With either value, a machine that shuts down or restarts normally, or whose agent is stopped, tells Farranest first and counts as off, without an alert. So does a Windows machine that suspends. |
 | `stateDir` | `/var/lib/farranest-agent`; on Windows, `state` next to `agent.yml` | The agent's identity. |
 | `interval` | `30` | Seconds between reports. |
 | `allow.look` | `true` | Lets Farranest [look inside this machine](../security/#what-farranest-reads-inside-a-machine) to find out why something fails: logs, processes, disks, units, ports and the configuration files of apps. It only reads, and the agent hides the secrets it recognises. `false` refuses all of it. |
