@@ -1075,7 +1075,7 @@ func (f *Fleet) loadJobs(ctx context.Context) error {
 }
 
 // pruneJobs drops runs older than a year, and forgets a job (and its
-// monitor) not reported for 30 days: it was removed from the machine.
+// monitor) left out of the reports for 30 days: it was removed from the machine.
 func (f *Fleet) pruneJobs(ctx context.Context) {
 	now := f.clock()
 	f.DB.ExecContext(ctx, `DELETE FROM job_runs WHERE start<?`, now.Add(-jobKeep).UnixMilli())
@@ -1090,7 +1090,7 @@ func (f *Fleet) pruneJobs(ctx context.Context) {
 	for mid, m := range f.ms {
 		keep := m.jobs[:0]
 		for _, j := range m.jobs {
-			if j.seen.Before(cut) {
+			if j.gone(m) && j.seen.Before(cut) {
 				old = append(old, gone{mid, j.dbID})
 				continue
 			}
