@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/gzip-dist.mjs",
     "typecheck": "tsc -b",
     "lint:css": "node scripts/check-css-nesting.mjs src/styles",
     "test": "node --test 'scripts/*.test.mjs' 'tests/*.test.ts'"

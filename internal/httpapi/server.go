@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -367,6 +368,16 @@ func mutating(r *http.Request) bool {
 
 // --- static UI ---
 
+func acceptsGzip(r *http.Request) bool {
+	for _, enc := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		name, q, _ := strings.Cut(strings.ReplaceAll(enc, " ", ""), ";q=")
+		if v, err := strconv.ParseFloat(q, 64); strings.EqualFold(name, "gzip") && (q == "" || err == nil && v > 0) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		writeErr(w, http.StatusNotFound, "not_found", "This API route does not exist")
@@ -382,6 +393,12 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	}
 	f, err := s.Dist.Open(p)
 	if err != nil {
+		if strings.HasPrefix(p, "assets/") {
+			// A page from before an update asks for files of the old version. The
+			// page in their place would be kept as if it were the file.
+			http.NotFound(w, r)
+			return
+		}
 		p = "index.html"
 		if f, err = s.Dist.Open(p); err != nil {
 			http.Error(w, "UI not built", http.StatusNotFound)
@@ -410,6 +427,14 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/manifest+json")
 	case ".js":
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	}
+	if gz, err := s.Dist.Open(p + ".gz"); err == nil {
+		defer gz.Close()
+		w.Header().Add("Vary", "Accept-Encoding")
+		if acceptsGzip(r) && r.Header.Get("Range") == "" {
+			w.Header().Set("Content-Encoding", "gzip")
+			f = gz
+		}
 	}
 	rs, ok := f.(io.ReadSeeker)
 	if !ok {
