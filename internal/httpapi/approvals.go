@@ -495,6 +495,16 @@ func (s *Server) decideApproval(ctx context.Context, id int64, verb, by string) 
 	return out.Approval, nil
 }
 
+// RecoverApprovals fails the approvals left without a result: nobody knows
+// whether their action finished, and it is not run again. Call it before
+// serving.
+func (s *Server) RecoverApprovals(ctx context.Context) {
+	if _, err := s.Store.DB.ExecContext(ctx, `UPDATE approvals SET status='failed', result_status=0, result_body=? WHERE status='approved' AND result_status IS NULL`,
+		string(errBody("The result was never saved, for example because the hub restarted, so it is unknown whether the action finished"))); err != nil {
+		s.Log.Error("recover approvals", "err", err)
+	}
+}
+
 // runApproved executes the stored request as the key that asked, once. The
 // key must still exist, not be expired and still hold "destructive".
 func (s *Server) runApproved(ctx context.Context, a *approvalRow, by string) (int, json.RawMessage) {
