@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/uptime"
 )
 
 // The time shown with a state is that of the change to it, before and after the
@@ -80,4 +81,35 @@ func TestStatusSinceIsOfTheStateShown(t *testing.T) {
 	f.Ingest(ctx, id, metricsAt(back, 5))
 	c.add(5 * time.Second)
 	check("back", "up", back)
+}
+
+// A change that comes from a monitor takes the monitor's time, before the
+// status loop stores it.
+func TestStatusSinceOfAMonitorChange(t *testing.T) {
+	f, c := newFleet(t)
+	t0 := c.now()
+	at := func(d time.Duration) *time.Time { x := t0.Add(d); return &x }
+	threshold := func(s uptime.Status, d time.Duration) uptime.View {
+		v := uptime.View{Type: "threshold", MachineID: 1, Status: s}
+		v.StatusSince = at(d)
+		return v
+	}
+	down := uptime.View{ID: 7, Status: uptime.StatusDown}
+	down.StatusSince = at(3 * time.Minute)
+	c.add(time.Hour)
+	for _, x := range []struct {
+		name, stored, shown string
+		views               []uptime.View
+		want                time.Duration
+	}{
+		{"the first threshold to fire", "up", "degraded", []uptime.View{threshold(uptime.StatusDown, 5*time.Minute), threshold(uptime.StatusDown, 2*time.Minute)}, 2 * time.Minute},
+		{"one that fired while it was away", "up", "degraded", []uptime.View{threshold(uptime.StatusDown, -time.Minute)}, 0},
+		{"the last threshold to clear", "degraded", "up", []uptime.View{threshold(uptime.StatusUp, 2*time.Minute), threshold(uptime.StatusUp, 5*time.Minute)}, 5 * time.Minute},
+		{"its own monitor confirms", "degraded", "down", []uptime.View{down}, 3 * time.Minute},
+	} {
+		m := &mstate{id: 1, monitorID: 7, approval: "approved", status: x.stored, statusSince: t0, lastSeen: c.now()}
+		if got := f.sinceLocked(m, x.shown, x.views); got.Sub(t0) != x.want {
+			t.Errorf("%s: %s after, want %s", x.name, got.Sub(t0), x.want)
+		}
+	}
 }
