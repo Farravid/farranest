@@ -211,7 +211,11 @@ fi
 # Before the polkit rule, which is generated from agent.yml.
 if [ "$TASKS" -eq 1 ]; then
   install -d -m 0750 -o farranest-agent -g farranest-agent /etc/farranest/tasks
-  grep -q '^tasks:' /etc/farranest/agent.yml || printf '\ntasks:\n  # Farranest creates, changes and deletes its tasks here (install.sh --tasks).\n  enabled: true\n' >> /etc/farranest/agent.yml
+  if ! grep -q '^tasks:' /etc/farranest/agent.yml; then
+    printf '\ntasks:\n  # Farranest creates, changes and deletes its tasks here (install.sh --tasks).\n  enabled: true\n' >> /etc/farranest/agent.yml
+  elif ! sed -n '/^tasks:/,/^[a-z]/p' /etc/farranest/agent.yml | grep -q '^ *enabled: *true'; then
+    echo "farranest-agent: WARNING: agent.yml already has a tasks section: set tasks.enabled to true there and run this again" >&2
+  fi
   mkdir -p /etc/systemd/system/farranest-agent.service.d
   cat > /etc/systemd/system/farranest-agent.service.d/tasks.conf <<'EOF'
 # Written by install.sh --tasks: the agent writes Farranest's tasks, which
