@@ -371,11 +371,11 @@ type SmartSummary struct {
 	Warnings []string      `json:"warnings,omitempty"`
 }
 
-func (f *Fleet) smartMonitors(id int64) map[string]uptime.View {
+func smartMonitors(id int64, views []uptime.View) map[string]uptime.View {
 	out := map[string]uptime.View{}
-	for _, v := range f.Engine.Views() {
-		if v.Type == "smart" && v.MachineID == id {
-			out[v.Target] = v
+	for i := range views {
+		if v := &views[i]; v.Type == "smart" && v.MachineID == id {
+			out[v.Target] = *v
 		}
 	}
 	return out
@@ -393,7 +393,7 @@ func (f *Fleet) Smart(ctx context.Context, id int64, rng time.Duration) (SmartVi
 	disks := append([]smartDisk(nil), m.smart...)
 	out := SmartView{Disks: []SmartDiskView{}, Errors: append([]string{}, m.smartErrors...)}
 	f.mu.Unlock()
-	mons := f.smartMonitors(id)
+	mons := smartMonitors(id, f.Engine.Views())
 	from := f.clock().Add(-rng)
 	for _, d := range disks {
 		v := SmartDiskView{SmartDisk: d.SmartDisk, UpdatedAt: d.updated, Status: uptime.StatusUnknown, History: f.smartHistory(ctx, id, d.ID, from, rng/300)}
@@ -499,7 +499,7 @@ func (f *Fleet) pruneSmart(ctx context.Context) {
 	f.mu.Unlock()
 	for _, g := range old {
 		f.DB.ExecContext(ctx, `DELETE FROM smart_disks WHERE machine_id=? AND disk_id=?`, g.machine, g.disk)
-		if v, ok := f.smartMonitors(g.machine)[g.disk]; ok {
+		if v, ok := smartMonitors(g.machine, f.Engine.Views())[g.disk]; ok {
 			f.Engine.Delete(ctx, v.ID)
 		}
 	}

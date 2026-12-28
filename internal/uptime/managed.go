@@ -308,7 +308,7 @@ func (e *Engine) ApplyManaged(ctx context.Context, items []ManagedItem, with Man
 			continue
 		}
 		e.stopLocked(id)
-		e.mons[id] = n
+		e.putLocked(id, n)
 		e.startLocked(id)
 	}
 	if !res.Empty() {

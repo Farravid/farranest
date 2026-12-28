@@ -1,6 +1,7 @@
 package uptime
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -120,7 +121,8 @@ type Engine struct {
 
 	mu      sync.Mutex
 	ctx     context.Context
-	mons    map[int64]*runner
+	mons    map[int64]*runner // changed through putLocked and dropLocked
+	order   []*runner         // mons by name, for Views; nil when mons changed
 	windows []Window
 	// announceMu serializes announceWindows, kv write included. announced:
 	// planned windows open at the last look, by occurrence (nil until read
@@ -197,6 +199,27 @@ func scanRunner(rows interface{ Scan(...any) error }) (*runner, error) {
 		r.state.Status = StatusUnknown
 	}
 	return r, nil
+}
+
+// putLocked is how a monitor enters e.mons or gets a new configuration.
+func (e *Engine) putLocked(id int64, r *runner) {
+	e.mons[id] = r
+	e.order = nil
+}
+
+func (e *Engine) dropLocked(id int64) {
+	delete(e.mons, id)
+	e.order = nil
+}
+
+// orderLocked is every monitor by name, sorted again only when one changed.
+func (e *Engine) orderLocked() []*runner {
+	if e.order == nil {
+		e.order = slices.SortedFunc(maps.Values(e.mons), func(a, b *runner) int {
+			return cmp.Or(strings.Compare(strings.ToLower(a.cfg.Name), strings.ToLower(b.cfg.Name)), cmp.Compare(a.cfg.ID, b.cfg.ID))
+		})
+	}
+	return e.order
 }
 
 func (e *Engine) startLocked(id int64) {
@@ -999,7 +1022,7 @@ func (e *Engine) insertLocked(ctx context.Context, cfg Config, token string, st 
 		return View{}, err
 	}
 	e.stopLocked(id)
-	e.mons[id] = &runner{cfg: cfg, state: st, pushToken: token, created: now}
+	e.putLocked(id, &runner{cfg: cfg, state: st, pushToken: token, created: now})
 	e.startLocked(id)
 	v := e.viewLocked(e.mons[id], nil)
 	if closed {
@@ -1164,7 +1187,7 @@ func (e *Engine) PauseCheckedFrom(ctx context.Context, machineID int64, why stri
 	}
 	for id, n := range next {
 		e.stopLocked(id)
-		e.mons[id] = n
+		e.putLocked(id, n)
 		names = append(names, n.cfg.Name)
 		e.Hub.Publish("monitor", e.viewLocked(n, nil))
 	}
@@ -1508,10 +1531,10 @@ func (e *Engine) delete(ctx context.Context, id int64, also func(*sql.Tx) error,
 		return nil, err
 	}
 	e.stopLocked(id)
-	delete(e.mons, id)
+	e.dropLocked(id)
 	for kid, n := range next {
 		e.stopLocked(kid)
-		e.mons[kid] = n
+		e.putLocked(kid, n)
 		e.startLocked(kid)
 		e.Hub.Publish("monitor", e.viewLocked(n, nil))
 	}
@@ -1803,10 +1826,9 @@ func (e *Engine) Views() []View {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	out := make([]View, 0, len(e.mons))
-	for _, r := range e.mons {
+	for _, r := range e.orderLocked() {
 		out = append(out, e.viewLocked(r, u))
 	}
-	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 	return out
 }
 

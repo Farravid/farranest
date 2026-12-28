@@ -476,9 +476,12 @@ func (t *Threshold) UnmarshalJSON(b []byte) error {
 	return err
 }
 
-func (f *Fleet) Thresholds(id int64) []Threshold {
+func (f *Fleet) Thresholds(id int64) []Threshold { return thresholds(id, f.Engine.Views()) }
+
+func thresholds(id int64, views []uptime.View) []Threshold {
 	out := []Threshold{}
-	for _, v := range f.Engine.Views() {
+	for i := range views {
+		v := &views[i]
 		if v.Type != "threshold" || v.MachineID != id {
 			continue
 		}
