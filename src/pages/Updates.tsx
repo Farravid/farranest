@@ -20,6 +20,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import { containerStatus } from '../lib/containerStatus'
+import { imageBase, imageTag } from '../lib/image'
 import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { act, api, ApiError } from '../api/client'
 import { invalidate, onLiveEvent, setQueryData, useQuery } from '../api/store'
@@ -88,7 +89,6 @@ const FINAL_RUN: UpdateRunState[] = ['succeeded', 'failed', 'reverted', 'revert_
 const STEP_DOT = { pending: 'unknown', running: 'pending', ok: 'up', failed: 'down', skipped: 'paused' } as const
 const KNOWN_STEPS = ['review', 'hook', 'maintenance', 'backup', 'pull', 'compose', 'commit', 'pr', 'merge', 'deploy', 'recreate', 'verify', 'review_after', 'revert', 'notify', 'review_day']
 
-const imageBase = (image: string) => image.replace(/@sha256:[0-9a-f]+$/, '').replace(/:[^/:]+$/, '')
 const registryOf = (image: string) => {
   const first = image.split('/')[0]
   return image.includes('/') && /[.:]/.test(first) ? first : 'Docker Hub'
@@ -632,7 +632,7 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
                         </td>
                         <td className="ctr-hide-sm">
                           <span className="ctr-version mono">
-                            <span className="truncate">{it ? it.currentTag || shortDigest(it.currentDigest) : (r.c?.image.split(':')[1] ?? '—')}</span>
+                            <span className="truncate">{it ? it.currentTag || shortDigest(it.currentDigest) : ((r.c && imageTag(r.c.image)) || '—')}</span>
                             {it?.available && (
                               <>
                                 <ArrowRight size={12} aria-label={t('upd.to')} />
