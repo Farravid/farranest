@@ -390,3 +390,20 @@ func TestAdoptedEnvironmentFileIsData(t *testing.T) {
 		t.Errorf("an optional file may be missing: %v %q", err, out)
 	}
 }
+
+// A copy of the script in the task would lose its path or the options of its
+// first line: the task calls the original.
+func TestInspectCallsScriptsThatNeedTheirFile(t *testing.T) {
+	for _, script := range []string{
+		"#!/bin/bash -e\nfalse\n", "#!/bin/sh -eu\nfalse\n",
+		"#!/bin/bash\ncd \"$(dirname \"$0\")\"\n", "#!/bin/bash\ncd \"${0%/*}\"\n", "#!/bin/bash\n. \"$(dirname \"${BASH_SOURCE[0]}\")/lib.sh\"\n",
+	} {
+		d, err := Inspect(&Config{}, writeUnits(t, map[string]string{
+			"etc/systemd/system/x.service": "[Service]\nType=oneshot\nExecStart=/opt/x.sh 7\n",
+			"opt/x.sh":                     script,
+		}), "x.service")
+		if err != nil || !strings.HasSuffix(d.Script, "\nexec /opt/x.sh 7\n") {
+			t.Errorf("%q: %v\n%s", script, err, d.Script)
+		}
+	}
+}

@@ -686,8 +686,12 @@ func quoteAll(argv []string) []string {
 	return out
 }
 
+// selfPath: the script asks for its own path, which changes in a task.
+var selfPath = regexp.MustCompile(`\$0|\$\{[#!]?0|BASH_SOURCE`)
+
 // readScript returns a shell script's content (bash or sh, by its shebang).
-// A binary, python or anything else is called as it is.
+// A binary, python, a script that needs its own path or the options of its
+// shebang, or anything else is called as it is.
 func readScript(root, p string) (string, bool) {
 	if !filepath.IsAbs(p) {
 		return "", false
@@ -697,7 +701,7 @@ func readScript(root, p string) (string, bool) {
 		return "", false
 	}
 	first, _, _ := strings.Cut(string(b), "\n")
-	if !regexp.MustCompile(`^#!\s*(/usr)?/bin/(env\s+)?(ba)?sh\b`).MatchString(first) {
+	if !regexp.MustCompile(`^#!\s*(/usr)?/bin/(env\s+)?(ba)?sh[ \t]*$`).MatchString(first) || selfPath.Match(b) {
 		return "", false
 	}
 	return string(b), true
