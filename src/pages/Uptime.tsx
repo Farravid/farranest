@@ -885,7 +885,8 @@ type IncidentFilter = 'open' | 'resolved' | 'all'
 export function Incidents() {
   const { t } = useI18n()
   const { data, error, reload } = useQuery<Incident[]>('/incidents')
-  const monitors = useQuery<Monitor[]>('/monitors')
+  // Archived monitors keep their incidents, which must still link to them.
+  const monitors = useQuery<Monitor[]>('/monitors?archived=1')
   const attention = useAttention()
   const open = (data ?? []).filter((i) => !i.endedAt)
   const [filter, setFilter] = useState<IncidentFilter | null>(null)
