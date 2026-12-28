@@ -19,6 +19,7 @@ import {
   Trash2,
   Wrench,
 } from 'lucide-react'
+import { containerStatus } from '../lib/containerStatus'
 import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { act, api, ApiError } from '../api/client'
 import { invalidate, onLiveEvent, setQueryData, useQuery } from '../api/store'
@@ -336,14 +337,6 @@ interface Row {
   u?: UpdateItem
 }
 
-function runStatus(c?: Container): Status {
-  if (!c) return 'unknown'
-  if (c.state === 'running') return c.health === 'unhealthy' ? 'degraded' : 'up'
-  if (c.state === 'restarting') return 'degraded'
-  if (c.state === 'paused' || c.state === 'created') return 'paused'
-  return 'down'
-}
-
 function inFilter(r: Row, f: Filter) {
   const s = r.u?.state
   switch (f) {
@@ -623,7 +616,7 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
                   </tr>
                   {g.rows.map((r) => {
                     const it = r.u
-                    const st = runStatus(r.c)
+                    const st = r.c ? containerStatus(r.c) : 'unknown'
                     const app = it?.service && !sameName(it.service.name, r.name) ? it.service.name : null
                     return (
                       <tr key={r.id} data-state={it?.state}>

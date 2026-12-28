@@ -1,4 +1,5 @@
 import { AlertTriangle, ArrowLeft, ArrowUpCircle, Check, Copy, HardDrive, Info, MoreHorizontal, Pause, Play, Plus, RotateCw, ScrollText, Search, Server, Square, X } from 'lucide-react'
+import { containerStatus } from '../lib/containerStatus'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { act, api, ApiError, stream } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
@@ -1233,20 +1234,6 @@ export function Kpi({ label, value, sub }: { label: string; value: string; sub?:
 }
 
 // ---------------- Containers ----------------
-
-const STATE_STATUS: Record<Container['state'], Status> = {
-  running: 'up',
-  exited: 'down',
-  dead: 'down',
-  restarting: 'degraded',
-  paused: 'paused',
-  created: 'unknown',
-}
-export function containerStatus(c: Container): Status {
-  if (c.state === 'running' && c.health === 'unhealthy') return 'down'
-  if (c.state === 'running' && c.health === 'starting') return 'degraded'
-  return STATE_STATUS[c.state]
-}
 
 export function useContainerActions() {
   const { t } = useI18n()
