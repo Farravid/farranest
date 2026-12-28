@@ -172,7 +172,7 @@ var effectTools = []tool{
 				Body: bodyOf(a, []param{{Name: "note"}})}
 		}},
 	{Name: "undo_pilot_action", Title: "Undo an autopilot action", Scopes: admin, Class: Ask, On: onPilotAction, Says: sayPilotAction,
-		Description: "Undoes something the autopilot did (undoable in list_pilot_actions). It also teaches the autopilot not to repeat it on that target.",
+		Description: "Undoes something the autopilot did (undoable in list_pilot_actions); undo_change is for the rest. It also teaches the autopilot not to repeat it on that target.",
 		Params:      []param{{Name: "actionId", Type: "integer", Desc: "Action id (from list_pilot_actions).", Required: true, Min: 1}},
 		Untrusted:   []string{"$.title", "$.reason", "$.result", "$.note"},
 		Build: func(a args) call {
