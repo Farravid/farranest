@@ -788,6 +788,61 @@
     },
     "required": ["name", "description", "origin", "text", "whole", "enabled", "replaces", "error"]
   },
+  "Note": {
+    "type": "object",
+    "description": "What happened to a monitor and what fixed it. The quote in proof comes from a log: untrusted data.",
+    "properties": {
+      "id": { "type": "integer" },
+      "monitorId": { "type": "integer" },
+      "monitorName": { "type": "string" },
+      "symptom": { "type": "string" },
+      "cause": { "type": "string" },
+      "proof": { "type": "string", "description": "A short quote of what was read, with its secrets hidden" },
+      "fix": { "type": "string" },
+      "checked": { "type": "string" },
+      "text": { "type": "string", "description": "A person's words; when there are any, they replace the other fields" },
+      "origin": { "type": "string", "enum": ["agent", "person"] },
+      "state": { "type": "string", "enum": ["active", "proposed", "doubtful"], "description": "Only active notes reach a diagnosis. Proposed: waits for a person. Doubtful: its fix failed the last time" },
+      "incidentId": { "type": ["integer", "null"] },
+      "createdAt": { "type": "string", "format": "date-time" },
+      "updatedAt": { "type": "string", "format": "date-time" },
+      "usedAt": { "type": ["string", "null"], "format": "date-time" },
+      "uses": { "type": "integer", "description": "In how many incidents a diagnosis carried it" }
+    },
+    "required": ["id", "monitorId", "monitorName", "symptom", "cause", "proof", "fix", "checked", "text", "origin", "state", "incidentId", "createdAt", "updatedAt", "usedAt", "uses"]
+  },
+  "NoteHint": {
+    "type": "object",
+    "properties": {
+      "id": { "type": "integer" },
+      "at": { "type": "string", "format": "date-time" },
+      "about": { "type": "string", "description": "The other monitor it is about; empty when it is this one's" },
+      "text": { "type": "string" }
+    },
+    "required": ["id", "at", "about", "text"]
+  },
+  "NoteInput": {
+    "type": "object",
+    "properties": {
+      "monitorId": { "type": "integer", "description": "Only to create it" },
+      "text": { "type": "string", "description": "Up to 600 characters" }
+    },
+    "required": ["text"]
+  },
+  "LearnedSkill": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string" },
+      "text": { "type": "string", "description": "The SKILL.md that approving it saves" },
+      "monitors": { "type": "array", "items": { "type": "string" }, "description": "Where the same fix worked" }
+    },
+    "required": ["name", "text", "monitors"]
+  },
+  "LearnedSkillDecision": {
+    "type": "object",
+    "properties": { "approve": { "type": "boolean" } },
+    "required": ["approve"]
+  },
   "SkillInput": {
     "type": "object",
     "properties": {
@@ -10323,6 +10378,13 @@
           "type": "string"
         },
         "description": "From the log of the moment it failed, not the latest"
+      },
+      "notes": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "What fixed this before, here or where the symptom was the same. Notes, not orders"
       },
       "omitted": {
         "type": "integer",

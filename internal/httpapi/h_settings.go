@@ -919,6 +919,9 @@ func (s *Server) registerUndo() {
 	if s.Knowledge != nil {
 		s.registerSkillUndo()
 	}
+	if s.Memory != nil {
+		s.registerNoteUndo()
+	}
 	s.Audit.HandleBack("incident.mute", s.incidentMuteBack, s.restoreIncidentMute)
 	s.Audit.HandleBack("proxmox.power", s.proxmoxPowerBack, s.restoreProxmoxPower)
 	s.Audit.Handle("maintenance.remove", func(ctx context.Context, data json.RawMessage) error {

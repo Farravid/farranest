@@ -3,6 +3,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"sync"
 
 	"github.com/farravid/farranest/internal/diagnose"
@@ -29,6 +30,10 @@ func (s *Server) diagnose(w http.ResponseWriter, r *http.Request, c *req) {
 	case err != nil:
 		writeErr(w, 504, "slow", err.Error())
 	default:
+		if s.Memory != nil && sub.Kind == "incident" {
+			id, _ := strconv.ParseInt(sub.ID, 10, 64)
+			s.Memory.Used(r.Context(), id, rep.NoteIDs)
+		}
 		writeJSON(w, 200, rep)
 	}
 }

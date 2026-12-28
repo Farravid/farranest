@@ -18,6 +18,7 @@ const MaxChars = 6000
 
 const (
 	maxLine     = 300
+	maxNote     = 700 // a whole note (internal/memory) as JSON writes it
 	maxAbnormal = 12
 	stamp       = "2006-01-02 15:04:05"
 )
@@ -34,11 +35,15 @@ type Report struct {
 	Changes  []string `json:"changes,omitempty"`
 	Depends  []string `json:"dependsOn,omitempty"`
 	Logs     []string `json:"logs,omitempty"`
+	// Notes are what fixed this before, here or where the symptom was the same.
+	Notes    []string `json:"notes,omitempty"`
 	Omitted  int      `json:"omitted,omitempty"`
 	SameTime []string `json:"sameTime,omitempty"`
 	Tried    []string `json:"tried,omitempty"`
 	Unread   []string `json:"unread,omitempty"`
 	Working  string   `json:"working,omitempty"`
+
+	NoteIDs []int64 `json:"-"`
 }
 
 type section int
@@ -49,6 +54,7 @@ const (
 	changes
 	depends
 	logs
+	notes
 	sameTime
 	tried
 	unread
@@ -72,6 +78,7 @@ type item struct {
 	at     time.Time
 	source string
 	text   string
+	note   int64 // its id, in notes
 }
 
 // clean makes one short line out of text from anywhere, without its secrets. A
@@ -107,8 +114,15 @@ func clip(s string, limit int) string {
 	return s
 }
 
+func (it item) max() int {
+	if it.in == notes {
+		return maxNote
+	}
+	return maxLine
+}
+
 func (it item) line() string {
-	s := clean(it.source, 80) + " · " + clean(it.text, maxLine)
+	s := clean(it.source, 80) + " · " + clean(it.text, it.max())
 	if !it.at.IsZero() {
 		s = it.at.Local().Format(stamp) + " · " + s
 	}
@@ -178,6 +192,9 @@ func (r *run) render(items []item, left int) *Report {
 			rep.Depends = append(rep.Depends, it.line())
 		case logs:
 			rep.Logs = append(rep.Logs, it.line())
+		case notes:
+			rep.Notes = append(rep.Notes, it.line())
+			rep.NoteIDs = append(rep.NoteIDs, it.note)
 		case sameTime:
 			rep.SameTime = append(rep.SameTime, it.line())
 		case tried:

@@ -23,6 +23,7 @@ import (
 	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/knowledge"
+	"github.com/farravid/farranest/internal/memory"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/secrets"
@@ -76,6 +77,7 @@ func newServerWith(t *testing.T, extra func(ctx context.Context, s *Server)) *cl
 	}
 	srv.Knowledge = &knowledge.Store{Docs: os.DirFS("../../website/src/content/docs"), Dir: filepath.Join(t.TempDir(), "skills"),
 		Off: func() []string { return set.Get().Skills.Off }}
+	srv.Memory = &memory.Memory{DB: st.DB}
 	if extra != nil {
 		extra(ctx, srv)
 	}

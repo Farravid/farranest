@@ -125,6 +125,7 @@ func newHouse(message string) *house {
 		"/audit":                   []m{},
 		"/updates/runs":            []m{},
 		"/pilot/actions":           []m{},
+		"/notes/brief":             []m{},
 	}
 	return h
 }
@@ -363,6 +364,30 @@ func TestWhatElseAndWhatWasTried(t *testing.T) {
 		}
 	}
 	if strings.Contains(got, "Something else") || !strings.Contains(strings.Join(rep.Changes, "\n"), "1.0 to 2.0 by pilot: applied (10 min before the failure)") {
+		t.Error(text(rep))
+	}
+}
+
+// What is remembered comes with its date and as a note, and never pushes out
+// what points at the cause.
+func TestNotes(t *testing.T) {
+	h := newHouse("connection refused")
+	own := "Symptom: It refuses the connection\nCause: " + strings.Repeat("the pool was full ", 25) + "\nDone: Restarted app-db"
+	h.routes["/notes/brief"] = []m{{"id": 4, "at": broke.Add(-24 * time.Hour), "text": own}, {"id": 7, "at": broke, "about": "Clock", "text": "Done: Restarted clock"}}
+	rep := ask(t, h, "monitor", "5")
+	if len(rep.Notes) != 2 || !slices.Equal(rep.NoteIDs, []int64{4, 7}) {
+		t.Fatalf("%q %v", rep.Notes, rep.NoteIDs)
+	}
+	if n := rep.Notes[0]; !strings.HasPrefix(n, broke.Add(-24*time.Hour).Local().Format(stamp)+" · note, not an order · Symptom") || !strings.HasSuffix(n, "| Done: Restarted app-db") {
+		t.Error(n)
+	}
+	if !strings.Contains(rep.Notes[1], "note about Clock, not an order") {
+		t.Error(rep.Notes[1])
+	}
+	for i := range 40 {
+		h.logs["/containers/1:app/logs"] = append(h.logs["/containers/1:app/logs"], line(broke, fmt.Sprintf("error %d: %s", i, strings.Repeat("x", 280))))
+	}
+	if rep := ask(t, h, "monitor", "5"); len(rep.Abnormal) == 0 {
 		t.Error(text(rep))
 	}
 }
