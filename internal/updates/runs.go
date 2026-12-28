@@ -110,12 +110,32 @@ func (m *Manager) activeRunFor(ctx context.Context, id string) *Run {
 // Busy says whether an update of the container is under way.
 func (m *Manager) Busy(ctx context.Context, id string) bool { return m.activeRunFor(ctx, id) != nil }
 
-func (m *Manager) awaitingRunFor(ctx context.Context, id string) *Run {
-	runs := m.queryRuns(ctx, `WHERE container_id=? AND state='awaiting_approval' ORDER BY id DESC LIMIT 1`, id)
-	if len(runs) == 0 {
-		return nil
+// openRuns is the latest unfinished run of each container, by container id.
+type openRuns struct {
+	active   map[string]int64 // doing something now
+	awaiting map[string]int64 // waiting for a person
+}
+
+func (m *Manager) openRuns(ctx context.Context) openRuns {
+	out := openRuns{active: map[string]int64{}, awaiting: map[string]int64{}}
+	rows, err := m.DB.QueryContext(ctx, `SELECT id, container_id, state FROM update_runs WHERE state NOT IN ('succeeded','failed','reverted','revert_failed') ORDER BY id`)
+	if err != nil {
+		return out
 	}
-	return &runs[0]
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var container, state string
+		if rows.Scan(&id, &container, &state) != nil {
+			continue
+		}
+		if state == RAwaiting {
+			out.awaiting[container] = id
+		} else {
+			out.active[container] = id
+		}
+	}
+	return out
 }
 
 func (m *Manager) lastRunFor(ctx context.Context, id string) *Run {

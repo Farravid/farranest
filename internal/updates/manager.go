@@ -914,8 +914,9 @@ func (m *Manager) Items(ctx context.Context, state string) []Item {
 		out = append(out, *it)
 	}
 	m.mu.Unlock()
+	open := m.openRuns(ctx)
 	for i := range out {
-		m.live(ctx, &out[i])
+		m.live(ctx, &out[i], open)
 	}
 	if state != "" {
 		f := out[:0]
@@ -936,9 +937,9 @@ func (m *Manager) Items(ctx context.Context, state string) []Item {
 }
 
 // live fills what changes between checks: a run in progress or just finished.
-func (m *Manager) live(ctx context.Context, it *Item) {
-	if run := m.activeRunFor(ctx, it.ContainerID); run != nil {
-		it.State, it.RunID = StInProgress, &run.ID
+func (m *Manager) live(ctx context.Context, it *Item, open openRuns) {
+	if id, ok := open.active[it.ContainerID]; ok {
+		it.State, it.RunID = StInProgress, &id
 		return
 	}
 	if it.State == StInProgress {
@@ -954,8 +955,8 @@ func (m *Manager) live(ctx context.Context, it *Item) {
 		}
 	}
 	if it.State == StAwaiting || it.State == StAvailable {
-		if r := m.awaitingRunFor(ctx, it.ContainerID); r != nil {
-			it.RunID = &r.ID
+		if id, ok := open.awaiting[it.ContainerID]; ok {
+			it.RunID = &id
 		}
 	}
 }
@@ -976,7 +977,7 @@ func (m *Manager) Item(ctx context.Context, id string) (Item, []Run, error) {
 	if it == nil {
 		return Item{}, nil, ErrNotFound
 	}
-	m.live(ctx, it)
+	m.live(ctx, it, m.openRuns(ctx))
 	runs, _ := m.Runs(ctx, id, 50)
 	return *it, runs, nil
 }
