@@ -3,18 +3,21 @@ package httpapi
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/redact"
 )
 
@@ -26,6 +29,7 @@ type commandInput struct {
 	Command string `json:"command"`
 	SHA256  string `json:"sha256"`
 	Why     string `json:"why"`
+	Seen    string `json:"seen"`
 }
 
 // commandPreview is what Farranest itself knows of a command, for the person
@@ -33,7 +37,11 @@ type commandInput struct {
 type commandPreview struct {
 	MachineID int64  `json:"machineId"`
 	Machine   string `json:"machine"`
-	User      string `json:"user"`
+	// Hostname is what the machine says of itself. Fingerprint, the start of its
+	// key's: what tells it apart whatever its name is.
+	Hostname    string `json:"hostname"`
+	Fingerprint string `json:"fingerprint"`
+	User        string `json:"user"`
 	// Shown is the command with what can't be seen written out.
 	Shown  string `json:"shown"`
 	Odd    bool   `json:"odd"`
@@ -41,6 +49,11 @@ type commandPreview struct {
 	// HandsOff are the names of what is marked on that machine.
 	HandsOff []string `json:"handsOff"`
 	Minutes  int      `json:"minutes"`
+	// Why is the reason of who asks, as it can be shown and kept.
+	Why string `json:"why"`
+	// Seen stands for the names and marks above: if they change, the card has to
+	// be asked again.
+	Seen string `json:"seen"`
 }
 
 type commandRun struct {
@@ -71,7 +84,7 @@ func (s *Server) commandInput(w http.ResponseWriter, r *http.Request) (in comman
 	}
 	// It would be kept in the chat, the audit log and the AI provider. And with
 	// a value hidden, nobody would approve what runs.
-	if redact.Text(in.Command) != in.Command || strings.Contains(in.Command, redact.Masked) {
+	if plain := redact.Plain(in.Command); redact.Text(in.Command) != in.Command || redact.Text(plain) != plain || strings.Contains(in.Command, redact.Masked) {
 		writeErr(w, 400, "secret", "The command seems to carry a password or another secret: write it so that it reads the secret from a file on the machine")
 		return in, m, id, false
 	}
@@ -93,20 +106,54 @@ func (s *Server) machineCommandPreview(w http.ResponseWriter, r *http.Request, c
 		writeErr(w, 500, "internal", err.Error())
 		return
 	}
-	p := commandPreview{MachineID: id, Machine: m.Name, User: agentproto.CommandUser, SHA256: agentproto.CommandDigest(m.Fingerprint, in.Command),
+	p := commandPreview{MachineID: id, Machine: agentproto.ShownName(m.Name), Hostname: agentproto.ShownName(m.Hostname), Fingerprint: shortFingerprint(m.Fingerprint),
+		Why: commandWhy(in.Why), Seen: commandSeen(m, marks), User: agentproto.CommandUser, SHA256: agentproto.CommandDigest(m.Fingerprint, in.Command),
 		HandsOff: []string{}, Minutes: int(agentproto.CommandTime / time.Minute)}
 	p.Shown, p.Odd = agentproto.ShownCommand(in.Command)
 	for _, k := range marks {
-		p.HandsOff = append(p.HandsOff, k.Name)
+		p.HandsOff = append(p.HandsOff, agentproto.ShownName(k.Name))
 	}
 	writeJSON(w, 200, p)
 }
 
+func shortFingerprint(s string) string {
+	const n = len("ed25519:") + 8
+	if len(s) <= n {
+		return agentproto.ShownName(s)
+	}
+	return agentproto.ShownName(s[:n]) + "…"
+}
+
+// commandSeen sums up what the card says of the machine and can change without
+// the command or the machine being others.
+func commandSeen(m fleet.CommandMachine, marks []handsoff.Mark) string {
+	seen := []string{m.Name, m.Hostname}
+	keys := make([]string, 0, len(marks))
+	for _, k := range marks {
+		keys = append(keys, k.Kind+":"+k.Ref)
+	}
+	slices.Sort(keys)
+	b, _ := json.Marshal(append(seen, keys...))
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// plainTypography: the signs models write in prose, which ShownCommand would
+// write as codes.
+var plainTypography = strings.NewReplacer("“", `"`, "”", `"`, "„", `"`, "«", `"`, "»", `"`, "‘", "'", "’", "'", "–", "-", "—", "-", "…", "...", "→", "->", "\u00a0", " ", "\t", " ")
+
+// commandWhy is the reason the model gives, without secrets and with nothing
+// that reads as something else.
+func commandWhy(s string) string {
+	s, _ = agentproto.ShownCommand(redact.Plain(plainTypography.Replace(s)))
+	return redact.Text(s)
+}
+
 // commandApproval is a person's yes to one command.
 type commandApproval struct {
-	ref       string
-	asked, by string
-	until     time.Time
+	ref            string
+	asked, by, why string
+	until          time.Time
 }
 
 // approvedCommand finds in the records the approval this request comes from.
@@ -115,14 +162,15 @@ func (s *Server) approvedCommand(r *http.Request, c *req, machine int64, in comm
 		return a, false
 	}
 	var id, at int64
+	var why string
 	// The person pressed the card's button: only that leaves it running.
-	if s.Store.DB.QueryRowContext(r.Context(), `SELECT a.id, a.created_at FROM chat_actions a JOIN chat_conversations v ON v.id=a.conversation_id
+	if s.Store.DB.QueryRowContext(r.Context(), `SELECT a.id, a.created_at, COALESCE(json_extract(a.args,'$.why'),'') FROM chat_actions a JOIN chat_conversations v ON v.id=a.conversation_id
 			WHERE v.user_id=? AND a.tool='run_command' AND a.state='running' AND a.created_at>?
-			AND json_extract(a.args,'$.machineId')=? AND json_extract(a.args,'$.command')=? AND json_extract(a.args,'$.sha256')=?
-			ORDER BY a.id LIMIT 1`, c.User.ID, time.Now().Add(-agentproto.CommandLife).UnixMilli(), machine, in.Command, in.SHA256).Scan(&id, &at) != nil {
+			AND json_extract(a.args,'$.machineId')=? AND json_extract(a.args,'$.command')=? AND json_extract(a.args,'$.sha256')=? AND json_extract(a.args,'$.seen')=?
+			ORDER BY a.id LIMIT 1`, c.User.ID, time.Now().Add(-agentproto.CommandLife).UnixMilli(), machine, in.Command, in.SHA256, in.Seen).Scan(&id, &at, &why) != nil {
 		return a, false
 	}
-	return commandApproval{ref: fmt.Sprintf("chat:%d", id), asked: "chat", by: c.actor(), until: time.UnixMilli(at).Add(agentproto.CommandLife)}, true
+	return commandApproval{ref: fmt.Sprintf("chat:%d", id), asked: "chat", by: c.actor(), why: why, until: time.UnixMilli(at).Add(agentproto.CommandLife)}, true
 }
 
 func (s *Server) machineCommand(w http.ResponseWriter, r *http.Request, c *req) {
@@ -139,6 +187,16 @@ func (s *Server) machineCommand(w http.ResponseWriter, r *http.Request, c *req) 
 		writeErr(w, 409, "machine_changed", "This is not the command or the machine that was approved: it was not run")
 		return
 	}
+	marks, err := s.HandsOff.OnMachine(r.Context(), id)
+	if err != nil {
+		writeErr(w, 500, "internal", err.Error())
+		return
+	}
+	if in.Seen != commandSeen(m, marks) {
+		writeErr(w, 409, "machine_changed", "The machine's name, its hostname or what is marked as hands off on it changed after the card: it was not run. Ask for a new card")
+		return
+	}
+	name := agentproto.ShownName(m.Name)
 	raw := make([]byte, 16)
 	rand.Read(raw)
 	ref := hex.EncodeToString(raw)
@@ -151,7 +209,7 @@ func (s *Server) machineCommand(w http.ResponseWriter, r *http.Request, c *req) 
 		return
 	}
 	res, err := db.ExecContext(ctx, `INSERT INTO commands(ref,approval,machine_id,machine,command,sha256,why,asked_by,approved_by,started_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
-		ref, a.ref, id, m.Name, in.Command, in.SHA256, in.Why, a.asked, a.by, now.UnixMilli())
+		ref, a.ref, id, name, in.Command, in.SHA256, a.why, a.asked, a.by, now.UnixMilli())
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
 		return
@@ -165,17 +223,17 @@ func (s *Server) machineCommand(w http.ResponseWriter, r *http.Request, c *req) 
 		writeErr(w, 409, "busy", "Another approved command is running on this machine: this one was not run")
 		return
 	}
-	run := commandRun{Machine: m.Name}
+	run := commandRun{Machine: name}
 	run.ID, _ = res.LastInsertId()
 	target := "machine:" + strconv.FormatInt(id, 10)
 	shown, _ := agentproto.ShownCommand(in.Command)
-	s.Audit.Record(ctx, a.by, "command.run", target, fmt.Sprintf("Approved a command on %s, asked by %s: %s", m.Name, a.asked, shown), nil)
+	s.Audit.Record(ctx, a.by, "command.run", target, fmt.Sprintf("Approved a command on %s, asked by %s: %s", name, a.asked, shown), nil)
 
 	out, err := s.Fleet.RunCommand(ctx, id, agentproto.CommandArgs{ID: ref, Command: in.Command, Machine: m.Fingerprint, SHA256: in.SHA256, Expires: a.until})
 	how := ""
 	switch {
 	case err == nil:
-		run.State, run.Dropped, run.Output = "done", out.Dropped, commandOutput(out.Output)
+		run.State, run.Dropped, run.Output = "done", out.Dropped, redact.Output(out.Printed)
 		if out.Ended != "" {
 			run.State = out.Ended
 		}
@@ -196,8 +254,8 @@ func (s *Server) machineCommand(w http.ResponseWriter, r *http.Request, c *req) 
 	default:
 		run.State, run.Output, how = "failed", err.Error(), "it did not run: "+err.Error()
 	}
-	db.ExecContext(ctx, `UPDATE commands SET state=?, exit_code=?, output=?, ended_at=? WHERE id=?`, run.State, run.ExitCode, run.Output, time.Now().UnixMilli(), run.ID)
-	s.Audit.Record(ctx, a.by, "command.ended", target, fmt.Sprintf("Command on %s: %s", m.Name, how), nil)
+	db.ExecContext(ctx, `UPDATE commands SET state=?, exit_code=?, ended_at=? WHERE id=?`, run.State, run.ExitCode, time.Now().UnixMilli(), run.ID)
+	s.Audit.Record(ctx, a.by, "command.ended", target, fmt.Sprintf("Command on %s: %s", name, how), nil)
 	var refused *fleet.LookError
 	switch {
 	case err == nil:
@@ -232,15 +290,4 @@ func (s *Server) machineCommandStop(w http.ResponseWriter, r *http.Request, c *r
 	}
 	s.Audit.Record(r.Context(), c.actor(), "command.stop", "machine:"+strconv.FormatInt(id, 10), "Stopped the command that was running on "+name, nil)
 	writeJSON(w, 200, map[string]bool{"ok": true})
-}
-
-// commandOutput is what a machine wrote, without its secrets and without what
-// could change how it is read.
-func commandOutput(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\t' || unicode.IsPrint(r) {
-			return r
-		}
-		return -1
-	}, redact.Text(s))
 }

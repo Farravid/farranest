@@ -11,20 +11,23 @@ var commandTool = tool{Name: "run_command", Title: "Run a command", Scopes: admi
 	Params: []param{pMachine(true),
 		{Name: "command", Type: "string", Desc: "The command, for sh. A person has to read it whole: keep it short.", Required: true, MaxLen: agentproto.CommandMax},
 		{Name: "why", Type: "string", Desc: "What it is for and what it changes, in one or two sentences, for the person who decides.", Required: true, MaxLen: 500},
-		{Name: "sha256", Type: "string", Internal: true}},
+		{Name: "sha256", Type: "string", Internal: true}, {Name: "seen", Type: "string", Internal: true}},
 	Untrusted: []string{"$.output", "$.machine"},
 	Build: func(a args) call {
 		return call{Method: "POST", Path: "/api/v1/machines/" + id(a, "machineId") + "/command", Body: commandBody(a)}
 	}}
 
 func commandBody(a args) map[string]any {
-	return map[string]any{"command": a.str("command"), "why": a.str("why"), "sha256": a.str("sha256")}
+	return map[string]any{"command": a.str("command"), "why": a.str("why"), "sha256": a.str("sha256"), "seen": a.str("seen")}
 }
 
 // CommandCard is what Farranest itself knows of a command, for the person who decides.
 type CommandCard struct {
 	Machine string `json:"machine"`
-	User    string `json:"user"`
+	// Hostname is what the machine says of itself; Fingerprint, the start of its key's.
+	Hostname    string `json:"hostname"`
+	Fingerprint string `json:"fingerprint"`
+	User        string `json:"user"`
 	// Shown is the command with what can't be seen written out. Odd: there was some.
 	Shown  string `json:"shown"`
 	Odd    bool   `json:"odd"`
@@ -36,8 +39,10 @@ type CommandCard struct {
 }
 
 type commandPreview struct {
-	card    *CommandCard
-	refused string
+	card *CommandCard
+	// why is the model's reason, cleaned; seen, what the card says of the machine.
+	why, seen string
+	refused   string
 }
 
 func (w *world) command(a args) *commandPreview {
@@ -56,9 +61,13 @@ func (w *world) command(a args) *commandPreview {
 		}
 		return w.commands
 	}
-	var card CommandCard
-	if json.Unmarshal(body, &card) == nil && card.SHA256 != "" && card.Shown != "" {
-		w.commands = &commandPreview{card: &card}
+	var p struct {
+		CommandCard
+		Why  string `json:"why"`
+		Seen string `json:"seen"`
+	}
+	if json.Unmarshal(body, &p) == nil && p.SHA256 != "" && p.Shown != "" && p.Seen != "" {
+		w.commands = &commandPreview{card: &p.CommandCard, why: p.Why, seen: p.Seen}
 	}
 	return w.commands
 }
@@ -66,10 +75,10 @@ func (w *world) command(a args) *commandPreview {
 // commandRefuses: what can't be shown whole to a person is not asked.
 func commandRefuses(w *world, a args) string { return w.command(a).refused }
 
-// commandPins ties the approval to that text on that machine.
+// commandPins ties the approval to that text on that machine, as the card shows it.
 func commandPins(w *world, a args) map[string]any {
-	if c := w.command(a).card; c != nil {
-		return map[string]any{"sha256": c.SHA256}
+	if c := w.command(a); c.card != nil {
+		return map[string]any{"sha256": c.card.SHA256, "seen": c.seen, "why": c.why}
 	}
 	return nil
 }

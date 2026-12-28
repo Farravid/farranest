@@ -49,7 +49,7 @@ connected_since "$since" "allowed to run commands"
 until_ok "the machine says that it runs commands" state_is ready
 
 expect "the preview" 200 "$(post command/preview "$command")"
-approved=$(printf '%s\n' "$command" | jq -c --slurpfile p "$E2E_WORK/command.json" '. + {sha256: $p[0].sha256}')
+approved=$(printf '%s\n' "$command" | jq -c --slurpfile p "$E2E_WORK/command.json" '. + {sha256: $p[0].sha256, seen: $p[0].seen}')
 refused "an administrator's own request without the card" 403 approval_required command "$approved"
 if sudo test -e "$MARK"; then
   echo "FAILED: the command ran without an approval" >&2

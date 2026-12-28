@@ -48,7 +48,7 @@ func TestApprovedCommandRunsOnce(t *testing.T) {
 	r := send(a, "command.run", q)
 	var res agentproto.CommandResult
 	json.Unmarshal(r.Data, &res)
-	if r.Error != "" || res.Exit != 3 || res.Output != "hello\n" {
+	if r.Error != "" || res.Exit != 3 || res.Printed != "hello\n" {
 		t.Fatalf("%+v %+v", r, res)
 	}
 	if r = send(a, "command.run", q); !strings.Contains(r.Error, "already used") {
@@ -117,6 +117,14 @@ func TestCommandOutputHidesSecrets(t *testing.T) {
 	if r.Error != "" || strings.Contains(string(r.Data), secret) || !strings.Contains(string(r.Data), "hidden") {
 		t.Errorf("%q %s", r.Error, r.Data)
 	}
+	a.command.run = func(_ context.Context, _, _ string, out io.Writer) (int, error) {
+		io.WriteString(out, "LANG=C\x00DB_PASS\x01"+"WORD="+secret+"\x00HOME=/root\x00")
+		return 0, nil
+	}
+	r = send(a, "command.run", order(a, 2, "cat /proc/1/environ"))
+	if r.Error != "" || strings.Contains(string(r.Data), secret) || !strings.Contains(string(r.Data), "HOME=/root") {
+		t.Errorf("%q %s", r.Error, r.Data)
+	}
 }
 
 func TestCommandsAreOffByDefault(t *testing.T) {
@@ -176,5 +184,18 @@ func TestCappedKeepsBothEnds(t *testing.T) {
 	s, dropped := c.result()
 	if !strings.HasPrefix(s, "first\n") || !strings.HasSuffix(s, "last\n") || dropped == 0 || len(s) > agentproto.CommandOutput+100 {
 		t.Errorf("%d bytes, %d dropped", len(s), dropped)
+	}
+}
+
+// The cut leaves the end of a private key without its header.
+func TestCutOutputHidesTheEndOfAKey(t *testing.T) {
+	line := strings.Repeat("Qk9ndXM", 9)
+	var c capped
+	io.WriteString(&c, "first\n"+strings.Repeat("x\n", cappedHalf)+"-----BEGIN "+"PRIVATE KEY-----\n")
+	io.WriteString(&c, strings.Repeat(line+"\n", cappedHalf/len(line)))
+	io.WriteString(&c, "-----END "+"PRIVATE KEY-----\nlast\n")
+	s, _ := c.result()
+	if strings.Contains(s, "Qk9ndXM") || !strings.HasSuffix(s, "\nlast\n") {
+		t.Errorf("%.300q", s[max(0, len(s)-300):])
 	}
 }

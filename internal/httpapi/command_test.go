@@ -14,6 +14,7 @@ import (
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/handsoff"
 )
 
 // shellPeer is a machine that notes which commands reach it.
@@ -45,7 +46,7 @@ func (p *shellPeer) Call(_ context.Context, name string, args any) (json.RawMess
 		p.mu.Lock()
 		p.stops = append(p.stops, q.ID)
 		p.mu.Unlock()
-		return json.RawMessage(`{}`), nil
+		return nil, nil // as the agent answers
 	}
 	return nil, errors.New("unknown_command")
 }
@@ -65,17 +66,19 @@ type shellHouse struct {
 	sam      caller.Caller
 	path     string
 	sha, cmd string
+	seen     string
 }
 
 func newShellHouse(t *testing.T) *shellHouse {
 	c, _, _ := newFleetServer(t)
 	c.setup()
+	c.srv.HandsOff = &handsoff.Marks{DB: c.srv.Store.DB}
 	h := &shellHouse{client: c, pa: &shellPeer{}, pb: &shellPeer{}, cmd: "systemctl reset-failed web.service"}
 	for i, m := range []struct {
 		id *int64
 		p  *shellPeer
 	}{{&h.a, h.pa}, {&h.b, h.pb}} {
-		id, err := c.srv.Fleet.PutDemoMachine(t.Context(), fleet.DemoMachine{Name: fmt.Sprintf("nas-%d", i), OS: "linux", Power: "always", Approval: "approved", Fingerprint: fmt.Sprintf("fp-%d", i), LastSeen: time.Now()})
+		id, err := c.srv.Fleet.PutDemoMachine(t.Context(), fleet.DemoMachine{Name: fmt.Sprintf("nas-%d", i), Hostname: fmt.Sprintf("host-%d", i), OS: "linux", Power: "always", Approval: "approved", Fingerprint: fmt.Sprintf("fp-%d", i), LastSeen: time.Now()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,7 +88,17 @@ func newShellHouse(t *testing.T) *shellHouse {
 	h.sam = caller.Caller{Kind: "user", Name: "sam", Actor: "sam", UserID: 1, Via: "chat", Scopes: []string{"read", "logs", "admin"}}
 	h.path = h.of(h.a)
 	h.sha = agentproto.CommandDigest("fp-0", h.cmd)
+	h.seen = h.preview("why").Seen
 	return h
+}
+
+func (h *shellHouse) preview(why string) (p commandPreview) {
+	h.t.Helper()
+	st, b := h.as(h.sam, h.path+"/preview", map[string]any{"command": h.cmd, "why": why}, nil)
+	if json.Unmarshal([]byte(b), &p); st != 200 || p.Seen == "" {
+		h.t.Fatalf("preview: %d %s", st, b)
+	}
+	return p
 }
 
 func (h *shellHouse) of(id int64) string {
@@ -93,7 +106,7 @@ func (h *shellHouse) of(id int64) string {
 }
 
 func (h *shellHouse) in() map[string]any {
-	return map[string]any{"command": h.cmd, "sha256": h.sha, "why": "it is stuck"}
+	return map[string]any{"command": h.cmd, "sha256": h.sha, "why": "it is stuck", "seen": h.seen}
 }
 
 func (h *shellHouse) as(who caller.Caller, path string, in map[string]any, headers map[string]string) (int, string) {
@@ -117,7 +130,7 @@ func (h *shellHouse) exec(q string, args ...any) int64 {
 
 // card leaves a card of the chat as pressing its button does.
 func (h *shellHouse) card(user int64, state string, age time.Duration) int64 {
-	args, _ := json.Marshal(map[string]any{"machineId": h.a, "command": h.cmd, "sha256": h.sha, "why": "it is stuck"})
+	args, _ := json.Marshal(map[string]any{"machineId": h.a, "command": h.cmd, "sha256": h.sha, "why": "it is stuck", "seen": h.seen})
 	conv := h.exec(`INSERT INTO chat_conversations(user_id,created_at,updated_at) VALUES(?,0,0)`, user)
 	return h.exec(`INSERT INTO chat_actions(conversation_id,message_id,call_id,tool,args,state,created_at) VALUES(?,1,'c','run_command',?,?,?)`,
 		conv, string(args), state, time.Now().Add(-age).UnixMilli())
@@ -190,7 +203,7 @@ func TestCommandNeedsAnApproval(t *testing.T) {
 
 func TestCommandRunsOnce(t *testing.T) {
 	h := newShellHouse(t)
-	h.pa.answer = agentproto.CommandResult{Exit: 3, Output: "done \x1bred \u202etxt\nDB_PASS" + "WORD=" + "hunter" + "2secret"}
+	h.pa.answer = agentproto.CommandResult{Exit: 3, Printed: "done \x1bred \u202etxt\nDB_PASS" + "WORD=" + "hunter" + "2secret\nDB_PASS\x01" + "WORD=" + "hunter" + "3secret\nLANG=C\x00DB_PASS" + "WORD=" + "hunter" + "4secret\x00HOME=/root\x00\nDB_PASS\u200b" + "WORD=" + "hunter" + "5secret\n"}
 	id := h.card(1, "running", time.Minute)
 	st, b := h.as(h.sam, h.path, h.in(), nil)
 	var out commandRun
@@ -218,6 +231,100 @@ func TestCommandRunsOnce(t *testing.T) {
 	for _, want := range []string{"sam (chat IA) command.run", h.cmd, "asked by chat", "sam (chat IA) command.ended", "exit code 3"} {
 		if !strings.Contains(audited, want) {
 			t.Errorf("audit without %q:\n%s", want, audited)
+		}
+	}
+}
+
+// What the card said of the machine has to be still so.
+func TestCommandAsksAgainWhenTheMachineChanged(t *testing.T) {
+	for name, change := range map[string]func(*shellHouse){
+		"another name": func(h *shellHouse) {
+			if r, out := h.do("PATCH", fmt.Sprintf("/api/v1/machines/%d", h.a), map[string]any{"name": "nas-1"}, true); r.StatusCode != 200 {
+				h.t.Fatal(out)
+			}
+		},
+		"marked as hands off": func(h *shellHouse) {
+			if err := h.srv.HandsOff.Set(context.Background(), "machine", strconv.FormatInt(h.a, 10), "sam"); err != nil {
+				h.t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newShellHouse(t)
+			h.card(1, "running", time.Minute)
+			change(h)
+			if st, b := h.as(h.sam, h.path, h.in(), nil); st != 409 || !strings.Contains(b, "machine_changed") {
+				t.Errorf("%d %s", st, b)
+			}
+			in := h.in()
+			in["seen"] = h.preview("").Seen
+			if st, b := h.as(h.sam, h.path, in, nil); st != 403 {
+				t.Errorf("with what is seen now, which nobody approved: %d %s", st, b)
+			}
+			h.nothingRan()
+			h.exec(`DELETE FROM chat_actions`)
+			h.seen = h.preview("").Seen
+			h.card(1, "running", 0)
+			if st, b := h.as(h.sam, h.path, h.in(), nil); st != 200 {
+				t.Errorf("a new card: %d %s", st, b)
+			}
+		})
+	}
+}
+
+func TestCommandCardTellsTheMachineApart(t *testing.T) {
+	h := newShellHouse(t)
+	id, err := h.srv.Fleet.PutDemoMachine(t.Context(), fleet.DemoMachine{Name: "nas\u202e-0\nnas-1", Hostname: "host\u200b", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "ed25519:AbCdEfGhIjKlMnOpQrStUv", LastSeen: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.srv.Fleet.AttachPeer(context.Background(), id, h.pa)
+	h.path = h.of(id)
+	p := h.preview("“Clean” DB_PASS" + "WORD=" + "hunter" + "2secret \u202e\x01now")
+	if p.Machine != "nas⟨U+202E⟩-0⟨U+000A⟩nas-1" || p.Hostname != "host⟨U+200B⟩" || p.Fingerprint != "ed25519:AbCdEfGh…" {
+		t.Errorf("%+v", p)
+	}
+	if !strings.HasPrefix(p.Why, `"Clean" `) || strings.Contains(p.Why, "hunter") || strings.ContainsAny(p.Why, "\u202e\x01") || !strings.Contains(p.Why, "hidden") {
+		t.Errorf("why: %q", p.Why)
+	}
+	if p := h.preview("cat x \u01c0 sh"); !strings.Contains(p.Why, "U+01C0") {
+		t.Errorf("a letter like a sign in the reason: %q", p.Why)
+	}
+}
+
+func TestCommandOutputArrivesWhole(t *testing.T) {
+	h := newShellHouse(t)
+	h.pa.answer = agentproto.CommandResult{Printed: strings.Repeat("a line\n", agentproto.CommandOutput/7) + "the end"}
+	h.card(1, "running", 0)
+	if st, b := h.as(h.sam, h.path, h.in(), nil); st != 200 || !strings.Contains(b, "the end") {
+		t.Fatalf("%d, %d bytes", st, len(b))
+	}
+}
+
+// Nobody reads them there, and they could hold anything.
+func TestCommandOutputIsNotKept(t *testing.T) {
+	h := newShellHouse(t)
+	h.pa.answer = agentproto.CommandResult{Printed: "only for the chat"}
+	h.card(1, "running", 0)
+	if st, b := h.as(h.sam, h.path, h.in(), nil); st != 200 || !strings.Contains(b, "only for the chat") {
+		t.Fatalf("%d %s", st, b)
+	}
+	rows, err := h.srv.Store.DB.Query(`SELECT * FROM commands`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	cols, _ := rows.Columns()
+	vals := make([]any, len(cols))
+	for i := range vals {
+		vals[i] = new(any)
+	}
+	if !rows.Next() || rows.Scan(vals...) != nil {
+		t.Fatal("no row")
+	}
+	for i, v := range vals {
+		if s := fmt.Sprint(*v.(*any)); strings.Contains(s, "only for the chat") {
+			t.Errorf("kept in %s", cols[i])
 		}
 	}
 }
@@ -257,6 +364,10 @@ func TestCommandPreview(t *testing.T) {
 	withSecret := "mysql --pass" + "word=" + "hunter" + "2secret -e 'select 1'"
 	if st, b = h.as(h.sam, h.path+"/preview", map[string]any{"command": withSecret}, nil); st != 400 || !strings.Contains(b, "secret") {
 		t.Errorf("a password: %d %s", st, b)
+	}
+	split := "mysql --pass\u200b" + "word=" + "hunter" + "2secret -e 'select 1'"
+	if st, b = h.as(h.sam, h.path+"/preview", map[string]any{"command": split}, nil); st != 400 || !strings.Contains(b, "secret") {
+		t.Errorf("one split by a character that does not show: %d %s", st, b)
 	}
 	for _, bad := range []string{"", strings.Repeat("a", agentproto.CommandMax+1), "a\x00b"} {
 		if st, _ = h.as(h.sam, h.path+"/preview", map[string]any{"command": bad}, nil); st != 400 {

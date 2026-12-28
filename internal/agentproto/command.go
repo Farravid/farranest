@@ -45,11 +45,11 @@ type CommandArgs struct {
 	Expires time.Time `json:"expires"`
 }
 
-// CommandResult is how a command ended. Output comes from outside: it is not
+// CommandResult is how a command ended. Printed comes from outside: it is not
 // trusted.
 type CommandResult struct {
-	Exit   int    `json:"exit"` // -1: it did not exit by itself
-	Output string `json:"output"`
+	Exit    int    `json:"exit"` // -1: it did not exit by itself
+	Printed string `json:"output"`
 	// Dropped is how many bytes of the output were not kept.
 	Dropped int64 `json:"dropped,omitempty"`
 	// Ended is "" for one that ended by itself, "timeout" or "stopped".
@@ -81,8 +81,32 @@ func CheckCommand(s string) error {
 
 var (
 	manySpaces = regexp.MustCompile(` {9,}`)
-	manyLines  = regexp.MustCompile(`\n{4,}`)
+	manyLines  = regexp.MustCompile(`\n(?: *\n){3,}`)
 )
+
+// lookAlikes are Latin signs that pass for one of the shell, a quote or a space.
+const lookAlikes = "¦¨¯´·¸«»¬×÷ŉŀĿſ"
+
+// plainRune says whether a person reads r as what it is: ASCII, and the letters
+// with accents of European languages. Past them come letters like ǀ and ǃ.
+func plainRune(r rune) bool {
+	if r < 0x80 {
+		return unicode.IsPrint(r)
+	}
+	if r < 0x180 {
+		return unicode.IsPrint(r) && !strings.ContainsRune(lookAlikes, r)
+	}
+	return strings.ContainsRune("ȘșȚțƠơƯư", r)
+}
+
+// ShownName is ShownCommand for a name, which has only one line.
+func ShownName(s string) string {
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i], _ = ShownCommand(l)
+	}
+	return strings.Join(lines, "⟨U+000A⟩")
+}
 
 // ShownCommand is the text of a command for a person to read, and whether it
 // had anything to write another way. Only Latin letters, signs and line breaks
@@ -92,20 +116,21 @@ var (
 func ShownCommand(s string) (shown string, odd bool) {
 	var b strings.Builder
 	for _, r := range s {
-		if r == '\n' || r < 0x250 && unicode.IsPrint(r) {
+		if r == '\n' || plainRune(r) {
 			b.WriteRune(r)
 			continue
 		}
 		odd = true
 		fmt.Fprintf(&b, "⟨U+%04X⟩", r)
 	}
-	out := manySpaces.ReplaceAllStringFunc(b.String(), func(m string) string {
+	// Lines first: one made only of spaces is an empty one.
+	out := manyLines.ReplaceAllStringFunc(b.String(), func(m string) string {
+		odd = true
+		return fmt.Sprintf("\n⟨%d empty lines⟩\n", strings.Count(m, "\n")-1)
+	})
+	out = manySpaces.ReplaceAllStringFunc(out, func(m string) string {
 		odd = true
 		return fmt.Sprintf(" ⟨%d spaces⟩ ", len(m))
-	})
-	out = manyLines.ReplaceAllStringFunc(out, func(m string) string {
-		odd = true
-		return fmt.Sprintf("\n⟨%d empty lines⟩\n", len(m)-1)
 	})
 	return out, odd
 }

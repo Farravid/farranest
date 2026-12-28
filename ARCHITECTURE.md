@@ -1235,12 +1235,15 @@ commands that look harmless.
 1. **Card.** `POST /machines/{id}/command/preview` checks the text
    (`agentproto.CheckCommand`: length, control characters, something that looks like a
    secret), that the machine allows it, and returns what the card shows: the text with its invisible
-   and direction characters written out, the machine, the user, the hands-off marks of
-   the machine, and `CommandDigest`, a SHA-256 of the machine's fingerprint and the command. The
-   card keeps what the agent said (`why`) apart from this.
+   and direction characters written out, the machine (its name, the hostname it reports and
+   the start of its fingerprint), the user, the hands-off marks of
+   the machine, and `CommandDigest`, a SHA-256 of the machine's fingerprint and the command. `seen`
+   is another SHA-256, of the name, the hostname and the marks. The
+   card keeps what the agent said (`why`, without secrets or hidden characters) apart from this.
 2. **Approval.** `POST /machines/{id}/command` does not trust its caller: it looks in the
    database for a chat card that this same person confirmed in the last 15 minutes, with
-   the same machine, command and digest. An API key, an agent, the assistant by itself and a direct
+   the same machine, command, digest and `seen`. If the machine no longer gives that `seen`, the
+   answer is `machine_changed` and it takes a new card. An API key, an agent, the assistant by itself and a direct
    request from the web have none, so they get `approval_required`. The table `commands` has one row
    per approval (`UNIQUE`), so a second use fails, and allows one running command per
    machine.
@@ -1249,9 +1252,11 @@ commands that look harmless.
    identifier to disk before running, so a restart does not make it valid again; if it cannot write, nothing runs.
 4. **Run** (`command_linux.go`). A transient systemd unit started over D-Bus, `/bin/sh -c`, with
    5 minutes. Stopping it, or the end of its time, stops its whole cgroup. Without systemd, in a
-   container as root, its own process group. The output is cut to 64 KiB, start and end, and
+   container as root, its own process group, which a process started with `setsid` leaves. When it is not
+   sure whether the unit started, the result is unknown, never "it did not run". The output is cut to 64 KiB, start and end, and
    goes through `internal/redact` before it leaves the machine.
-5. **End.** Audit entries `command.run`, `command.ended` and `command.stop`. If the
+5. **End.** Audit entries `command.run`, `command.ended` and `command.stop`, which the card's
+   **Stop** button sends. The table `commands` does not keep the output. If the
    connection is lost, the result is unknown and nothing is retried.
 
 ### Strategies
@@ -1694,7 +1699,7 @@ else decides it (`internal/mcp/class.go`):
 | Class | In the chat | Tools |
 |---|---|---|
 | `look` | runs | everything that only reads, `check_monitor`, and `check_from_machine` to a literal private IPv4 or loopback address (tcp, ping, or the root of a web address) |
-| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix`, `create_monitor`, `edit_monitor`, `set_monitor_state`, `create_service`, `edit_service`, `set_service_state`, `decide_discovered`, `scan_services`, `stop_ignoring`, `edit_machine`, `set_thresholds`, `mark_guest_power`, `mute_incident`, `edit_app_config` when the agent says it needs nobody ([below](#changing-an-apps-files)), `undo_change` when nothing changed later in the target or in what moves with it (below), and it loses nothing and is no setting |
+| `reversible` | done and told, with an undo if there is one | start and restart a container, restart a unit, `run_runbook` with `restart`, open and close maintenance, `revert_update` of the last update, `check_updates`, `refresh_repo`, `propose_update_fix`, `create_monitor`, `edit_monitor`, `set_monitor_state`, `create_service`, `edit_service`, `set_service_state`, `decide_discovered`, `scan_services`, `stop_ignoring`, `edit_machine` when it only says whether it is always on, `set_thresholds`, `mark_guest_power`, `mute_incident`, `edit_app_config` when the agent says it needs nobody ([below](#changing-an-apps-files)), `undo_change` when nothing changed later in the target or in what moves with it (below), and it loses nothing, is no setting and is not an edit of a machine |
 | `ask` | a card the person confirms | everything else, and every [outside tool](#outside-tools) that does not declare that it only reads |
 
 - The class may depend on the arguments (`ClassOf`) or on what Farranest knows of the

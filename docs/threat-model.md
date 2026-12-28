@@ -612,20 +612,31 @@ without an account, so its port is treated as reachable by anyone
   - the approval is for a text and a machine: the SHA-256 covers the machine's
     fingerprint and the command. The hub compares it, and so does the agent with its own
     fingerprint, which finds a hub that mixes up two commands or two machines;
+  - the card tells machines apart by more than their name in Farranest, which the assistant can
+    propose to change: it also shows the hostname the machine reports and the start of its fingerprint.
+    Renaming a machine from the chat, or undoing a change of one, needs a card. The approval also covers the name, the
+    hostname and the hands-off marks of the machine: if any changed since the card, nothing runs.
+    The hostname comes from the machine, so one that is already compromised can lie about it, not about its
+    fingerprint;
   - it is used once and for 15 minutes. The hub has a unique row per approval, and the agent
     writes the identifier to disk before running. If it cannot, it does not run. The
     agent allows 2 minutes of difference between the clocks;
-  - the card shows the text whole. Invisible, control and direction characters are written out with
-    their code, and the card warns of them. What the model says the command is for is
+  - the card shows the text whole. Invisible, control and direction characters, and letters that look
+    like a sign of the shell, are written out with their code, and the card warns of them. Names and
+    the explanation go through the same. What the model says the command is for is
     shown apart, as its words. **Nobody checks that the explanation is true**, nor
     whether the command is dangerous: Farranest does not judge it, and a person who
     approves without reading is not protected;
   - it counts as touching every hands-off mark of the machine, and the card names them;
   - it has 5 minutes, 64 KiB of output and one slot per machine. Its whole cgroup ends with it.
     A command that asks systemd, cron or Docker to start something else leaves that running,
-    as any root command can;
+    as any root command can. **Without systemd** (the agent as root in a container) there is no cgroup to
+    stop, only a process group: a process started with `setsid` leaves it and outlives the limit;
+  - **the other users of the machine can read the command while it runs**, in the list of processes.
+    No secret belongs in one;
   - a command that seems to carry a secret is refused. The output is redacted on the machine, and again
-    on the hub, and reaches the model as untrusted text. A secret that `internal/redact` does not
+    on the hub, and reaches the model as untrusted text. Control characters are removed before looking for
+    secrets, and what a cut left of a private key goes too. The table `commands` does not keep it. A secret that `internal/redact` does not
     recognise gets through, as when reading.
 
   With `allow.commands` the polkit rule lets the agent's user manage every unit, as with

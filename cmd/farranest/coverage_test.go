@@ -161,7 +161,7 @@ func (r *recorder) Do(_ context.Context, _ caller.Caller, method, path string, b
 	p, _, _ := strings.Cut(path, "?")
 	r.calls = append(r.calls, method+" "+p)
 	if strings.HasSuffix(p, "/command/preview") { // without it, run_command asks nothing
-		return 200, json.RawMessage(`{"shown":"x","sha256":"x"}`), nil
+		return 200, json.RawMessage(`{"shown":"x","sha256":"x","seen":"x"}`), nil
 	}
 	return 200, json.RawMessage(`{}`), nil
 }

@@ -170,7 +170,7 @@ To run the agent in a container instead, use the *Docker Compose* tab of *Add ma
 
 #### Running commands you approve
 
-Farranest can [run a command that you approve](../security/#commands-you-approve) on this machine, but not until you allow it here. The command runs as root, so whoever controls Farranest could then become root on this machine.
+Farranest can [run a command that you approve](../security/#commands-you-approve) on this machine, but not until you allow it here. The command runs as root, so whoever controls Farranest could then become root on this machine. The other users of the machine can read a command while it runs, so do not write secrets in one.
 
 1. In `/etc/farranest/agent.yml`, allow it. If the file already has an `allow` section, change it there instead of adding another one:
 

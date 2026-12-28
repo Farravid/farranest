@@ -2,12 +2,17 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/godbus/dbus/v5"
 )
 
 func TestGroupCommandEndsAllItStarted(t *testing.T) {
@@ -22,6 +27,56 @@ func TestGroupCommandEndsAllItStarted(t *testing.T) {
 	time.Sleep(2500 * time.Millisecond)
 	if _, err := os.Stat(mark); err == nil {
 		t.Error("what it left in the background went on")
+	}
+}
+
+type stopUnits struct {
+	stopped int
+	err     error
+}
+
+func (f *stopUnits) Stop(context.Context, string) error    { f.stopped++; return f.err }
+func (f *stopUnits) Active(context.Context, string) string { return "" }
+func (f *stopUnits) Reset(context.Context, string) error   { return nil }
+
+func TestStopWhileTheCommandStarts(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var u stopUnits
+	err := startCommand(ctx, &u, "x.service", func(ctx context.Context) error {
+		cancel()
+		return ctx.Err()
+	})
+	if err != nil || u.stopped != 0 {
+		t.Errorf("the answer of systemd was not waited for: %v, stopped %d", err, u.stopped)
+	}
+}
+
+func TestCommandThatMayHaveStartedIsLost(t *testing.T) {
+	for name, c := range map[string]struct {
+		err  error
+		lost bool
+	}{
+		"no answer":         {context.DeadlineExceeded, true},
+		"closed connection": {dbus.ErrClosed, true},
+		"no reply":          {dbus.Error{Name: "org.freedesktop.DBus.Error.NoReply"}, true},
+		"refused":           {dbus.Error{Name: "org.freedesktop.DBus.Error.AccessDenied"}, false},
+	} {
+		var u stopUnits
+		err := startCommand(context.Background(), &u, "x.service", func(context.Context) error { return c.err })
+		if err == nil || strings.HasPrefix(err.Error(), agentproto.CommandLost) != c.lost || (u.stopped == 1) != c.lost {
+			t.Errorf("%s: %v, stopped %d", name, err, u.stopped)
+		}
+	}
+	if _, err := endCommand(context.Background(), &stopUnits{err: errors.New("no")}, "x.service"); err == nil || !strings.HasPrefix(err.Error(), agentproto.CommandLost) {
+		t.Errorf("not stopped: %v", err)
+	}
+	cmd := exec.Command("/bin/true")
+	if _, err := groupExit(context.Background(), cmd, errors.New("no")); err == nil || strings.HasPrefix(err.Error(), agentproto.CommandLost) {
+		t.Errorf("never started: %v", err)
+	}
+	cmd.Run()
+	if _, err := groupExit(context.Background(), cmd, errors.New("no")); err == nil || !strings.HasPrefix(err.Error(), agentproto.CommandLost) {
+		t.Errorf("started and lost: %v", err)
 	}
 }
 

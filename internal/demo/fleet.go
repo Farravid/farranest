@@ -475,6 +475,7 @@ type agent struct {
 	mu      sync.Mutex
 	units   []agentproto.Unit
 	files   map[string]string    // compose files changed, by app
+	stop    chan struct{}        // ends the approved command that runs
 	changes map[string][2]string // app and what its file was, by change
 }
 
@@ -482,7 +483,7 @@ func since(t time.Time) *string { s := t.UTC().Format(time.RFC3339); return &s }
 func pid(n int) *int            { return &n }
 
 func newAgent(now time.Time) *agent {
-	return &agent{units: []agentproto.Unit{
+	return &agent{stop: make(chan struct{}), units: []agentproto.Unit{
 		{Name: "ollama.service", Description: "Ollama (local models on the GPU)", ActiveState: "active", SubState: "running", Since: since(now.Add(-48 * time.Hour)), Restarts: 1, MainPID: pid(2214), Ports: []int{11434}, Restartable: true},
 		{Name: "smbd.service", Description: "Samba SMB Daemon", ActiveState: "active", SubState: "running", Since: since(now.Add(-12 * 24 * time.Hour)), MainPID: pid(1408), Ports: []int{139, 445}, Restartable: true},
 		{Name: "cockpit.service", Description: "Cockpit Web Service", ActiveState: "active", SubState: "running", Since: since(now.Add(-3 * time.Hour)), MainPID: pid(90211), Ports: []int{9090}},
@@ -492,9 +493,32 @@ func newAgent(now time.Time) *agent {
 	}}
 }
 
+// command takes long enough to be stopped from its card.
+func (a *agent) command(ctx context.Context) (json.RawMessage, error) {
+	select {
+	case <-time.After(6 * time.Second):
+		return json.Marshal(agentproto.CommandResult{Printed: "Vacuuming done, freed 1.6G of archived journals from /var/log/journal.\n"})
+	case <-a.stop:
+		return json.Marshal(agentproto.CommandResult{Exit: -1, Ended: "stopped"})
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 func (a *agent) Call(ctx context.Context, name string, args any) (json.RawMessage, error) {
 	if !agentproto.Commands[name] {
 		return nil, errors.New("unknown_command")
+	}
+	switch name {
+	case "command.run":
+		return a.command(ctx)
+	case "command.stop":
+		select {
+		case a.stop <- struct{}{}:
+			return nil, nil
+		default:
+			return nil, &fleet.RemoteError{Msg: "that command is not running"}
+		}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -529,8 +553,6 @@ func (a *agent) Call(ctx context.Context, name string, args any) (json.RawMessag
 			}
 		}
 		return nil, errors.New("unknown unit")
-	case "command.run":
-		return json.Marshal(agentproto.CommandResult{Output: "Vacuuming done, freed 1.6G of archived journals from /var/log/journal.\n"})
 	case "jobs.run", "tasks.apply":
 		return json.Marshal(agentproto.TasksApplyResult{})
 	case "restic.snapshots":

@@ -9795,6 +9795,10 @@
         "type": "string",
         "description": "the one of the preview that was approved"
       },
+      "seen": {
+        "type": "string",
+        "description": "the one of the preview that was approved. If the machine's name, its hostname or its hands off marks changed since, the answer is 409 machine_changed"
+      },
       "why": {
         "type": "string",
         "description": "what it is for, in the words of whoever asks"
@@ -9808,7 +9812,24 @@
         "type": "integer"
       },
       "machine": {
-        "type": "string"
+        "type": "string",
+        "description": "its name in Farranest, with what can't be seen written out"
+      },
+      "hostname": {
+        "type": "string",
+        "description": "what the machine itself says it is called"
+      },
+      "fingerprint": {
+        "type": "string",
+        "description": "beginning of the fingerprint of its agent's key"
+      },
+      "why": {
+        "type": "string",
+        "description": "what was sent, without secrets and with what can't be seen written out"
+      },
+      "seen": {
+        "type": "string",
+        "description": "of the machine's name, its hostname and its hands off marks: to be sent with the command"
       },
       "user": {
         "type": "string",

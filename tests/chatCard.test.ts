@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cardArgs, whatToLookAt } from '../src/lib/chatCard.ts'
+import { cardArgs, stoppable, whatToLookAt } from '../src/lib/chatCard.ts'
 import { en } from '../src/i18n/en.ts'
 import { es } from '../src/i18n/es.ts'
 
@@ -79,4 +79,12 @@ test('the actions an agent may do alone are told one by one', () => {
 
 test('a command is told by its own block, not among the arguments', () => {
   assert.deepEqual(cardArgs({ name: 'run_command', args: { machineId: 1, command: 'true\u202e', why: 'to test' }, action: action({ machineId: 'atlas' }) }), [])
+})
+
+test('a command can be stopped from its card only while it runs', () => {
+  const at = (state: 'running' | 'pending' | 'confirmed', name = 'run_command') => stoppable({ name, args: { machineId: 7 }, state })
+  assert.equal(at('running'), 7)
+  assert.equal(at('pending'), null)
+  assert.equal(at('confirmed'), null)
+  assert.equal(at('running', 'restart_unit'), null)
 })

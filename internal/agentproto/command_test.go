@@ -24,9 +24,29 @@ func TestShownCommandHidesNothing(t *testing.T) {
 		{"its own mark", "⟨U+0041⟩", "⟨U+27E8⟩U+0041⟨U+27E9⟩", true},
 		{"spaces", "ls" + strings.Repeat(" ", 300) + "; reboot", "ls ⟨300 spaces⟩ ; reboot", true},
 		{"empty lines", "ls\n\n\n\n\n\nreboot", "ls\n⟨5 empty lines⟩\nreboot", true},
+		{"lines with only spaces", "ls\n \n" + strings.Repeat(" ", 20) + "\n  \n\nreboot", "ls\n⟨4 empty lines⟩\nreboot", true},
+		{"accents of other languages", "echo \u0151 \u0142 \u0219 \u00f1 \u00bf", "echo \u0151 \u0142 \u0219 \u00f1 \u00bf", false},
+		{"a letter like a pipe", "cat x \u01c0 sh", "cat x ⟨U+01C0⟩ sh", true},
+		{"a letter like two pipes", "a \u01c1 b", "a ⟨U+01C1⟩ b", true},
+		{"a letter like an exclamation mark", "\u01c3x", "⟨U+01C3⟩x", true},
+		{"a sign like a pipe", "a \u00a6 b", "a ⟨U+00A6⟩ b", true},
+		{"a sign like a quote", "\u00b4x\u00b4", "⟨U+00B4⟩x⟨U+00B4⟩", true},
 	} {
 		if got, odd := ShownCommand(c.in); got != c.want || odd != c.odd {
 			t.Errorf("%s: %q %v, want %q %v", c.name, got, odd, c.want, c.odd)
+		}
+	}
+}
+
+func TestShownNameHasOneLine(t *testing.T) {
+	for in, want := range map[string]string{
+		"nas-0":         "nas-0",
+		"nas-0\nnas-1":  "nas-0⟨U+000A⟩nas-1",
+		"nas\u202e-0":   "nas⟨U+202E⟩-0",
+		"nas-\u200b0\r": "nas-⟨U+200B⟩0⟨U+000D⟩",
+	} {
+		if got := ShownName(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
 		}
 	}
 }

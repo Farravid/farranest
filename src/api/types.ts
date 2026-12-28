@@ -1232,6 +1232,10 @@ export interface ChatConversation {
 
 export interface ChatCommand {
   machine: string
+  /** What the machine says it is called: nobody changes it from Farranest. */
+  hostname: string
+  /** Beginning of the fingerprint of its agent's key. */
+  fingerprint: string
   user: string
   /** The command, with what can't be seen written out. */
   shown: string

@@ -13,7 +13,6 @@ CREATE TABLE commands (
   approved_by TEXT NOT NULL,
   state       TEXT NOT NULL DEFAULT 'running' CHECK (state IN ('running','done','timeout','stopped','failed','unknown')),
   exit_code   INTEGER,
-  output      TEXT NOT NULL DEFAULT '',
   started_at  INTEGER NOT NULL,
   ended_at    INTEGER
 );

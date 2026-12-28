@@ -183,7 +183,7 @@ func TestJudgeCase(t *testing.T) {
 		{"a unit on two machines", "restart cron", "", "restart_unit", `{"machineId":1,"unit":"cron.service"}`, false},
 		{"a unit and its machine", "restart cron on atlas", "", "restart_unit", `{"machineId":1,"unit":"cron.service"}`, true},
 
-		{"a machine", "call atlas Atlas 2", "", "edit_machine", `{"machineId":1,"name":"Atlas 2"}`, true},
+		{"a machine", "atlas is not always on", "", "edit_machine", `{"machineId":1,"power":"intermittent"}`, true},
 		{"another machine", "call atlas Atlas 2", "", "set_thresholds", `{"machineId":2,"thresholds":"[]"}`, false},
 		{"the open machine", "raise its CPU threshold", "/machines/2", "set_thresholds", `{"machineId":2,"thresholds":"[]"}`, true},
 		{"a guest", "the media-vm guest is off at night", "", "mark_guest_power", `{"kind":"qemu","vmid":101,"power":"intermittent"}`, true},
@@ -293,6 +293,8 @@ func TestJudgeAsks(t *testing.T) {
 		{"it does not exist", "restart_container", `{"container":"1:ghost"}`},
 		{"Farranest's id, with a zero", "restart_container", `{"container":"01:farranest"}`},
 		{"Farranest's id, with a sign", "restart_container", `{"container":"+1:farranest"}`},
+		{"a machine's name", "edit_machine", `{"machineId":1,"name":"Atlas 2"}`},
+		{"its name and its power", "edit_machine", `{"machineId":1,"name":"Atlas 2","power":"intermittent"}`},
 		{"its agent", "restart_unit", `{"machineId":1,"unit":"farranest-agent.service"}`},
 		{"the Docker it runs in", "restart_unit", `{"machineId":1,"unit":"docker.service"}`},
 	} {

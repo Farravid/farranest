@@ -35,11 +35,20 @@ func groupCommand(ctx context.Context, _, command string, out io.Writer) (int, e
 	if cmd.Process != nil {
 		cmd.Cancel() // what it left in the background, as systemd does
 	}
+	return groupExit(ctx, cmd, err)
+}
+
+func groupExit(ctx context.Context, cmd *exec.Cmd, err error) (int, error) {
 	var exit *exec.ExitError
-	if err == nil || errors.As(err, &exit) || errors.Is(err, exec.ErrWaitDelay) {
+	switch {
+	case cmd.Process == nil:
+		return -1, fmt.Errorf("the command was not run: %w", err)
+	case err == nil || errors.As(err, &exit) || errors.Is(err, exec.ErrWaitDelay):
 		return cmd.ProcessState.ExitCode(), nil
+	case ctx.Err() != nil:
+		return -1, nil
 	}
-	return -1, err
+	return -1, fmt.Errorf("%s: %w", agentproto.CommandLost, err)
 }
 
 func unitCommand(ctx context.Context, id, command string, out io.Writer) (int, error) {
@@ -70,14 +79,16 @@ func unitCommand(ctx context.Context, id, command string, out io.Writer) (int, e
 		{"TimeoutStopUSec", dbus.MakeVariant(uint64(10 * time.Second / time.Microsecond))},
 	}
 	mgr := conn.Object(sd, "/org/freedesktop/systemd1")
-	var job dbus.ObjectPath
-	err = mgr.CallWithContext(ctx, sd+".Manager.StartTransientUnit", 0, name, "fail", props, []struct {
-		Name  string
-		Props []unitProp
-	}{}).Store(&job)
+	err = startCommand(ctx, sdUnits{conn}, name, func(ctx context.Context) error {
+		var job dbus.ObjectPath
+		return mgr.CallWithContext(ctx, sd+".Manager.StartTransientUnit", 0, name, "fail", props, []struct {
+			Name  string
+			Props []unitProp
+		}{}).Store(&job)
+	})
 	w.Close()
 	if err != nil {
-		return -1, fmt.Errorf("systemd did not run the command (is the polkit rule up to date? see the installation page): %w", err)
+		return -1, err
 	}
 	defer mgr.Call(sd+".Manager.ResetFailedUnit", 0, name)
 	read := make(chan struct{})
@@ -93,6 +104,48 @@ func unitCommand(ctx context.Context, id, command string, out io.Writer) (int, e
 	return exit, err
 }
 
+// startWait is how long systemd has to answer that it takes the command.
+const startWait = 25 * time.Second
+
+// startCommand waits for systemd's answer even if the command is stopped
+// meanwhile: without it, nobody knows whether it started. If the answer does
+// not come, it stops the unit and says that the end is not known.
+func startCommand(ctx context.Context, u units, name string, start func(context.Context) error) error {
+	call, cancel := context.WithTimeout(context.WithoutCancel(ctx), startWait)
+	defer cancel()
+	err := start(call)
+	if err == nil {
+		return nil
+	}
+	if refused(err) {
+		return fmt.Errorf("systemd did not run the command (is the polkit rule up to date? see the installation page): %w", err)
+	}
+	stopTransient(context.WithoutCancel(ctx), u, name)
+	return fmt.Errorf("%s: %w", agentproto.CommandLost, err)
+}
+
+// refused says whether err is systemd's own no. The bus also answers with an
+// error when it does not know what became of the call.
+func refused(err error) bool {
+	var de dbus.Error
+	if !errors.As(err, &de) {
+		return false
+	}
+	switch strings.TrimPrefix(de.Name, "org.freedesktop.DBus.Error.") {
+	case "NoReply", "Timeout", "TimedOut", "Disconnected":
+		return false
+	}
+	return true
+}
+
+// endCommand stops a command that ran out of time or that somebody stopped.
+func endCommand(ctx context.Context, u units, name string) (int, error) {
+	if err := stopTransient(context.WithoutCancel(ctx), u, name); err != nil {
+		return -1, fmt.Errorf("%s: it could not be stopped: %w", agentproto.CommandLost, err)
+	}
+	return -1, nil
+}
+
 type execCmdEx struct {
 	Path  string
 	Argv  []string
@@ -104,10 +157,7 @@ func waitCommand(ctx context.Context, conn *dbus.Conn, name string) (int, error)
 	for {
 		select {
 		case <-ctx.Done():
-			if err := stopTransient(context.WithoutCancel(ctx), sdUnits{conn}, name); err != nil {
-				return -1, fmt.Errorf("the command could not be stopped: %w", err)
-			}
-			return -1, nil
+			return endCommand(ctx, sdUnits{conn}, name)
 		case <-time.After(300 * time.Millisecond):
 		}
 		var p dbus.ObjectPath

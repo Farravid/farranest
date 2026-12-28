@@ -410,6 +410,8 @@ func commandAnswer(tr teller, r *chatResult) string {
 		return tr("The command was not run.")
 	case strings.Contains(r.text, "rejected") || strings.Contains(r.text, "did not confirm"):
 		return tr("All right, I won't run it.")
+	case strings.Contains(r.text, `"stopped"`):
+		return tr("The command was stopped before it ended.")
 	}
 	return tr("Done: the journal gave back 1.6 GB.")
 }

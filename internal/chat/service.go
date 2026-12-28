@@ -909,6 +909,16 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 			text = "Error: " + judged.Refused
 		case d.Effect:
 			changes++
+			if c.Name == "run_command" {
+				// The card shows what the approval keeps, not what the model wrote.
+				if why, ok := judged.Pins["why"]; ok {
+					args["why"] = why
+				}
+				for k, n := range judged.Names {
+					judged.Names[k] = agentproto.ShownName(n)
+				}
+				judged.Says, _ = agentproto.ShownCommand(judged.Says)
+			}
 			b, _ := json.Marshal(args)
 			if args == nil {
 				b = []byte("{}")

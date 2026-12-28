@@ -39,6 +39,12 @@ export function cardArgs(call: Pick<ChatToolCall, 'name' | 'args' | 'action'>): 
     })
 }
 
+/** The machine whose command can be stopped from the card, while it runs. */
+export function stoppable(call: Pick<ChatToolCall, 'name' | 'args' | 'state'>): number | null {
+  const id = call.args?.machineId
+  return call.name === 'run_command' && call.state === 'running' && typeof id === 'number' ? id : null
+}
+
 const page = (route: string) => (id: string) => route + encodeURIComponent(id)
 
 /** Where the state of each thing is seen, by the kind of the target. */

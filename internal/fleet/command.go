@@ -39,8 +39,8 @@ func (m *mstate) commands() string {
 
 // CommandMachine is the machine a command would run on.
 type CommandMachine struct {
-	Name, Fingerprint string
-	peer              Peer
+	Name, Hostname, Fingerprint string
+	peer                        Peer
 }
 
 // CommandMachine fails when that machine does not run commands now.
@@ -62,7 +62,7 @@ func (f *Fleet) CommandMachine(id int64) (CommandMachine, error) {
 	if m.peer == nil {
 		return CommandMachine{}, ErrNotConnected
 	}
-	return CommandMachine{Name: m.name, Fingerprint: m.fingerprint, peer: m.peer}, nil
+	return CommandMachine{Name: m.name, Hostname: m.hostname, Fingerprint: m.fingerprint, peer: m.peer}, nil
 }
 
 // RunCommand sends the order to the machine q.Machine names, and to no other
@@ -85,5 +85,9 @@ func (f *Fleet) StopCommand(ctx context.Context, id int64, ref string) error {
 		return err
 	}
 	_, err = ask[struct{}](ctx, m.peer, commandStopWait, "command.stop", agentproto.CommandArgs{ID: ref})
+	// The agent says it stopped it with an answer that holds nothing.
+	if errors.Is(err, ErrLookAnswer) {
+		return nil
+	}
 	return err
 }

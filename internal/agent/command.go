@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"sync"
 	"time"
 
@@ -96,10 +95,7 @@ func (a *Agent) runCommand(ctx context.Context, q agentproto.CommandArgs) (*agen
 	var out capped
 	exit, err := run(ctx, q.ID, q.Command, &out)
 	r := &agentproto.CommandResult{Exit: exit}
-	r.Output, r.Dropped = out.result()
-	// Here and not only in the hub, which drops the control characters it is sent:
-	// what is left of a colour could come between a name and its secret.
-	r.Output = redact.Text(r.Output)
+	r.Printed, r.Dropped = out.result()
 	switch {
 	case err != nil:
 		return nil, err
@@ -224,12 +220,13 @@ func (c *capped) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// result is what was kept, without secrets. The two ends are cleaned apart: a
+// secret can be split between one of them and what was left out.
 func (c *capped) result() (string, int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := string(c.head)
-	if c.dropped > 0 {
-		s += fmt.Sprintf("\n[… %d bytes left out …]\n", c.dropped)
+	if c.dropped == 0 {
+		return redact.Output(string(c.head) + string(c.tail)), 0
 	}
-	return strings.ToValidUTF8(s+string(c.tail), "\uFFFD"), c.dropped
+	return redact.Head(string(c.head)) + fmt.Sprintf("\n[… %d bytes left out …]\n", c.dropped) + redact.Tail(string(c.tail)), c.dropped
 }

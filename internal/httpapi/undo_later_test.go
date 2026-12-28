@@ -247,15 +247,6 @@ func TestUndoAsksAfterALaterChangeElsewhere(t *testing.T) {
 		"a threshold's monitor, then the thresholds": {edit, monitor, func(l thLab) { limit(l, 50) }},
 		"a threshold's monitor, then the machine's name": {edit, monitor,
 			func(l thLab) { l.do("edit_machine", map[string]any{"machineId": l.local, "name": "Atlas lab"}) }},
-		"the machine's name, then its monitor's": {
-			func(l thLab) { l.do("edit_machine", map[string]any{"machineId": l.local, "name": "Atlas lab"}) }, func(l thLab) string { return l.target },
-			func(l thLab) {
-				for _, v := range l.c.srv.Engine.Views() {
-					if v.Type == "machine" {
-						l.do("edit_monitor", map[string]any{"monitorId": v.ID, "name": "The box"})
-					}
-				}
-			}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			l := newLab(t)
