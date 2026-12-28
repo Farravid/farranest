@@ -74,7 +74,7 @@ An AI agent, or an API key with the `admin` permission, can change an app's comp
 - **What it refuses**: a change that has Docker Compose read a file outside `compose.roots`, an address, or a path with a variable; and one that also reaches another app of the same file, which has to be asked for from that app. A project that already includes something from git or a registry cannot be changed from Farranest.
 - **Secrets**: the AI sees them as `‹hidden›`, and a change that touches, moves or copies one is refused. So is one that writes a new password: you have to do that yourself.
 - **If it goes wrong**: the previous file is kept for 30 days. If the container does not stay up, or its healthcheck or monitors fail, the file goes back and the app is brought up with it again. If that is not possible, you get a notice. You can also undo a change from *Activity* or from the chat. If someone changed the file later, Farranest leaves it alone.
-- **Files in git**: when the file is in a repository Farranest knows, it opens a pull request instead.
+- **Files in git**: when the file is in a repository Farranest knows, it opens a pull request instead. The pull request makes the change you approved, in the same place of the file. If that part of the file, or what surrounds it, is not the same in git as on the machine, no pull request is opened and Farranest tells you.
 
 ## Commands you approve
 

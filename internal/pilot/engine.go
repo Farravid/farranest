@@ -415,7 +415,7 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 		}
 	}
 	// Read before the lock: it goes through the API.
-	was, _ := p.look(ctx, r)
+	was, unread := p.look(ctx, r)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	d := p.weighLocked(ctx, r, 0)
@@ -439,7 +439,7 @@ func (p *Pilot) Decide(ctx context.Context, r pilotgate.Request) pilotgate.Decis
 		return pilotgate.Decision{Mode: pilotgate.Never, Note: "could not record the action"}
 	}
 	if mode == pilotgate.Ask {
-		p.remember(ctx, id, was)
+		p.remember(ctx, id, was, unread)
 		asked := r
 		asked.Reason = why
 		p.ask(ctx, id, asked, note)

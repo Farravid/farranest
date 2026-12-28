@@ -92,7 +92,9 @@ var (
 	ErrBusy = errors.New("Another change or update of this app is under way: wait for it to end")
 	// ErrMoved: what was approved is not what would be done now.
 	ErrMoved = errors.New("What the change does is no longer what was approved: something it depends on has changed since. Ask for it again")
-	ErrOnly  = errors.New("read_only")
+	// ErrGitDiffers: the same change does something else in git's file.
+	ErrGitDiffers = errors.New("In git, this part of the file or what surrounds it is not the same as on the machine, so the pull request would not be what was approved and it was not opened. Deploy what is in git and ask for the change again, or make it in git yourself")
+	ErrOnly       = errors.New("read_only")
 )
 
 // ApprovalError: a person has to see the change first.
@@ -105,6 +107,7 @@ func (e *ApprovalError) Error() string {
 type Fleet interface {
 	Container(id string) (fleet.ContainerView, error)
 	LookContainer(ctx context.Context, id string) (agentproto.LookContainer, error)
+	LookFile(ctx context.Context, id, path string) (agentproto.LookFile, error)
 	EditPreview(ctx context.Context, id string, q agentproto.EditArgs) (agentproto.EditPreview, error)
 	EditApply(ctx context.Context, id string, q agentproto.EditArgs) (agentproto.EditPreview, error)
 	EditUp(ctx context.Context, machine int64, id string) error
@@ -368,11 +371,18 @@ func (m *Manager) record(ctx context.Context, e *Edit, name, actor string) {
 	e.AuditID = m.Audit.Record(context.WithoutCancel(ctx), actor, "app.edit", "container:"+e.Container, fmt.Sprintf("Changed %s of %s", e.Path, name), audit.NewUndo("app.edit", undoData{e.ID}))
 }
 
+// gitWait is for reading the file and opening its pull request.
+const gitWait = 2 * time.Minute
+
 // propose opens the pull request of a file that is in git. What is deployed
 // changes when someone merges it.
 func (m *Manager) propose(ctx context.Context, e *Edit, p Preview, loc upd.Location, in Input, actor string) error {
+	// Whoever asked may leave: a pull request that opens has to be known.
+	ctx = context.WithoutCancel(ctx)
+	out, cancel := context.WithTimeout(ctx, gitWait)
+	defer cancel()
 	g := m.git()
-	f, err := g.ReadFile(ctx, loc.Repo, loc.Branch, loc.Path)
+	f, err := g.ReadFile(out, loc.Repo, loc.Branch, loc.Path)
 	if err != nil {
 		return err
 	}
@@ -383,9 +393,19 @@ func (m *Manager) propose(ctx context.Context, e *Edit, p Preview, loc upd.Locat
 	if err != nil {
 		return fmt.Errorf("In git the file is not the same as on the machine: %w", err)
 	}
+	here, err := m.Fleet.LookFile(out, e.Container, in.Path)
+	if err != nil {
+		return err
+	}
+	if here.Version != p.Version {
+		return ErrMoved
+	}
+	if !maskedit.SameChange(maskedit.Edit{Before: here.Content, After: strings.Replace(here.Content, in.Old, in.New, 1)}, c) {
+		return ErrGitDiffers
+	}
 	f.Content = []byte(c.Raw)
 	what := fmt.Sprintf("Change %s", loc.Path)
-	ch, err := g.ProposeFiles(ctx, loc.Repo, loc.Branch, "edit-"+e.ID[:8], []upd.RepoFile{*f}, what, "Proposed from Farranest for "+e.Container+".")
+	ch, err := g.ProposeFiles(out, loc.Repo, loc.Branch, "edit-"+e.ID[:8], []upd.RepoFile{*f}, what, "Proposed from Farranest for "+e.Container+".")
 	if err != nil {
 		return err
 	}

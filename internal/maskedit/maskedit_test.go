@@ -148,3 +148,39 @@ func TestReferencesInYAML(t *testing.T) {
 		t.Errorf("not of a secret: %v", err)
 	}
 }
+
+func TestSameChange(t *testing.T) {
+	const old, new = "x: 1", "x: 2"
+	long := func(pad string) string {
+		return pad + "p: 1\n" + pad + "q: 1\n" + pad + "r: 1\n" + pad + "x: 1\n" + pad + "s: 1\n" + pad + "t: 1\n" + pad + "u: 1\n"
+	}
+	for name, c := range map[string]struct {
+		here, git string
+		same      bool
+	}{
+		"equal":                        {"a:\n" + long("  "), "a:\n" + long("  "), true},
+		"another app added":            {"a:\n" + long("  "), "b:\n  y: 1\na:\n" + long("  "), true},
+		"under another name":           {"a:\n" + long("  "), "b:\n" + long("  "), false},
+		"another line next to it":      {"a:\n" + long("  "), "a:\n" + strings.Replace(long("  "), "r: 1", "r: 9", 1), false},
+		"no names":                     {long(""), "z: 1\n" + long(""), true},
+		"section":                      {"[a]\n" + long("") + "[b]\ny: 1\n", "[a]\ny: 1\n[b]\n" + long(""), false},
+		"section, others added":        {"[a]\n" + long(""), "[c]\ny: 1\n[a]\n" + long(""), true},
+		"list as indented as its name": {"a:\n- k: 1\n" + long("  "), "b:\n- k: 1\n" + long("  "), false},
+		"another app right after it":   {"a:\n  x: 1\n", "a:\n  x: 1\nb:\n  y: 1\n", true},
+		"an item told by its end":      {"l:\n  - x: 1\n    p: 1\n    q: 1\n    r: 1\n    k: a\n", "l:\n  - x: 1\n    p: 1\n    q: 1\n    r: 1\n    k: b\n", false},
+		// Which of the two it is can't be told.
+		"items alike": {"l:\n  {\n" + long("    ") + "  }\n  {\n    y: 1\n  }\n", "l:\n  {\n    y: 1\n  }\n  {\n" + long("    ") + "  }\n", false},
+	} {
+		edit := func(s string) Edit { return Edit{Before: s, After: strings.Replace(s, old, new, 1)} }
+		if got := SameChange(edit(c.here), edit(c.git)); got != c.same {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	add := func(s, after string) Edit {
+		return Edit{Before: s, After: strings.Replace(s, after, after+"  n: 1\n", 1)}
+	}
+	tail := "  p: 1\n  q: 1\n  r: 1\n"
+	if SameChange(add("a:\n"+tail+"z:\n", tail), add("b:\n"+tail+"z:\n", tail)) {
+		t.Error("a line added at the end of another app")
+	}
+}

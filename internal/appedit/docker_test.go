@@ -3,6 +3,7 @@ package appedit
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -48,6 +49,10 @@ func (m real) Container(id string) (fleet.ContainerView, error) {
 
 func (m real) LookContainer(ctx context.Context, id string) (agentproto.LookContainer, error) {
 	return call[agentproto.LookContainer](ctx, m, "look.container", agentproto.LookContainerArgs{Container: strings.TrimPrefix(id, "1:")})
+}
+
+func (m real) LookFile(context.Context, string, string) (agentproto.LookFile, error) {
+	return agentproto.LookFile{}, errors.New("only for a file in git")
 }
 
 func (m real) EditPreview(ctx context.Context, id string, q agentproto.EditArgs) (agentproto.EditPreview, error) {
