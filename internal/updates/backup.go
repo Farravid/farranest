@@ -3,6 +3,7 @@ package updates
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -83,6 +84,10 @@ func (x *exec) backup(ctx context.Context, h upd.HostCompose, loc upd.HostLocati
 			x.fail(ctx, fmt.Sprintf("Could not back up its data before changing version (%s): a major change is not made without a backup. Nothing was touched", err))
 			return false
 		}
+		if x.run.From.Tag == x.run.To.Tag {
+			x.step(stepBackup, "failed", fmt.Sprintf("No backup (%s): it goes on, and if the new image fails the previous one comes back with the data as the new one left them", err))
+			return true
+		}
 		x.step(stepBackup, "failed", fmt.Sprintf("No backup (%s): it goes on as before there were backups", err))
 		return true
 	}
@@ -92,7 +97,24 @@ func (x *exec) backup(ctx context.Context, h upd.HostCompose, loc upd.HostLocati
 	}
 	x.run.Snapshot = &s
 	x.step(stepBackup, "ok", fmt.Sprintf("%s backed up from %s", sizeWord(s.Bytes), strings.Join(s.Paths, ", ")))
+	x.forgetOlder(ctx)
 	return true
+}
+
+func (x *exec) backupFailed() bool {
+	return slices.ContainsFunc(x.run.Steps, func(s Step) bool { return s.Name == stepBackup && s.Status == "failed" })
+}
+
+// forgetOlder drops the copies of the container's earlier updates that went
+// well, now that there is a new one. The copy of one that failed, or that the
+// agent found broken a day later, stays for the person.
+func (x *exec) forgetOlder(ctx context.Context) {
+	for _, r := range x.m.queryRuns(ctx, `WHERE container_id=? AND state=? AND id<?`, x.run.ContainerID, RSucceeded, x.run.ID) {
+		broken := slices.ContainsFunc(r.Steps, func(s Step) bool { return s.Name == stepReviewDay && s.Status == "failed" })
+		if r.Snapshot != nil && !broken {
+			(&exec{m: x.m, run: &r}).forgetSnapshot(ctx)
+		}
+	}
 }
 
 // forgetSnapshot drops the copy; a failure only leaves it to the agent's

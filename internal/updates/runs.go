@@ -741,6 +741,8 @@ type exec struct {
 	noAutoFix bool
 	// afterNote: what the agent asked to look at after a run that works.
 	afterNote string
+	// newRan: the new image ran, so it may have changed the data.
+	newRan bool
 }
 
 func (x *exec) step(name, status, msg string) {
@@ -865,6 +867,8 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 					// The new version never ran and the old one kept
 					// writing: putting the copy back would lose that.
 					x.forgetSnapshot(ctx)
+				} else {
+					x.newRan = true
 				}
 				x.revertCompose(ctx, why)
 			}
@@ -1264,6 +1268,7 @@ func (x *exec) rollback(ctx context.Context, reason string) {
 			x.keepNew(ctx, reason)
 			return
 		}
+		x.newRan = true
 		x.revertCompose(ctx, reason)
 		return
 	}

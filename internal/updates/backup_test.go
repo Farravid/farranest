@@ -171,12 +171,51 @@ func TestBackupMissingLetsAPatchGoOn(t *testing.T) {
 	}
 }
 
+// A digest without a copy goes on too, and one that fails goes back all the
+// same, saying what happens to the data.
 func TestBackupMissingLetsADigestGoOn(t *testing.T) {
-	m, h := latestSetup(t)
-	h.snapErr = errors.New("not enough room to copy 8.0 GB")
-	run := apply(t, m, "latest")
-	if run.State != RSucceeded || !strings.Contains(stepOf(run, stepBackup).Message, "No backup (not enough room") {
-		t.Fatalf("%+v", run)
+	for _, fails := range []bool{false, true} {
+		m, h := latestSetup(t)
+		h.snapErr = errors.New("not enough room to copy 8.0 GB")
+		want := RSucceeded
+		if fails {
+			h.failTag, want = "latest", RReverted
+		}
+		run := apply(t, m, "latest")
+		if msg := stepOf(run, stepBackup).Message; run.State != want || !strings.Contains(msg, "No backup (not enough room") || !strings.Contains(msg, "the data as the new one left them") {
+			t.Fatalf("%+v", run)
+		}
+		if fails && !strings.Contains(*run.Diagnosis, "its data stay as the new image left them") {
+			t.Fatalf("%s", *run.Diagnosis)
+		}
+	}
+}
+
+// A new copy takes the place of the one from the update before, unless that
+// one was found broken a day later: its copy is for the person.
+func TestBackupKeepsOnePerApp(t *testing.T) {
+	for _, broken := range []bool{false, true} {
+		m, h := backupSetup(t)
+		ctx := context.Background()
+		first := apply(t, m, "1.2.4")
+		if first.State != RSucceeded || first.Snapshot == nil {
+			t.Fatalf("%+v", first)
+		}
+		if broken {
+			first.Steps = append(first.Steps, Step{Name: stepReviewDay, Status: "failed"})
+			if err := m.saveRun(ctx, &first); err != nil {
+				t.Fatal(err)
+			}
+		}
+		second := apply(t, m, "1.3.0")
+		first, _ = m.Run(ctx, first.ID)
+		h.mu.Lock()
+		_, old := h.snaps[fmt.Sprintf("run-%d", first.ID)]
+		_, now := h.snaps[fmt.Sprintf("run-%d", second.ID)]
+		h.mu.Unlock()
+		if second.State != RSucceeded || second.Snapshot == nil || !now || old != broken || (first.Snapshot != nil) != broken {
+			t.Errorf("broken %v: old copy %v, new copy %v\n%+v", broken, old, now, first)
+		}
 	}
 }
 

@@ -251,6 +251,10 @@ func (x *exec) revertCompose(ctx context.Context, reason string) {
 		x.reverted(ctx, fmt.Sprintf("%s. Went back to %s with the compose file as it was and its data as they were before updating.", reason, x.run.From.Tag))
 		return
 	}
+	if x.newRan && x.backupFailed() {
+		x.reverted(ctx, fmt.Sprintf("%s. Went back to %s with the compose file as it was. There was no backup: its data stay as the new image left them.", reason, x.run.From.Tag))
+		return
+	}
 	x.reverted(ctx, fmt.Sprintf("%s. Went back to %s with the compose file as it was.", reason, x.run.From.Tag))
 }
 

@@ -461,7 +461,7 @@ func (m *Manager) reviewDay(ctx context.Context) {
 				sev, prio, title = notify.SeverityWarning, 4, fmt.Sprintf("Broken after updating: %s", run.Name)
 			}
 			m.Notify(notify.Notification{Kind: "update.review", Title: title,
-				Message:  x.dayAfterMessage(text),
+				Message:  x.dayAfterMessage(verdict, text),
 				Severity: sev, Priority: prio, Tags: []string{"package"}, Click: x.click()})
 		}
 	}
@@ -490,11 +490,14 @@ func (m *Manager) scale() float64 {
 
 // dayAfterMessage is the notice of the 24 h review; it says where the backup
 // of the app's data still is, when there is one.
-func (x *exec) dayAfterMessage(text string) string {
+func (x *exec) dayAfterMessage(verdict, text string) string {
 	from, to := x.run.From.Tag, x.run.To.Tag
 	if x.run.Snapshot == nil {
 		return fmt.Sprintf("A day after going from %s to %s: %s", from, to, text)
 	}
 	until := x.run.StartedAt.Add(keepSnapshot).Local().Format("2006-01-02")
+	if verdict != "broken" {
+		return fmt.Sprintf("A day after going from %s to %s: %s The backup of its data from before updating (%s) stays on the machine until %s, or until its next update makes a new one.", from, to, text, x.run.Snapshot.ID, until)
+	}
 	return fmt.Sprintf("A day after going from %s to %s: %s The backup of its data from before updating (%s) stays on the machine until %s.", from, to, text, x.run.Snapshot.ID, until)
 }

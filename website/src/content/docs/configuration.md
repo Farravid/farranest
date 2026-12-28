@@ -221,7 +221,7 @@ Farranest copies the data before every update it makes through the agent: a majo
 
 The copy holds the folders the service mounts inside `compose.roots` and its named volumes, and those of the services it needs through `depends_on`. All of them stop while the copy is made, so the app is down for as long as copying its data takes, and then again for the restart of the update itself. Small data takes seconds; close to the 20 GB limit it can take several minutes, depending on the disk. The app runs between the copy and the update, so if the update fails, going back loses what the app wrote after the copy.
 
-The copy stays on the machine until the update agent accepts the update a day later, or for 7 days. Farranest only puts it back when the update itself fails: going back to an earlier version by hand later does not touch the data. Without AI a copy always stays 7 days, so an app that updates every day can have several copies on the disk.
+The copy stays on the machine until the update agent accepts the update a day later, until the app's next update makes a new one, or for 7 days, whichever comes first. If the agent finds the app broken a day later, or the data could not be put back, the next update does not delete that copy. Farranest only puts it back when the update itself fails: going back to an earlier version by hand later does not touch the data. While a new copy is being made, the previous one is still on the disk, so there has to be room for both.
 
 Farranest cannot make the copy, and leaves the app running and untouched, when:
 

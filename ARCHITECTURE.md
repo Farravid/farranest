@@ -1106,8 +1106,9 @@ does not start**; anything smaller goes on, and the step says why there is no
 copy. The update agent is told before the update that a copy will be tried,
 how it went in the container's last update, and what a failure costs with it
 and without it. The snapshot is deleted when
-restored or when the 24 h review accepts the update; the agent deletes any
-older than 7 days.
+restored, when the 24 h review accepts the update, or when the next update of
+the container has its own, unless that review found the app broken; the agent
+deletes any older than 7 days.
 
 **Special containers.** Containers that lend their network to others
 (`network_mode: service:…`) never update alone. Farranest's own containers
