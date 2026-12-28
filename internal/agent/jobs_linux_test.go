@@ -116,7 +116,7 @@ func TestTimersAreReported(t *testing.T) {
 	f := &fakeSystemd{
 		props: map[dbus.ObjectPath]map[string]any{
 			unitPath("photos-backup.timer"):   timer("photos-backup.service"),
-			unitPath("photos-backup.service"): {sd + ".Unit.Description": "Copy the photos", sd + ".Unit.ActiveState": "inactive"},
+			unitPath("photos-backup.service"): {sd + ".Unit.Description": "Copy the photos", sd + ".Unit.ActiveState": "inactive", sd + ".Service.Type": "oneshot"},
 			// LoadUnit fails for this one's service.
 			unitPath("orphan.timer"): timer("orphan.service"),
 			unitPath("off.timer"):    timer("photos-backup.service"),
@@ -131,7 +131,7 @@ func TestTimersAreReported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := timerInfo{Timer: "photos-backup.timer", Service: "photos-backup.service", Description: "Copy the photos", ActiveState: "inactive",
+	want := timerInfo{Timer: "photos-backup.timer", Service: "photos-backup.service", Description: "Copy the photos", ActiveState: "inactive", Oneshot: true,
 		Fragment: "/etc/systemd/system/photos-backup.timer", Schedule: "*-*-* 03:00:00", Next: next.UnixMilli()}
 	if len(got) != 1 || got[0] != want {
 		t.Fatalf("timers:\n got %+v\nwant only %+v", got, want)

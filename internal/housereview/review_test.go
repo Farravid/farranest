@@ -490,9 +490,15 @@ func TestDiskTrend(t *testing.T) {
 		"one big copy":        {days(60, 60, 60, 60, 88, 88, 88, 88, 88, 88), false},
 		"cleaned every night": {days(80, 88, 80, 88, 80, 88, 80, 88), false},
 		"two days known":      {days(70, 88), false},
+		"one night's jump":    {days(60, 60, 88, 88), false},
+		"a jump in two days":  {days(60, 74, 88, 88), false},
+		"jump, six days":      {days(60, 60, 60, 88, 88, 88), false},
+		"fast, four days":     {days(55, 68, 80, 94), true},
+		"fast, not every day": {days(50, 65, 65, 80, 80, 95), true},
+		"steady plus a jump":  {days(50, 52, 54, 56, 76, 78, 80, 82), true},
 	} {
 		last := *c.pts[len(c.pts)-1].V["d"]
-		if left, why := fillsIn(c.pts, "d", last, now); (why == "" && left < 14) != c.want {
+		if left, _, why := fillsIn(c.pts, "d", last, now); (why == "" && left < 14) != c.want {
 			t.Errorf("%s: %v %s", name, left, why)
 		}
 	}

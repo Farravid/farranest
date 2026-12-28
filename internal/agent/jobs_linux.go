@@ -137,6 +137,12 @@ func (b *jobsBus) service(ctx context.Context, c *dbus.Conn, t *timerInfo) dbus.
 	if v, err := so.GetProperty(sd + ".Unit.Description"); err == nil {
 		t.Description, _ = v.Value().(string)
 	}
+	unitState(so, t)
+	return so
+}
+
+// unitState reads a service's state, invocation and type.
+func unitState(so dbus.BusObject, t *timerInfo) {
 	if v, err := so.GetProperty(sd + ".Unit.ActiveState"); err == nil {
 		t.ActiveState, _ = v.Value().(string)
 	}
@@ -145,7 +151,9 @@ func (b *jobsBus) service(ctx context.Context, c *dbus.Conn, t *timerInfo) dbus.
 			t.Invocation = hex.EncodeToString(id)
 		}
 	}
-	return so
+	if v, err := so.GetProperty(sd + ".Service.Type"); err == nil {
+		t.Oneshot = v.Value() == "oneshot"
+	}
 }
 
 // pathUnit reads an active .path: «path <dir>» when it watches one folder
@@ -202,18 +210,14 @@ func (b *jobsBus) bootServices(ctx context.Context, c *dbus.Conn) []timerInfo {
 		if so == nil {
 			continue
 		}
-		var typ string
 		var wantedBy, triggeredBy []string
-		if v, err := so.GetProperty(sd + ".Service.Type"); err == nil {
-			typ, _ = v.Value().(string)
-		}
 		if v, err := so.GetProperty(sd + ".Unit.WantedBy"); err == nil {
 			wantedBy, _ = v.Value().([]string)
 		}
 		if v, err := so.GetProperty(sd + ".Unit.TriggeredBy"); err == nil {
 			triggeredBy, _ = v.Value().([]string)
 		}
-		if typ == "oneshot" && len(triggeredBy) == 0 && slices.Contains(wantedBy, "multi-user.target") {
+		if t.Oneshot && len(triggeredBy) == 0 && slices.Contains(wantedBy, "multi-user.target") {
 			out = append(out, t)
 		}
 	}
@@ -229,27 +233,19 @@ func (b *jobsBus) start(ctx context.Context, unit string) error {
 	return c.Object(sd, "/org/freedesktop/systemd1").CallWithContext(ctx, sd+".Manager.StartUnit", 0, unit, "replace").Store(&job)
 }
 
-// state reads a loaded service's ActiveState and InvocationID; a unit
-// systemd hasn't loaded is inactive.
-func (b *jobsBus) state(ctx context.Context, unit string) (active, invocation string) {
+// state fills in the state of t.Service; a unit systemd hasn't loaded is
+// inactive.
+func (b *jobsBus) state(ctx context.Context, t *timerInfo) {
 	c, err := b.bus()
 	if err != nil {
-		return "", ""
+		return
 	}
 	var p dbus.ObjectPath
-	if err := c.Object(sd, "/org/freedesktop/systemd1").CallWithContext(ctx, sd+".Manager.GetUnit", 0, unit).Store(&p); err != nil {
-		return "inactive", ""
+	if err := c.Object(sd, "/org/freedesktop/systemd1").CallWithContext(ctx, sd+".Manager.GetUnit", 0, t.Service).Store(&p); err != nil {
+		t.ActiveState = "inactive"
+		return
 	}
-	o := c.Object(sd, p)
-	if v, err := o.GetProperty(sd + ".Unit.ActiveState"); err == nil {
-		active, _ = v.Value().(string)
-	}
-	if v, err := o.GetProperty(sd + ".Unit.InvocationID"); err == nil {
-		if id, ok := v.Value().([]byte); ok && len(id) > 0 {
-			invocation = hex.EncodeToString(id)
-		}
-	}
-	return active, invocation
+	unitState(c.Object(sd, p), t)
 }
 
 // monotonicToWall turns a CLOCK_MONOTONIC time (µs) into unix ms.

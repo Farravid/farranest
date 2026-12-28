@@ -1348,7 +1348,8 @@ limiting. **Whoever controls Farranest is root on machines with
 `tasks.enabled`.** It needs `polkitd`.
 
 Hand-made timers, `.path` units and boot oneshots under `/etc/systemd/system`
-show as jobs with their runs and monitor. `tasks.inspect` turns one into a
+show as jobs with their runs and monitor. A oneshot's run ends when systemd logs
+that it finished, because with `RemainAfterExit=yes` it stays active. `tasks.inspect` turns one into a
 proposed task (schedule, timeout, dependencies, mounts, script from
 `ExecStart`); saving it with `replaces` stops the old unit in the same step.
 
@@ -2069,7 +2070,9 @@ with a model for the agent `review`:
    a `reading` for everything it looked at: found, gone, or unknown with its reason. The zero value is unknown, and so is
    an open finding no check answered about (`absent`). `settle` ends only what is gone, and everything unknown goes to
    `Run.Unread`, which the page shows and the model gets. New log errors are lines of the last day whose whole pattern was
-   not in the week before; a search cut short that finds nothing is unknown.
+   not in the week before; a search cut short that finds nothing is unknown. A disk's pace must hold without its biggest
+   rise. `healthcheck.go` leaves out, also of what the model quotes, the 4xx that a container's own healthcheck gets and
+   passes with: the path comes from its command, and the times of its last checks must match lines of the log.
 2. A finding is **kind + resource + pattern**; the pattern tells apart the errors of one log and is empty for the rest.
    `house_findings` has one open row for each, whatever its text says. It is stored before the model is asked, so nothing
    is lost when the model fails. A log has at most 3 open rows nobody knows about. Ended rows are deleted after 90 days.

@@ -36,7 +36,8 @@ func init() {
 		"Nobody is told if it stops answering: its monitor is paused":                    "Nadie se entera si deja de responder: su monitor está en pausa",
 		"It runs in Proxmox (%s) with no monitor and no Farranest agent":                 "Corre en Proxmox (%s) sin monitor y sin el agente de Farranest",
 		"The disk %s of %s will be full in %d days":                                      "El disco %s de %s se llenará en %d días",
-		"It is at %s (%s free) and has kept growing for the last two weeks":              "Está al %s (%s libres) y lleva dos semanas creciendo",
+		"It is at %s (%s free) and has kept growing for the last two weeks":              "Está al %s (%s libres) y lleva dos semanas creciendo", // findings of earlier versions
+		"It is at %s (%s free) and has kept growing for the last %d days":                "Está al %s (%s libres) y lleva %d días creciendo",
 		"New errors in the log of %s":                                                    "Errores nuevos en el log de %s",
 		"New errors of %s in the journal of %s":                                          "Errores nuevos de %s en el journal de %s",
 		"New errors in the journal of %s":                                                "Errores nuevos en el journal de %s",

@@ -528,7 +528,7 @@ func TestJobsReportsTasksAndHandTimers(t *testing.T) {
 				{Timer: "man-db.timer", Service: "man-db.service", Description: "Daily man-db regeneration", Fragment: "/usr/lib/systemd/system/man-db.timer"},
 			}, nil
 		},
-		UnitState: func(context.Context, string) (string, string) { return "inactive", "" },
+		UnitState: func(_ context.Context, t *timerInfo) { t.ActiveState = "inactive" },
 		Journal:   func(context.Context, ...string) ([]byte, error) { return nil, nil },
 		StartUnit: func(_ context.Context, u string) error { started = u; return nil },
 	}
@@ -579,7 +579,7 @@ func TestJobsReportsPathBootAndManual(t *testing.T) {
 				{Timer: "cups.path", Service: "cups.service", Schedule: "PathExists /var/cache/cups/org.cups.cupsd", Fragment: "/usr/lib/systemd/system/cups.path"},
 			}, nil
 		},
-		UnitState: func(context.Context, string) (string, string) { return "inactive", "" },
+		UnitState: func(_ context.Context, t *timerInfo) { t.ActiveState = "inactive" },
 		Journal:   func(context.Context, ...string) ([]byte, error) { return nil, nil },
 		StartUnit: func(_ context.Context, u string) error { started = u; return nil },
 	}

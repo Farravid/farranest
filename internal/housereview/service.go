@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/appedit"
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/l10n"
@@ -42,6 +43,8 @@ type Service struct {
 	// Series are a machine's metrics of the last weeks.
 	Series func(ctx context.Context, machine int64, keys []string) ([]fleet.Point, error)
 	Logs   LogReader
+	// Health is a container's healthcheck with its last checks (nil: it has none).
+	Health func(ctx context.Context, container string) (*agentproto.LookHealth, error)
 	// Diagnose is what the diagnosis of a machine finds abnormal, and what it
 	// could not read.
 	Diagnose func(ctx context.Context, machine int64) (abnormal, unread []string, err error)

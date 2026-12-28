@@ -28,6 +28,7 @@ type machine struct {
 	kept     map[string]string
 	running  string // the file the app started with
 	starts   int
+	up       func() // called as the app starts
 	free     bool
 	offline  bool
 	cut      bool            // the answer to the write is lost
@@ -115,6 +116,9 @@ func (m *machine) EditApply(ctx context.Context, id string, q agentproto.EditArg
 }
 
 func (m *machine) EditUp(context.Context, int64, string) error {
+	if m.up != nil {
+		m.up()
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.offline {
@@ -474,9 +478,16 @@ func TestHubStopsHalfway(t *testing.T) {
 func TestAskerLeaves(t *testing.T) {
 	h := newHouse(t)
 	h.app.breaks["b"] = true
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// They leave once the file is written, and the app starts again when they are gone.
+	left := make(chan struct{})
+	h.app.up = func() {
+		cancel()
+		<-left
+	}
 	e, err := h.Apply(ctx, "1:web", Input{Path: "/x", Old: "a", New: "b", Version: "a"}, "sam", false)
+	close(left)
 	if err != nil || e.Status != Restarting {
 		t.Fatalf("%+v %v", e, err)
 	}
