@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -49,9 +50,12 @@ type Manager struct {
 	Box     *secrets.Box
 	Secure  bool
 	Limiter *Limiter
-	key     [32]byte // HMAC key for stateless CSRF tokens (trusted-header sign-in)
-	TTL     time.Duration
-	Idle    time.Duration
+	// settling makes the look at the limiter and its update one step. It is
+	// never held while hashing or querying.
+	settling sync.Mutex
+	key      [32]byte // HMAC key for stateless CSRF tokens (trusted-header sign-in)
+	TTL      time.Duration
+	Idle     time.Duration
 }
 
 func NewManager(db *sql.DB, box *secrets.Box, secure bool, key [32]byte) *Manager {
@@ -227,10 +231,8 @@ func (m *Manager) Authenticate(ctx context.Context, username, password, totp, ip
 	if !m.knownIP(ctx, username, ip) {
 		keys = append(keys, "u:"+strings.ToLower(username))
 	}
-	for _, k := range keys {
-		if ok, wait := m.Limiter.Check(k); !ok {
-			return nil, &RateLimitError{RetryAfter: wait}
-		}
+	if err := m.locked(keys); err != nil {
+		return nil, err
 	}
 	var id int64
 	var hash, secret string
@@ -238,23 +240,17 @@ func (m *Manager) Authenticate(ctx context.Context, username, password, totp, ip
 	err := m.DB.QueryRowContext(ctx, `SELECT id,password_hash,totp_secret,totp_enabled FROM users WHERE username=?`, username).Scan(&id, &hash, &secret, &totpOn)
 	if errors.Is(err, sql.ErrNoRows) || hash == "" {
 		VerifyPassword(password, dummyHash())
-		for _, k := range keys {
-			m.Limiter.Fail(k)
-		}
-		return nil, ErrInvalidCredentials
+		return nil, m.settle(keys, ErrInvalidCredentials)
 	}
 	if err != nil {
 		return nil, err
 	}
 	if !VerifyPassword(password, hash) {
-		for _, k := range keys {
-			m.Limiter.Fail(k)
-		}
-		return nil, ErrInvalidCredentials
+		return nil, m.settle(keys, ErrInvalidCredentials)
 	}
 	if totpOn {
 		if totp == "" {
-			return nil, ErrTOTPRequired
+			return nil, m.settle(keys, ErrTOTPRequired)
 		}
 		plain, err := m.Box.Open(TOTPField, secret)
 		step, ok := TOTPStep(plain, totp, time.Now())
@@ -269,17 +265,45 @@ func (m *Manager) Authenticate(ctx context.Context, username, password, totp, ip
 			ok = n == 1
 		}
 		if err != nil || !ok {
-			for _, k := range keys {
-				m.Limiter.Fail(k)
-			}
-			return nil, ErrInvalidCredentials
+			return nil, m.settle(keys, ErrInvalidCredentials)
 		}
 	}
-	for _, k := range keys {
-		m.Limiter.Success(k)
+	if err := m.settle(keys, nil); err != nil {
+		return nil, err
 	}
 	m.Limiter.Remember(strings.ToLower(username) + "|" + ip)
 	return m.UserByID(ctx, id)
+}
+
+// locked is the refusal while one of the keys is locked.
+func (m *Manager) locked(keys []string) error {
+	for _, k := range keys {
+		if ok, wait := m.Limiter.Check(k); !ok {
+			return &RateLimitError{RetryAfter: wait}
+		}
+	}
+	return nil
+}
+
+// settle records how an attempt ended and returns that outcome. Attempts sent
+// at once all pass the first look at the limiter, so it looks again here, in
+// one step with the record: one that finds a key locked by then is refused
+// without saying whether it was right.
+func (m *Manager) settle(keys []string, outcome error) error {
+	m.settling.Lock()
+	defer m.settling.Unlock()
+	if err := m.locked(keys); err != nil {
+		return err
+	}
+	for _, k := range keys {
+		switch outcome {
+		case nil:
+			m.Limiter.Success(k)
+		case ErrInvalidCredentials:
+			m.Limiter.Fail(k)
+		}
+	}
+	return outcome
 }
 
 func (m *Manager) setCookie(w http.ResponseWriter, value string, maxAge int) {
@@ -400,15 +424,14 @@ func (m *Manager) ProxyCSRF(username string) string {
 // person out of signing in.
 func (m *Manager) verifyInSession(userID int64, password, hash string) error {
 	key := "session:" + strconv.FormatInt(userID, 10)
-	if ok, wait := m.Limiter.Check(key); !ok {
-		return &RateLimitError{RetryAfter: wait}
+	keys := []string{key}
+	if err := m.locked(keys); err != nil {
+		return err
 	}
 	if !VerifyPassword(password, hash) {
-		m.Limiter.Fail(key)
-		return ErrInvalidCredentials
+		return m.settle(keys, ErrInvalidCredentials)
 	}
-	m.Limiter.Success(key)
-	return nil
+	return m.settle(keys, nil)
 }
 
 // ChangePassword verifies the current password and revokes other sessions.
