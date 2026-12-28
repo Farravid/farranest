@@ -72,6 +72,9 @@ jobs:
         run: |
           printf '[[registry]]\nlocation = "docker.io"\n[[registry.mirror]]\nlocation = "mirror.gcr.io"\n' |
             sudo tee /etc/containers/registries.conf.d/mirror.conf >/dev/null
+      # With swap, a container over its memory limit swaps instead of dying,
+      # and the faults of the cases that run out of memory break nothing.
+      - run: sudo swapoff -a
       # The bench's podman runs as root, so its test binary does too. Root
       # would not stamp a checkout that another user owns: -buildvcs=false.
       - name: Run
@@ -79,6 +82,8 @@ jobs:
           FARRANEST_BENCH_SCRIPTS: "1"
           FARRANEST_BENCH_SHARD: ${{ matrix.shard }}
           GOFLAGS: -buildvcs=false
+        # bash by name has pipefail: without it, tee hides a failed test.
+        shell: bash
         run: |
           if [ -n "$FARRANEST_BENCH_SHARD" ]; then
             which=(-run 'TestScripts$')
