@@ -337,7 +337,13 @@ func (f *fakeSD) Disable(_ context.Context, units []string) error {
 	}
 	return nil
 }
-func (f *fakeSD) Reload(context.Context) error { f.log("reload"); return nil }
+func (f *fakeSD) Reload(context.Context) error {
+	if err := f.fail["reload"]; err != nil {
+		return err
+	}
+	f.log("reload")
+	return nil
+}
 func (f *fakeSD) Start(_ context.Context, u string) error {
 	f.log("start " + u)
 	f.active[u] = "active"
@@ -624,5 +630,29 @@ func TestIntervalSchedule(t *testing.T) {
 	}
 	if s := spanText(90 * time.Second); s != "90s" {
 		t.Errorf("%q", s)
+	}
+}
+
+// systemd did not read a change: the hub sends the same task again, and the
+// files on disk being right already does not mean the schedule is in use.
+func TestTasksApplyFinishesWhatWasCutShort(t *testing.T) {
+	ts, sd := newTestTasks(t)
+	d := sampleTask()
+	apply(t, ts, d)
+	d.Schedule = "every 10min"
+	sd.fail["reload"] = errors.New("timeout")
+	if r := apply(t, ts, d); r.Errors[d.Name] == "" {
+		t.Fatal("the failed reload is not reported")
+	}
+	delete(sd.fail, "reload")
+	sd.calls = nil
+	apply(t, ts, d)
+	if want := []string{"reload", "restart farranest-task-beets-import.timer"}; !reflect.DeepEqual(sd.calls, want) {
+		t.Fatalf("second attempt: %v", sd.calls)
+	}
+	sd.calls = nil
+	apply(t, ts, d)
+	if len(sd.calls) != 0 {
+		t.Fatalf("once finished: %v", sd.calls)
 	}
 }
