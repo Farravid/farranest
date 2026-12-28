@@ -63,7 +63,7 @@ func (h *house) Do(ctx context.Context, c caller.Caller, method, path string, bo
 		until, _ := time.Parse(time.RFC3339, u.Query().Get("until"))
 		lines := []m{}
 		for _, l := range h.logs[strings.TrimPrefix(name, "/containers/")] {
-			if at := time.UnixMilli(l["t"].(int64)); !at.Before(since) && !at.After(until) {
+			if at := time.UnixMilli(l["t"].(int64)); !at.Before(since) && (until.IsZero() || !at.After(until)) && strings.Contains(strings.ToLower(l["line"].(string)), u.Query().Get("q")) {
 				lines = append(lines, l)
 			}
 		}

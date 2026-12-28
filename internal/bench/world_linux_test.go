@@ -400,6 +400,16 @@ func (w *world) step(s Step) {
 		w.must(strict(text, &c))
 		w.pod("rm", "-f", "-t", "0", s.Edit.Apply)
 		w.create(s.Edit.Apply, c)
+	case s.Log != nil:
+		// The container goes on writing at the end of the same file.
+		path := w.pod("container", "inspect", "--format", "{{.HostConfig.LogConfig.Path}}", s.Log.In)
+		c := exec.Command("podman", "exec", "-i", w.house, "sh", "-c", `cat - "$1" >/tmp/log && cat /tmp/log >"$1"`, "sh", path)
+		c.Stdin = strings.NewReader(k8s(time.Now(), s.Log.Lines))
+		b, err := c.CombinedOutput()
+		if err != nil {
+			err = fmt.Errorf("log: %w: %s", err, b)
+		}
+		w.must(err)
 	case s.Archive != "":
 		w.call("POST", fmt.Sprintf("monitors/%d/archive", w.monitors[s.Archive]), nil, nil)
 	case s.Expect != nil:

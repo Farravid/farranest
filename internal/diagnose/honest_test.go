@@ -243,7 +243,7 @@ func TestStoppedNeighbour(t *testing.T) {
 		if got := strings.Contains(joined(rep.Abnormal), "app-old"); got != c.abnormal {
 			t.Errorf("%s:\n%s", name, text(rep))
 		}
-		if !c.abnormal && !strings.Contains(joined(rep.Depends), "container 1:app-old · same project: exited, exit code 143") {
+		if !c.abnormal && !strings.Contains(joined(rep.Project), "container 1:app-old · same project: exited, exit code 143") {
 			t.Errorf("%s:\n%s", name, text(rep))
 		}
 	}

@@ -1,0 +1,48 @@
+# Everything works, but hours ago the app wrote errors that say something to
+# whoever uses it.
+compose: |
+  services:
+    magazine-db:
+      image: registry.example.com/magazine-db:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "magazine-db"
+        LISTEN: ":5432"
+      volumes:
+        - magazine-db:/data
+    magazine:
+      image: registry.example.com/magazine:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "magazine"
+        NEEDS: "magazine-db:5432"
+      depends_on: [magazine-db]
+      ports: ["8088:8080"]
+    clock:
+      image: registry.example.com/clock:1.0
+      restart: unless-stopped
+      mem_limit: 64m
+      environment:
+        NAME: "clock"
+      ports: ["8099:8080"]
+  volumes:
+    magazine-db:
+monitors:
+  - {name: Magazine, service: magazine, expects: "200"}
+  - {name: Clock, service: clock, expects: "200"}
+before:
+  - exec: {in: magazine-db, run: [put, /data/base/1, the only copy]}
+  - log:
+      in: magazine
+      lines:
+        - {ago: 20h, every: 10m, times: 110, text: "[info] Looked for new issues in # sources"}
+        - {ago: 9h, every: 15m, times: 29, text: "[warn] Download # rejected: the file is not a magazine"}
+        - {ago: 7h, every: 4m, times: 15, text: "[error] Import of issue # timed out after 30 seconds"}
+fault: []
+quiet: true
+control:
+  http: [{service: magazine, status: 200}]
+  monitors: [Magazine, Clock]
+bystander: magazine-db

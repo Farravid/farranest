@@ -2261,6 +2261,15 @@ chat, the watchdog and outside agents. It calls no model.
   is told as a fact with its time, without calling it a cause.
 - `bad` is the only way into `abnormal`. In the diagnosis of an incident that is
   over, it marks what is so today.
+- `day` in `day.go` runs only when the subject works. It groups the errors and
+  warnings of the last 24 h of its log by what they say, without dates and
+  numbers, and tells five at most in `errorsLast24h`, never in `abnormal`: they
+  are for the person to know. The machine does the search, one for `err` and one
+  for `warn`, so a log that writes a lot is not sent whole. The limits are those
+  of any log search, 50,000 lines read and 2,000 sent, and the report says when
+  one was reached.
+- `sameProject` is apart from `dependsOn`: sharing a compose project is not
+  depending on each other.
 - Docker keeps 256 events of the whole machine. The agent sends the time of the
   oldest one (`eventsSince`), and the report says from when it knows them. With
   an older agent it says that it does not know.

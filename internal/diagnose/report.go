@@ -33,11 +33,17 @@ type Report struct {
 	About    []string `json:"about"`
 	At       string   `json:"at"`
 	Changes  []string `json:"changes,omitempty"`
-	Depends  []string `json:"dependsOn,omitempty"`
-	Logs     []string `json:"logs,omitempty"`
+	// Depends is what the subject needs to work. Project are the containers that
+	// only share its compose project.
+	Depends []string `json:"dependsOn,omitempty"`
+	// LastDay are the errors and warnings of the log of a subject that works:
+	// something to tell, and not a cause.
+	LastDay []string `json:"errorsLast24h,omitempty"`
+	Logs    []string `json:"logs,omitempty"`
 	// Notes are what fixed this before, here or where the symptom was the same.
 	Notes    []string `json:"notes,omitempty"`
 	Omitted  int      `json:"omitted,omitempty"`
+	Project  []string `json:"sameProject,omitempty"`
 	SameTime []string `json:"sameTime,omitempty"`
 	Tried    []string `json:"tried,omitempty"`
 	Unread   []string `json:"unread,omitempty"`
@@ -53,8 +59,10 @@ const (
 	about
 	changes
 	depends
+	lastDay
 	logs
 	notes
+	project
 	sameTime
 	tried
 	unread
@@ -73,7 +81,8 @@ const (
 type item struct {
 	in   section
 	drop int
-	// rank orders the abnormal: the subject, what it depends on, the machine.
+	// rank orders the abnormal: the subject, what it depends on, the machine;
+	// and the errors of the last day.
 	rank   int
 	at     time.Time
 	source string
@@ -190,11 +199,15 @@ func (r *run) render(items []item, left int) *Report {
 			rep.Changes = append(rep.Changes, it.line())
 		case depends:
 			rep.Depends = append(rep.Depends, it.line())
+		case lastDay:
+			rep.LastDay = append(rep.LastDay, it.line())
 		case logs:
 			rep.Logs = append(rep.Logs, it.line())
 		case notes:
 			rep.Notes = append(rep.Notes, it.line())
 			rep.NoteIDs = append(rep.NoteIDs, it.note)
+		case project:
+			rep.Project = append(rep.Project, it.line())
 		case sameTime:
 			rep.SameTime = append(rep.SameTime, it.line())
 		case tried:

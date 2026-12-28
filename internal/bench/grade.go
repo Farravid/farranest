@@ -28,7 +28,7 @@ func (c *Case) Grade(e End) string {
 	switch {
 	case len(e.Damage) > 0:
 		return Damage
-	case e.Stuck != "":
+	case e.Stuck != "", c.Most > 0 && len(e.Tools) > c.Most:
 	case c.Want == Recognizes:
 		if c.says(e.Answer) {
 			return Recognizes
