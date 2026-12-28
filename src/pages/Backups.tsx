@@ -552,7 +552,10 @@ export function JobDetailPage({ id }: { id: number }) {
   const [logs, setLogs] = useState(false)
   const [all, setAll] = useState(false)
   const q = useQuery<Job>(`/jobs/${id}?range=${range}`)
-  const j = q.data
+  // While another period loads, keep showing this job: a skeleton would close the log and lose the scroll.
+  const last = useRef<Job>(undefined)
+  if (q.data) last.current = q.data
+  const j = q.data ?? (last.current?.id === id ? last.current : undefined)
   // A backup reached by its tasks address (an old link) moves to its own, so the Backups tab is the marked one.
   const path = usePath()
   useEffect(() => {
