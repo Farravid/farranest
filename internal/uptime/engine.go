@@ -839,7 +839,7 @@ func (e *Engine) wakeLocked(r *runner) {
 }
 
 func ListWindows(ctx context.Context, db *sql.DB, now time.Time) ([]Window, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id,name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,quiet FROM maintenance ORDER BY starts_at DESC`)
+	rows, err := db.QueryContext(ctx, `SELECT id,name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,quiet,created_at FROM maintenance ORDER BY starts_at DESC`)
 	if err != nil {
 		return nil, err
 	}
@@ -849,7 +849,7 @@ func ListWindows(ctx context.Context, db *sql.DB, now time.Time) ([]Window, erro
 		var w Window
 		var ids string
 		var s, en int64
-		if err := rows.Scan(&w.ID, &w.Name, &ids, &s, &en, &w.Recurrence, &w.Reason, &w.CreatedBy, &w.Quiet); err != nil {
+		if err := rows.Scan(&w.ID, &w.Name, &ids, &s, &en, &w.Recurrence, &w.Reason, &w.CreatedBy, &w.Quiet, &w.CreatedAt); err != nil {
 			return nil, err
 		}
 		json.Unmarshal([]byte(ids), &w.MonitorIDs)
@@ -877,7 +877,7 @@ func (e *Engine) OpenWindow(ctx context.Context, w Window) (int64, error) {
 	}
 	ids, _ := json.Marshal(w.MonitorIDs)
 	q := `INSERT INTO maintenance(name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,created_at,quiet) VALUES(?,?,?,?,?,?,?,?,?)`
-	args := []any{w.Name, string(ids), w.StartsAt.UnixMilli(), w.EndsAt.UnixMilli(), w.Recurrence, w.Reason, w.CreatedBy, time.Now().UnixMilli(), w.Quiet}
+	args := []any{w.Name, string(ids), w.StartsAt.UnixMilli(), w.EndsAt.UnixMilli(), w.Recurrence, w.Reason, w.CreatedBy, cmp.Or(w.CreatedAt, time.Now().UnixMilli()), w.Quiet}
 	if w.ID != 0 {
 		q = `INSERT INTO maintenance(id,name,monitor_ids,starts_at,ends_at,recurrence,reason,created_by,created_at,quiet) VALUES(?,?,?,?,?,?,?,?,?,?)`
 		args = append([]any{w.ID}, args...)

@@ -326,3 +326,33 @@ func TestCutContainerListProvesNothingGone(t *testing.T) {
 		t.Fatalf("with the whole list it is gone: %+v", got)
 	}
 }
+
+// The days a paused monitor's container has been missing start again when it
+// comes back.
+func TestPausedMissingStartsAgain(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	with, without := `[{"id":"1:other","name":"other"},{"id":"1:app","name":"app"}]`, `[{"id":"1:other","name":"other"}]`
+	mons := `[{"id":5,"name":"App","type":"docker","target":"app","paused":true,"status":"paused"}]`
+	w.doer.resp = map[string]string{
+		"GET /api/v1/services":       `[]`,
+		"GET /api/v1/monitors?all=1": mons,
+		"GET " + allMonitors:         mons,
+		"GET /api/v1/machines":       `[{"id":1}]`,
+	}
+	look := func(containers string) int {
+		w.doer.resp["GET /api/v1/containers"] = containers
+		return len(w.p.detectGone(ctx))
+	}
+	look(without)
+	w.now = w.now.Add(time.Hour)
+	look(with)
+	w.now = w.now.Add(GoneAfter + 24*time.Hour)
+	if n := look(without); n != 0 {
+		t.Fatalf("it has just gone and %d are archived", n)
+	}
+	w.now = w.now.Add(GoneAfter + time.Hour)
+	if n := look(without); n != 1 {
+		t.Fatalf("it has been gone long enough: %d", n)
+	}
+}

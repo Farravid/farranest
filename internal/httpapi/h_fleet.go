@@ -558,7 +558,11 @@ func (s *Server) idempotent(w http.ResponseWriter, r *http.Request, c *req, fn f
 	}
 	st, out := fn()
 	b, _ := json.Marshal(out)
-	s.Store.DB.ExecContext(ctx, `INSERT OR REPLACE INTO idempotency(key,actor,route,status,body,created_at) VALUES(?,?,?,?,?,?)`, key, c.actor(), route, st, string(b), time.Now().UnixMilli())
+	// A client that left still did what it asked for: its retry must find it. An
+	// error may come only from its leaving, so that one can be tried again.
+	if ctx.Err() == nil || st < 400 {
+		s.Store.DB.ExecContext(context.WithoutCancel(ctx), `INSERT OR REPLACE INTO idempotency(key,actor,route,status,body,created_at) VALUES(?,?,?,?,?,?)`, key, c.actor(), route, st, string(b), time.Now().UnixMilli())
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(st)
 	w.Write(b)

@@ -992,3 +992,25 @@ func TestConnectionTest(t *testing.T) {
 		t.Fatalf("refused: %+v", res)
 	}
 }
+
+// An expired card the database can't close leaves the conversation usable.
+func TestExpiredCardTheDatabaseRefuses(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	conv, _ := e.svc.Create(ctx, sam.UserID, "")
+	e.prov.steps = []func(llm.Request) llm.Msg{calls(tc("c1", "stop_container", `{"container":"1:jellyfin"}`))}
+	e.send(t, sam, conv.ID, "restart")
+	e.now = e.now.Add(2 * time.Hour)
+	if _, err := e.svc.DB.Exec(`CREATE TRIGGER full BEFORE UPDATE ON chat_actions BEGIN SELECT RAISE(ABORT,'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if turn, err := e.svc.BeginContinue(ctx, sam, conv.ID); err == nil {
+		turn.Release()
+	}
+	e.svc.DB.Exec(`DROP TRIGGER full`)
+	turn, err := e.svc.Begin(ctx, sam, conv.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn.Release()
+}

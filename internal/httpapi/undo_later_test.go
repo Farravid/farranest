@@ -521,3 +521,110 @@ func TestThresholdsAndNameAtOnce(t *testing.T) {
 	}
 	<-done
 }
+
+// SQLite gives the number of a deleted row to the next one: undoing what was
+// done to the old one leaves the new one alone.
+func TestUndoLeavesTheOneWithItsNumber(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	a := newAssistant(c)
+	entries := func(target string) (out []map[string]any) {
+		_, list := c.doList("GET", "/api/v1/audit?limit=50")
+		for _, e := range list {
+			if e["target"] == target && e["undoable"] == true {
+				out = append(out, e)
+			}
+		}
+		return out
+	}
+	refused := func(what string, n int, old []map[string]any, now func() string) {
+		t.Helper()
+		if len(old) != n {
+			t.Fatalf("setup: %s has %d entries: %v", what, len(old), old)
+		}
+		was := now()
+		for _, e := range old {
+			if res := a.undoEntry(e["id"]); !res.IsError {
+				t.Errorf("%s: undoing %v was accepted", what, e["action"])
+			}
+			if is := now(); is != was {
+				t.Fatalf("%s: undoing %v changed another one:\n%s\n%s", what, e["action"], was, is)
+			}
+		}
+	}
+
+	create := func(name string) string {
+		return fmt.Sprint(a.do("create_service", map[string]any{"name": name, "url": "https://" + name + ".example.com"})["id"])
+	}
+	id := create("films")
+	c.do("PUT", "/api/v1/hands-off/service/"+id, nil, true)
+	a.do("edit_service", map[string]any{"serviceId": json.Number(id), "group": "Media"})
+	c.do("POST", "/api/v1/services/"+id+"/archive", nil, true)
+	c.do("DELETE", "/api/v1/services/"+id, nil, true)
+	old := entries("service:" + id)
+	time.Sleep(2 * time.Millisecond)
+	if again := create("notes"); again != id {
+		t.Fatalf("setup: number %s, not %s", again, id)
+	}
+	refused("service", 4, old, func() string { return fmt.Sprint(a.list("list_services", nil)) })
+	var marks int
+	c.srv.Store.DB.QueryRow(`SELECT count(*) FROM hands_off WHERE kind='service'`).Scan(&marks)
+	if marks != 0 {
+		t.Error("the new service has the hands off mark of the old one")
+	}
+
+	mon := newMonitor(t, c, httpMonitor)
+	window := func(reason string) string {
+		_, w := c.do("POST", "/api/v1/maintenance", map[string]any{"name": reason, "monitorIds": []any{mon}, "startsAt": time.Now(), "endsAt": time.Now().Add(time.Hour), "reason": reason}, true)
+		return fmt.Sprint(w["id"])
+	}
+	id = window("cabling")
+	c.do("DELETE", "/api/v1/maintenance/"+id, nil, true)
+	old = entries("maintenance:" + id)
+	time.Sleep(2 * time.Millisecond)
+	if again := window("painting"); again != id {
+		t.Fatalf("setup: number %s, not %s", again, id)
+	}
+	refused("maintenance", 2, old, func() string { return fmt.Sprint(a.list("list_maintenance", nil)) })
+
+	// Its own changes are still undone, one after another.
+	time.Sleep(2 * time.Millisecond)
+	c.do("DELETE", "/api/v1/maintenance/"+id, nil, true)
+	undoAudit(t, c, lastAudit(t, c, "maintenance.delete"))
+	for _, e := range entries("maintenance:" + id) {
+		if e["action"] != "maintenance.delete" {
+			undoAudit(t, c, e)
+			break
+		}
+	}
+	if left := a.list("list_maintenance", nil); len(left) != 0 {
+		t.Errorf("windows left: %v", left)
+	}
+}
+
+func TestDeletionsTheDatabaseRefuses(t *testing.T) {
+	c := newServer(t)
+	c.setup()
+	a := newAssistant(c)
+	c.do("POST", "/api/v1/apikeys", map[string]any{"name": "probe", "scopes": []string{"read"}}, true)
+	svc := a.do("create_service", map[string]any{"name": "Films", "url": "https://films.example.com", "createMonitor": true})
+	for _, table := range []string{"api_keys", "services"} {
+		a.exec(`CREATE TRIGGER full_` + table + ` BEFORE DELETE ON ` + table + ` BEGIN SELECT RAISE(ABORT,'disk full'); END`)
+	}
+	var key int
+	c.srv.Store.DB.QueryRow(`SELECT max(id) FROM api_keys WHERE name='probe'`).Scan(&key)
+	for _, path := range []string{fmt.Sprintf("/api/v1/apikeys/%d", key), fmt.Sprintf("/api/v1/services/%v", svc["id"])} {
+		if resp, _ := c.do("DELETE", path, nil, true); resp.StatusCode != 500 {
+			t.Errorf("%s: %d", path, resp.StatusCode)
+		}
+	}
+	if !a.exists(svc["monitorId"]) {
+		t.Error("the service stays and lost its monitor")
+	}
+	_, list := c.doList("GET", "/api/v1/audit?limit=50")
+	for _, e := range list {
+		if e["action"] == "apikey.delete" || e["action"] == "service.delete" {
+			t.Errorf("in the log and not done: %v", e)
+		}
+	}
+}

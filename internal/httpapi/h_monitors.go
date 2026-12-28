@@ -390,7 +390,7 @@ func (s *Server) maintenanceDelete(w http.ResponseWriter, r *http.Request, c *re
 		return
 	}
 	s.Audit.Record(r.Context(), c.actor(), "maintenance.delete", fmt.Sprintf("maintenance:%d", id), fmt.Sprintf("Maintenance window “%s” removed", prev.Name),
-		audit.NewUndo("maintenance.restore", prev))
+		audit.NewUndo("maintenance.restore", windowSnap{prev, prev.CreatedAt}))
 	w.WriteHeader(204)
 }
 
