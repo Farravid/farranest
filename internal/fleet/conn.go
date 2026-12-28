@@ -467,7 +467,8 @@ func (f *Fleet) attach(ctx context.Context, id int64, p Peer, inv agentproto.Inv
 		if c, ok := p.(*conn); ok {
 			prev, m.conn = m.conn, c
 		}
-		m.peer, m.byeAt, m.lastSeen = p, time.Time{}, f.clock()
+		f.heardLocked(ctx, m, f.clock())
+		m.peer = p
 		old = f.applyInventoryLocked(m, inv)
 		name = m.name
 		f.saveLocked(ctx, m)
@@ -585,7 +586,7 @@ func (f *Fleet) onMessage(ctx context.Context, c *conn, m agentproto.Message) {
 			if ms := f.ms[c.machine]; ms != nil {
 				addrs, gw := ms.addrs, ms.gateway
 				old = f.applyInventoryLocked(ms, inv)
-				ms.lastSeen = f.clock()
+				f.heardLocked(ctx, ms, f.clock())
 				// The map merges a scanned device into its machine by these
 				// addresses: keep them across a restart of Farranest.
 				moved := gw != ms.gateway || !slices.Equal(addrs, ms.addrs)
@@ -807,7 +808,7 @@ func (f *Fleet) Approve(ctx context.Context, id int64, fingerprint string) error
 		f.mu.Unlock()
 		return ErrMachineChanged
 	}
-	m.approval, m.status = "approved", "off"
+	m.approval, m.status, m.statusSince = "approved", "off", f.clock()
 	f.saveLocked(ctx, m)
 	name := m.name
 	f.mu.Unlock()
