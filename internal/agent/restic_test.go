@@ -147,7 +147,7 @@ func TestResticCommands(t *testing.T) {
 	}
 	r := f.runs[0]
 	argv := strings.Join(unitArgv(r), " ")
-	if argv != "/usr/bin/flock -w 900 /run/lock/restic-cloud.lock /usr/bin/restic -o rclone.connections=2 snapshots --json --no-lock" {
+	if argv != "/usr/bin/flock -w 900 -E 75 /run/lock/restic-cloud.lock /usr/bin/restic -o rclone.connections=2 snapshots --json --no-lock" {
 		t.Fatalf("argv: %s", argv)
 	}
 	env := strings.Join(r.Env, " ")
@@ -159,13 +159,27 @@ func TestResticCommands(t *testing.T) {
 	}
 
 	// A check that finds problems answers OK=false; with Unlock, unlock goes first.
-	f.failOn = "check"
+	f.failOn, f.fail = "check", &unitError{Err: errors.New("restic failed: Fatal: repository contains errors"), Exit: 1}
 	c, err := rs.Check(ctx, agentproto.ResticArgs{Repo: repo, Unlock: true})
 	if err != nil || c.OK || !c.Unlocked || !strings.Contains(c.Output, "repository contains errors") {
 		t.Fatalf("check: %+v %v", c, err)
 	}
 	if n := len(f.runs); firstArg(f.runs[n-2].Args) != "unlock" || strings.Contains(strings.Join(f.runs[n-2].Args, " "), "remove-all") {
 		t.Fatalf("unlock before check, only stale locks: %v", f.runs[n-2].Args)
+	}
+
+	// A check that could not look is an error, not a damaged repository.
+	for _, fail := range []error{
+		&unitError{Err: errors.New("repository is already locked"), Exit: 11},
+		&unitError{Err: errors.New("wrong password"), Exit: exitWrongKey},
+		&unitError{Err: errors.New("no output"), Exit: exitLockBusy},
+		&unitError{Err: errors.New("killed"), Exit: -1},
+		errors.New("could not start restic as root"),
+	} {
+		f.fail = fail
+		if _, err := rs.Check(ctx, agentproto.ResticArgs{Repo: repo}); err == nil {
+			t.Errorf("check that ended with %v: no error", fail)
+		}
 	}
 
 	// Restore: only what is asked for, only into a new folder under RestoreDir.
