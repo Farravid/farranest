@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -442,6 +443,47 @@ func TestPlanWithCopies(t *testing.T) {
 			t.Fatalf("%s: %+v", j.Title, j.Places)
 		}
 	}
+}
+
+// The monitor of a copy reads the runs of its plan while the daily pruning
+// replaces them. Only go test -race sees it.
+func TestProbeOfACopyWhilePruning(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "mini", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "pl", LastSeen: c.now()})
+	f.AttachPeer(ctx, id, nil)
+	f.Ingest(ctx, id, metricsAt(c.now(), 10))
+	def, _ := json.Marshal(agentproto.TaskDef{Name: "docs", Kind: "backup", Plan: &agentproto.BackupPlan{Repo: 1, CopyTo: []agentproto.PlanCopy{{Repo: 2}}}})
+	if _, err := f.DB.ExecContext(ctx, `INSERT INTO tasks(machine_id,name,def,version,updated_by,updated_at) VALUES(?,?,?,1,'t',1)`, id, "docs", string(def)); err != nil {
+		t.Fatal(err)
+	}
+	start := c.now().Add(-time.Hour).UnixMilli()
+	runs := []agentproto.JobRun{{ID: "a", Start: start, End: start + 1000, Result: "ok"}}
+	copyTask := CopyTaskName("docs", 2)
+	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{
+		{ID: "task:docs", Task: "docs", Kind: "backup", Schedule: "*-*-* 23:40", Runs: runs},
+		{ID: "task:" + copyTask, Task: copyTask, Kind: "backup", Schedule: "manual", Runs: runs},
+	}})
+	var cfg uptime.Config
+	for _, j := range f.Jobs("backup") {
+		if j.Task == copyTask {
+			cfg = uptime.Config{MachineID: id, Target: strconv.FormatInt(j.ID, 10)}
+		}
+	}
+	if o := f.probeJob(cfg); o.Outcome == uptime.OutcomeInconclusive {
+		t.Fatalf("the job is not judged: %s", o.Message)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 50 {
+			f.pruneJobs(ctx)
+		}
+	}()
+	for range 50 {
+		f.probeJob(cfg)
+	}
+	<-done
 }
 
 func TestCopyObservation(t *testing.T) {

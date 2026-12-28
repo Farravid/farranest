@@ -346,17 +346,18 @@ func (f *Fleet) probeJob(cfg uptime.Config) uptime.Observation {
 	m := f.ms[cfg.MachineID]
 	raw := ""
 	var job *agentproto.Job
-	var others []*jobState
+	var others []agentproto.Job
 	var dbID int64
 	var upSince time.Time
 	if m != nil {
 		raw, upSince = f.rawLocked(m, now), m.statusSince
-		others = append(others, m.jobs...)
 		for _, j := range m.jobs {
+			// Copies: pruneJobs replaces the runs once the lock is released.
+			o := j.Job
+			o.Runs = slices.Clone(j.Runs)
+			others = append(others, o)
 			if strconv.FormatInt(j.dbID, 10) == cfg.Target && !j.gone(m) && !j.pastCut {
-				c := j.Job
-				c.Runs = append([]agentproto.JobRun(nil), j.Runs...)
-				job, dbID, upSince = &c, j.dbID, later(upSince, j.back)
+				job, dbID, upSince = &o, j.dbID, later(upSince, j.back)
 			}
 		}
 	}
