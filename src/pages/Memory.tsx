@@ -6,10 +6,9 @@ import type { LearnedSkill, Monitor, Note } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, Field, Skeleton } from '../components/ui'
 import { useI18n, type T } from '../i18n'
+import { NOTE_MAX, noteDraft } from '../lib/noteDraft'
 import { Link } from '../lib/router'
 import { Block, SectionHead } from './settingsKit'
-
-const MAX = 600
 
 const parts = (n: Note, t: T): [string, string][] =>
   n.text
@@ -21,7 +20,7 @@ const parts = (n: Note, t: T): [string, string][] =>
         [t('memory.checked'), n.checked],
       ] as [string, string][]).filter(([, v]) => v)
 
-const words = (n: Note, t: T) => n.text || [[t('memory.symptom'), n.symptom], ...parts(n, t)].map(([k, v]) => `${k}: ${v}`).join('\n')
+const words = (n: Note, t: T) => n.text || noteDraft([[t('memory.symptom'), n.symptom], ...parts(n, t)])
 
 const message = (x: unknown, t: T) => (x instanceof ApiError && x.message !== x.code ? x.message : t('error.generic.title'))
 
@@ -66,7 +65,7 @@ function NoteForm({ note, onDone }: { note?: Note; onDone: () => void }) {
         </Field>
       )}
       <Field label={t('memory.text')} hint={t('memory.textHint')}>
-        {(id, h) => <textarea id={id} aria-describedby={h} className="textarea" value={text} onChange={(e) => setText(e.target.value)} maxLength={MAX} rows={note ? 7 : 3} required />}
+        {(id, h) => <textarea id={id} aria-describedby={h} className="textarea" value={text} onChange={(e) => setText(e.target.value)} maxLength={NOTE_MAX} rows={note ? 7 : 3} required />}
       </Field>
       {err && (
         <div className="callout" data-tone="error" role="alert">
@@ -226,6 +225,7 @@ export function MemorySection() {
           {proposed.map(row)}
         </Block>
       )}
+      {learned.error && <ErrorState error={learned.error} onRetry={learned.reload} />}
       {!!learned.data?.length && (
         <Block title={t('memory.learned')} hint={t('memory.learnedHint')}>
           {learned.data.map((s) => (

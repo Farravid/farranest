@@ -997,13 +997,13 @@ const noteOf = (id: number, monitor: string, n: Partial<Note>, ago: number): Not
   return { id, monitorId: monitors.find((m) => m.name === monitor)?.id ?? 1, monitorName: monitor, symptom: '', cause: '', proof: '', fix: '', checked: '', text: '', origin: 'agent', state: 'active', incidentId: null, createdAt: at, updatedAt: at, usedAt: null, uses: 0, ...n }
 }
 let notes = [
-  noteOf(1, 'Nextcloud', { symptom: 'It does not answer in time', cause: 'Its database had no free connections', fix: 'A person did: Unit “nextcloud-db.service” restarted', checked: 'The incident ended 4 min later', state: 'proposed', incidentId: 2 }, HOUR),
+  noteOf(1, 'Nextcloud', { symptom: 'It does not answer in time', cause: 'Its database had no free connections', fix: 'A person did: Restarted nextcloud-db.service', checked: 'The incident ended 4 min later', state: 'proposed', incidentId: 2 }, HOUR),
   noteOf(2, 'Radarr', { symptom: 'It refuses the connection', cause: 'gluetun lost the VPN and left its clients without network', proof: 'healthcheck failed, restarting VPN', fix: 'Restarted gluetun', checked: 'Farranest checked that it worked, 5 min later', incidentId: 3, usedAt: iso(now() - 7 * MIN), uses: 3 }, 6 * DAY),
   noteOf(3, 'Caddy', { symptom: 'It restarts in a loop', cause: 'The Caddyfile had a syntax error', fix: 'Restarted caddy', checked: 'Farranest checked that it worked, 5 min later', state: 'doubtful', incidentId: 5, usedAt: iso(now() - 6 * HOUR), uses: 1 }, 9 * DAY),
   noteOf(4, 'Paperless-ngx', { text: "It takes 3 minutes to start: don't restart it again before that", origin: 'person', usedAt: iso(now() - 21 * MIN), uses: 2 }, 20 * DAY),
 ]
 let learnedSkills: LearnedSkill[] = [
-  { name: 'learned-refused-restart-gluetun', monitors: ['Radarr', 'Sonarr', 'qBittorrent'], text: '---\nname: learned-refused-restart-gluetun\ndescription: "It refuses the connection. What fixed it on 3 monitors."\n---\n\n1. Check that the symptom is the same.\n2. Restart gluetun.\n3. Check the app again.\n' },
+  { name: 'learned-unhealthy-restart', monitors: ['Immich', 'Jellyfin', 'Navidrome'], text: '---\nname: learned-unhealthy-restart\ndescription: "Its healthcheck fails: what fixed it on 3 resources of this homelab."\n---\n\nSymptom: Its healthcheck fails.\n\n1. Diagnose the incident first. Done when you have read what fails and what it depends on.\n2. If what it depends on is down, fix that one and leave this alone.\n3. If not, the fix that worked here before is to restart its container (run_runbook with "restart").\n4. If it was already done in this incident, do not repeat it: write the case for a person.\n' },
 ]
 const noteWrite = (id: number, action: string, done: string, change: (n: Note) => Note | null) => {
   const n = notes.find((x) => x.id === id) ?? fail(404, 'not_found', 'There is no note with that id')
