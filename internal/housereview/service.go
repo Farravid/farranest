@@ -381,7 +381,7 @@ func (s *Service) tell(ctx context.Context, now time.Time) {
 		switch {
 		case i < maxTold:
 			line := "• " + tr("%s", f.Title)
-			if f.Why != "" {
+			if f.Why != "" && !f.command { // the agent's words may repeat the command
 				line += ". " + clip(f.Why, 200)
 			}
 			if f.Action != "" {

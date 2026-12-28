@@ -46,6 +46,22 @@ type NotNow struct{ Msg string }
 
 func (e NotNow) Error() string { return e.Msg }
 
+type cardKey struct{}
+
+type shownCard struct{ sha256, seen string }
+
+// WithCard says which card the person who approves had in view. Without the one
+// of its proposal, no command is approved.
+func WithCard(ctx context.Context, sha256, seen string) context.Context {
+	return context.WithValue(ctx, cardKey{}, shownCard{sha256, seen})
+}
+
+func sawCard(ctx context.Context, a *Action) bool {
+	var in commandParams
+	got, ok := ctx.Value(cardKey{}).(shownCard)
+	return ok && a.param(&in) == nil && in.SHA256 != "" && in.Seen != "" && got == shownCard{in.SHA256, in.Seen}
+}
+
 func applyCommand(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
 	var in commandParams
 	if a.param(&in) != nil || in.Command == "" || in.MachineID == 0 {
@@ -59,6 +75,11 @@ func applyCommand(ctx context.Context, p *Pilot, a *Action) (any, string, error)
 		ExitCode *int   `json:"exitCode"`
 	}
 	if err := p.call(ctx, []string{"admin"}, "POST", in.path(), in.body(), h, &ran); err != nil {
+		// These answers come before anything is sent to the machine.
+		var refused *apiError
+		if errors.As(err, &refused) && (refused.Code == "busy" || refused.Code == "read_only" || refused.Code == "commands_off") {
+			return nil, "", NotNow{refused.Msg}
+		}
 		return nil, "", err
 	}
 	switch ran.State {

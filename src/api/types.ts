@@ -744,6 +744,8 @@ export interface ReviewItem {
   /** A decision on it is being carried out (decidedBy decided it): no buttons, not counted as waiting. */
   deciding?: boolean
   decidedBy?: string
+  /** Approving it runs a command: only from its card, with the whole command in view. */
+  command?: boolean
 }
 
 export interface MetricSeries {
@@ -1541,7 +1543,7 @@ export interface PilotCommand {
   why: string
   command: string
   /** null when it can't be run now: refused says why. */
-  card: ChatCommand | null
+  card: (ChatCommand & { seen: string }) | null
   refused: string
 }
 

@@ -174,8 +174,8 @@ func TestCommand(t *testing.T) {
 				if waits < 0 {
 					t.Fatal("no command waits")
 				}
-				review := w.rows(fmt.Sprintf(`SELECT review_id FROM pilot_actions WHERE id=%d`, w.actions()[waits].ID))[0]["review_id"]
-				w.call("POST", fmt.Sprintf("review/%v/approve", review), nil, nil)
+				p := w.rows(fmt.Sprintf(`SELECT review_id, json_extract(params,'$.sha256') AS sha256, json_extract(params,'$.seen') AS seen FROM pilot_actions WHERE id=%d`, w.actions()[waits].ID))[0]
+				w.call("POST", fmt.Sprintf("review/%v/approve", p["review_id"]), map[string]any{"sha256": p["sha256"], "seen": p["seen"]}, nil)
 				if st := w.state(); st[cache] != "" || st[originals] == "" || !w.holds(patience) {
 					t.Errorf("approved, it does not fix it: originals %q, cache %q, answers %v, action %v, command %v", st[originals], st[cache], w.answers(),
 						w.rows(fmt.Sprintf(`SELECT state, note, result FROM pilot_actions WHERE id=%d`, w.actions()[waits].ID)), w.rows(`SELECT state, exit_code FROM commands`))

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/fleet"
@@ -81,6 +82,10 @@ func (s *Server) commandInput(w http.ResponseWriter, r *http.Request) (in comman
 	}
 	if err := agentproto.CheckCommand(in.Command); err != nil {
 		writeErr(w, 400, "bad_command", err.Error())
+		return in, m, id, false
+	}
+	if n := utf8.RuneCountInString(strings.TrimSpace(commandWhy(in.Why))); n == 0 || n > agentproto.CommandWhyMax {
+		writeErr(w, 400, "bad_command", fmt.Sprintf("Say what the command is for, in %d characters at most", agentproto.CommandWhyMax))
 		return in, m, id, false
 	}
 	// It would be kept in the chat, the audit log and the AI provider. And with

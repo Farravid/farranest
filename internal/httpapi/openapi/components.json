@@ -2869,6 +2869,24 @@
       "deciding": {
         "type": "boolean",
         "description": "Open, but a decision on it is being carried out: not waiting for anyone."
+      },
+      "command": {
+        "type": "boolean",
+        "description": "Approving it runs a command on a machine, and takes the sha256 and the seen of its card."
+      }
+    }
+  },
+  "ReviewDecideInput": {
+    "type": "object",
+    "description": "Only to approve a command. Everything else is decided without a body.",
+    "properties": {
+      "sha256": {
+        "type": "string",
+        "description": "the one of the card shown to the person"
+      },
+      "seen": {
+        "type": "string",
+        "description": "the one of the card shown to the person"
       }
     }
   },
@@ -9822,7 +9840,8 @@
   "CommandInput": {
     "type": "object",
     "required": [
-      "command"
+      "command",
+      "why"
     ],
     "properties": {
       "command": {
@@ -9839,7 +9858,7 @@
       },
       "why": {
         "type": "string",
-        "description": "what it is for, in the words of whoever asks"
+        "description": "what it is for, in the words of whoever asks: up to 500 characters"
       }
     }
   },

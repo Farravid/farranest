@@ -46,6 +46,7 @@ type Finding struct {
 	NeedsScope string `json:"needsScope,omitempty"`
 
 	notifiedLevel int
+	command       bool // Action runs one
 }
 
 func (f Finding) id() string { return identity(f.Kind, f.Resource, f.Pattern) }
@@ -111,7 +112,8 @@ func (s Store) state(ctx context.Context) (st state) {
 
 func (s Store) setState(ctx context.Context, st state) error { return s.S.PutJSON(ctx, stateKey, st) }
 
-const columns = `id,kind,resource,pattern,base,machine_id,name,link,level,title,detail,proof,probe,verdict,why,todo,action,coalesce(action_id,0),first_seen,last_seen,notified_at,notified_level,known_at,known_by,ended_at`
+const columns = `id,kind,resource,pattern,base,machine_id,name,link,level,title,detail,proof,probe,verdict,why,todo,action,coalesce(action_id,0),first_seen,last_seen,notified_at,notified_level,known_at,known_by,ended_at,
+	EXISTS(SELECT 1 FROM pilot_actions a WHERE a.id=house_findings.action_id AND a.action='command.run')`
 
 func (s Store) list(ctx context.Context, where string, args ...any) ([]Finding, error) {
 	rows, err := s.S.DB.QueryContext(ctx, `SELECT `+columns+` FROM house_findings WHERE `+where, args...)
@@ -125,7 +127,7 @@ func (s Store) list(ctx context.Context, where string, args ...any) ([]Finding, 
 		var first, last int64
 		var told, known, ended sql.NullInt64
 		if err := rows.Scan(&f.ID, &f.Kind, &f.Resource, &f.Pattern, &f.Base, &f.MachineID, &f.Name, &f.Link, &f.Level, &f.Title, &f.Detail, &f.Proof, &f.Probe, &f.Verdict, &f.Why, &f.Todo,
-			&f.Action, &f.ActionID, &first, &last, &told, &f.notifiedLevel, &known, &f.KnownBy, &ended); err != nil {
+			&f.Action, &f.ActionID, &first, &last, &told, &f.notifiedLevel, &known, &f.KnownBy, &ended, &f.command); err != nil {
 			return nil, err
 		}
 		f.FirstSeen, f.LastSeen = time.UnixMilli(first), time.UnixMilli(last)

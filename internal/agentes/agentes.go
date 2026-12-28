@@ -15,6 +15,7 @@
 package agentes
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,7 @@ import (
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilotgate"
+	"github.com/farravid/farranest/internal/redact"
 	"github.com/farravid/farranest/internal/settings"
 )
 
@@ -374,10 +376,49 @@ func (l *loop) End(_ context.Context, m llm.Msg, _ error) {
 	}
 }
 
+// keptArgs is what the activity keeps of a call's arguments: anyone who may read
+// logs reads it.
+func keptArgs(tool string, raw json.RawMessage) string {
+	if tool == "run_command" {
+		return string(mcp.HideCommand(raw))
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	var v any
+	if d.Decode(&v) != nil {
+		return redact.Text(string(raw))
+	}
+	hid := false
+	v = hideSecrets(v, &hid)
+	if !hid {
+		return string(raw)
+	}
+	b, _ := json.Marshal(v)
+	return string(b)
+}
+
+func hideSecrets(v any, hid *bool) any {
+	switch x := v.(type) {
+	case string:
+		s := redact.Text(x)
+		*hid = *hid || s != x
+		return s
+	case []any:
+		for i := range x {
+			x[i] = hideSecrets(x[i], hid)
+		}
+	case map[string]any:
+		for k := range x {
+			x[k] = hideSecrets(x[k], hid)
+		}
+	}
+	return v
+}
+
 func (l *loop) Do(ctx context.Context, calls []llm.ToolCall) (results []llm.Msg, wait bool) {
 	for _, tc := range calls {
 		res := l.call(ctx, &tc)
-		l.steps = append(l.steps, perfiles.Step{Tool: tc.Name, Args: string(tc.Args), Result: res})
+		l.steps = append(l.steps, perfiles.Step{Tool: tc.Name, Args: keptArgs(tc.Name, tc.Args), Result: res})
 		results = append(results, llm.Msg{Role: "tool", CallID: tc.ID, Name: tc.Name, Text: res, Kept: l.effects[tc.Name], Failed: l.uses[len(l.uses)-1].Note != ""})
 	}
 	return results, false

@@ -13,6 +13,7 @@ import { useI18n, type Key } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { REVIEW_KEYS } from '../lib/eventKeys'
 import { removedLink } from '../lib/ignored'
+import { approvalBody, type CardProof } from '../lib/reviewApproval'
 import { useSession } from '../session'
 import { ChangeBadge, shortDigest } from './Updates'
 import { useSavePilot } from './Pilot'
@@ -274,12 +275,7 @@ export function WaitingForYou({ focus }: { focus?: number }) {
   const [all, setAll] = useState(false)
   // The pilot's name for a device goes inside that device's «Is this yours?» card, not in a card of its own.
   const naming = useQuery<PilotAction[]>(decisions.some((r) => r.resource === 'pilot') ? '/pilot/actions?state=awaiting&action=devices.name' : null)
-  // Without knowing which ones are commands, none of the pilot's can be approved.
-  const hasPilot = decisions.some((r) => r.resource === 'pilot')
-  const waiting = useQuery<PilotAction[]>(hasPilot ? '/pilot/actions?state=awaiting&action=command.run' : null)
-  const running = useQuery<PilotAction[]>(hasPilot ? '/pilot/actions?state=applying&action=command.run' : null)
-  const known = !!waiting.data && !!running.data
-  const isCommand = (r: ReviewItem) => r.resource === 'pilot' && [...(waiting.data ?? []), ...(running.data ?? [])].some((a) => a.id === Number(r.resourceId))
+  const [reread, setReread] = useState(0)
   const nameFor = new Map<string, ReviewItem>()
   for (const a of naming.data ?? []) {
     const r = decisions.find((d) => d.resource === 'pilot' && Number(d.resourceId) === a.id)
@@ -314,16 +310,18 @@ export function WaitingForYou({ focus }: { focus?: number }) {
   }, [askedId, gone])
   const shown = all ? cards : cards.slice(0, 3)
 
-  const decide = async (r: ReviewItem, verb: 'ack' | 'undo' | 'approve' | 'reject') => {
+  const decide = async (r: ReviewItem, verb: 'ack' | 'undo' | 'approve' | 'reject', card?: CardProof) => {
+    const body = verb === 'approve' ? approvalBody(r, card) : undefined
+    if (body === null) return
     if (verb === 'approve' && r.resource === 'action') {
       const ok = await confirm({ title: t('approvals.approveTitle'), body: t('approvals.approveBodyShort', { action: r.summary }), action: t('approvals.approveAction'), danger: true })
       if (!ok) return
     }
-    const command = isCommand(r)
+    const command = r.command
     setBusy(true)
     try {
       if (command && verb === 'approve') window.setTimeout(() => invalidate('/review'), 1500) // shows the button that stops it
-      await api.post(`/review/${r.id}/${verb}`)
+      await api.post(`/review/${r.id}/${verb}`, body)
       REVIEW_KEYS.forEach((k) => invalidate(k))
       if (focus !== undefined) navigate('/', true)
       if (verb === 'undo') {
@@ -339,6 +337,7 @@ export function WaitingForYou({ focus }: { focus?: number }) {
       if (command && !(e instanceof ApiError && e.status >= 400 && e.status < 500)) return REVIEW_KEYS.forEach((k) => invalidate(k))
       if ((e as ApiError).status === 409) {
         invalidate('/review')
+        setReread((n) => n + 1)
         const changed = (e as ApiError).code === 'machine_changed'
         if (changed) invalidate('/machines')
         toast(changed ? { text: t('machines.changed', { name: r.title }), tone: 'error' } : { text: r.resource === 'pilot' ? (e as ApiError).message : t('review.alreadyDecided', { name: r.title }) })
@@ -374,7 +373,6 @@ export function WaitingForYou({ focus }: { focus?: number }) {
                 {shown.map((r) => {
                   const approval = r.resource === 'action' ? approvals.data?.find((a) => a.id === Number(r.resourceId)) : undefined
                   const name = r.resource === 'device' ? nameFor.get(String(r.resourceId)) : undefined
-                  const command = isCommand(r)
                   return (
                     <li key={r.id} className="well" ref={r === asked ? card : undefined} data-asked={r === asked || undefined}>
                       <p className="ov-dec__meta">
@@ -388,7 +386,7 @@ export function WaitingForYou({ focus }: { focus?: number }) {
                         )}
                       </p>
                       <p className="ov-strong">{r.resource === 'device' ? <Link to={`/infrastructure/network/${encodeURIComponent(String(r.resourceId))}`}>{r.title}</Link> : r.title}</p>
-                      {!command && <p className="ov-dec__sum">
+                      {!r.command && <p className="ov-dec__sum">
                         {r.resource === 'action' && <span style={{ color: 'var(--down)' }}>{t('review.destructive')} · </span>}
                         {r.summary}
                       </p>}
@@ -405,13 +403,13 @@ export function WaitingForYou({ focus }: { focus?: number }) {
                           </pre>
                         </details>
                       )}
-                      {command ? (
+                      {r.command ? (
                         isAdmin ? (
-                          <ProposedCommand id={Number(r.resourceId)} deciding={r.deciding ? (r.decidedBy ?? '') : undefined} busy={busy} decide={(verb) => void decide(r, verb)} />
+                          <ProposedCommand key={reread} id={Number(r.resourceId)} deciding={r.deciding ? (r.decidedBy ?? '') : undefined} busy={busy} decide={(verb, card) => void decide(r, verb, card)} />
                         ) : (
                           <p className="ov-dec__sum">{t('pcmd.admin')}</p>
                         )
-                      ) : r.resource === 'pilot' && !known ? null : r.deciding ? (
+                      ) : r.deciding ? (
                         <p className="ov-dec__busy" role="status">
                           <Loader2 className="spin" size={14} aria-hidden="true" /> {t('review.deciding', { who: r.decidedBy ?? '' })}
                         </p>

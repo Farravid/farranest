@@ -269,7 +269,7 @@ func (s *Server) fleetRoutes() []Route {
 		r("POST", "/containers/{id}/files/content", "Containers", "containerFileEdit", "Replaces a text in one of those files, has the app take it and checks it: if the app does not work, the file goes back as it was", "admin").acts().with(s.containerFileEdit).remediation().io("AppEditInput", "AppEdit"),
 		r("POST", "/containers/{id}/{action}", "Containers", "containerAction", "Starts, stops or restarts a container (action: start, stop, restart)", "restart").acts().with(s.containerAction).remediation().io("", "ContainerActionResult"),
 		r("GET", "/review", "Overview", "reviewList", "What Farranest added on its own and what waits for approval", "read").with(s.reviewList).io("", "[]ReviewItem"),
-		r("POST", "/review/{id}/{verb}", "Overview", "reviewDecide", "Decides on a summary item (verb: ack, undo, approve, reject; approve and reject only with a person's session)", "admin").with(s.reviewDecide).io("", "Object"),
+		r("POST", "/review/{id}/{verb}", "Overview", "reviewDecide", "Decides on a summary item (verb: ack, undo, approve, reject; approve and reject only with a person's session). Approving a command takes the sha256 and the seen of its card: without them, or with others, the answer is 409 not_now and nothing runs", "admin").with(s.reviewDecide).io("ReviewDecideInput", "Object"),
 	}
 }
 

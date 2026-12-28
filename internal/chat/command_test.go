@@ -103,9 +103,16 @@ func TestCommandThatCannotBeShown(t *testing.T) {
 		admin := sam
 		admin.Scopes = []string{"read", "logs", "admin"}
 		conv, _ := e.svc.Create(t.Context(), admin.UserID, "")
-		e.prov.steps = []func(llm.Request) llm.Msg{calls(tc("c1", "run_command", `{"machineId":1,"command":"id","why":"x"}`))}
-		if rec := e.send(t, admin, conv.ID, "Go"); len(rec.find("confirm")) != 0 {
+		e.prov.steps = []func(llm.Request) llm.Msg{calls(tc("c1", "run_command", `{"machineId":1,"command":"echo not-shown","why":"to echo not-shown"}`))}
+		rec := e.send(t, admin, conv.ID, "Go")
+		if len(rec.find("confirm")) != 0 {
 			t.Errorf("%s: it asked anyway", name)
+		}
+		// It may be refused for the password it carries.
+		var kept int
+		e.svc.DB.QueryRow(`SELECT count(*) FROM chat_messages WHERE calls LIKE '%not-shown%' OR text LIKE '%not-shown%'`).Scan(&kept)
+		if kept != 0 || strings.Contains(string(mustJSON(rec.find("tool"))), "not-shown") {
+			t.Errorf("%s: the command stays in the conversation", name)
 		}
 	}
 }

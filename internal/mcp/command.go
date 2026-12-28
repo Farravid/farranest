@@ -10,7 +10,7 @@ var commandTool = tool{Name: "run_command", Title: "Run a command", Scopes: admi
 	Description: "Runs one shell command as root on a machine, only after a person approves that exact text on a card. For what no other tool does: look with the reading tools first, and prefer restart_unit, restart_container or edit_app_config when one of them is enough. Its machine must allow it (its field commands is ready). It has no terminal and no input, it is stopped after 5 minutes, and its output is cut at 64 KiB. Write one plain command, without passwords or other secrets.",
 	Params: []param{pMachine(true),
 		{Name: "command", Type: "string", Desc: "The command, for sh. A person has to read it whole: keep it short.", Required: true, MaxLen: agentproto.CommandMax},
-		{Name: "why", Type: "string", Desc: "What it is for and what it changes, in one or two sentences, for the person who decides.", Required: true, MaxLen: 500},
+		{Name: "why", Type: "string", Desc: "What it is for and what it changes, in one or two sentences, for the person who decides.", Required: true, MaxLen: agentproto.CommandWhyMax},
 		{Name: "sha256", Type: "string", Internal: true}, {Name: "seen", Type: "string", Internal: true}},
 	Untrusted: []string{"$.output", "$.machine"},
 	Build: func(a args) call {
@@ -19,6 +19,23 @@ var commandTool = tool{Name: "run_command", Title: "Run a command", Scopes: admi
 
 func commandBody(a args) map[string]any {
 	return map[string]any{"command": a.str("command"), "why": a.str("why"), "sha256": a.str("sha256"), "seen": a.str("seen")}
+}
+
+// HideCommand is what is kept of a call whose command no card shows. It may be
+// one refused for carrying a password, and more people read an agent's activity
+// than may approve a command.
+func HideCommand(raw json.RawMessage) json.RawMessage {
+	const hidden = "(not kept: only an administrator reads it, in its proposal)"
+	var in struct {
+		MachineID json.Number `json:"machineId"`
+	}
+	json.Unmarshal(raw, &in)
+	out := map[string]any{"command": hidden, "why": hidden}
+	if in.MachineID != "" {
+		out["machineId"] = in.MachineID
+	}
+	b, _ := json.Marshal(out)
+	return b
 }
 
 // CommandCard is what Farranest itself knows of a command, for the person who decides.

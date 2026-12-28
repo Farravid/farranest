@@ -24,7 +24,7 @@ refused() {
   expect "$1: status" "$2" "$(post "$4" "$5")"
   expect "$1: reason" "$3" "$(jq -r .error "$E2E_WORK/command.json")"
 }
-command=$(jq -nc --arg c "touch $MARK" '{command: $c}')
+command=$(jq -nc --arg c "touch $MARK" '{command: $c, why: "A test."}')
 
 expect "a new install writes the permission as off" '  commands: false' "$(sudo grep '^  commands:' "$YML")"
 until_ok "a new install does not run commands" state_is disabled
@@ -60,10 +60,10 @@ echo "ok: nothing ran"
 
 # A command that an agent left proposed with nobody there. There is no model
 # here, so its proposal is written as the watchdog would.
-proposed=$(jq -nc --arg c "echo ran >>$MARK" '{command: $c}')
+proposed=$(jq -nc --arg c "echo ran >>$MARK" '{command: $c, why: "A test."}')
 expect "the card of a proposal" 200 "$(post command/preview "$proposed")"
 params=$(printf '%s\n' "$proposed" | jq -c --argjson m "$id" --slurpfile p "$E2E_WORK/command.json" \
-  '. + {machineId: $m, sha256: $p[0].sha256, seen: $p[0].seen, why: "A test."}')
+  '. + {machineId: $m, sha256: $p[0].sha256, seen: $p[0].seen}')
 data=$(docker volume ls -q | grep 'farranest-data$')
 review=$(sudo sqlite3 -bail -cmd '.timeout 10000' "$(docker volume inspect -f '{{.Mountpoint}}' "$data")/farranest.db" <<SQL
 BEGIN IMMEDIATE;
@@ -85,11 +85,17 @@ if sudo test -e "$MARK"; then
   exit 1
 fi
 approve() {
-  curl -sS -o "$E2E_WORK/approve.json" -w '%{http_code}' -X POST -b "$JAR" -H "X-Farranest-CSRF: $CSRF" "$API/review/$review/approve"
+  curl -sS -H 'Content-Type: application/json' -d "$1" -o "$E2E_WORK/approve.json" -w '%{http_code}' -X POST -b "$JAR" -H "X-Farranest-CSRF: $CSRF" "$API/review/$review/approve"
 }
-expect "an administrator approves it" '20[04]' "$(approve)" || { cat "$E2E_WORK/approve.json" >&2; exit 1; }
+expect "nor an administrator who has not seen the command" 409 "$(approve '{}')"
+if sudo test -e "$MARK"; then
+  echo "FAILED: the proposal ran without its card" >&2
+  exit 1
+fi
+card=$(printf '%s\n' "$params" | jq -c '{sha256, seen}')
+expect "an administrator approves it" '20[04]' "$(approve "$card")" || { cat "$E2E_WORK/approve.json" >&2; exit 1; }
 expect "it ran on the machine" ran "$(sudo cat "$MARK")"
-expect "it is not approved twice" '4[0-9][0-9]' "$(approve)"
+expect "it is not approved twice" '4[0-9][0-9]' "$(approve "$card")"
 expect "it ran once" 1 "$(sudo cat "$MARK" | wc -l)"
 sudo rm "$MARK"
 

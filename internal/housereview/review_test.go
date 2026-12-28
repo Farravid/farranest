@@ -29,6 +29,7 @@ type model struct {
 	aside string // kind it sets aside
 	skip  string // kind it leaves out while skips lasts
 	skips int
+	why   string // added to every reason
 	also  []also
 	act   func(c perfiles.Call) (pilotgate.Request, error)
 	req   *pilotgate.Request
@@ -49,7 +50,7 @@ func (m *model) Run(_ context.Context, c perfiles.Call) (perfiles.Reply, error) 
 		if k[2] == m.skip && m.skips >= 0 {
 			continue
 		}
-		a.Findings = append(a.Findings, verdict{Key: k[1], Tell: k[2] != m.aside, Why: "why " + k[2]})
+		a.Findings = append(a.Findings, verdict{Key: k[1], Tell: k[2] != m.aside, Why: "why " + k[2] + m.why})
 	}
 	rep := perfiles.Reply{Model: "scripted"}
 	if m.act != nil {
@@ -435,6 +436,11 @@ func TestProposesACommandOnlyOnTheMachineOfAFinding(t *testing.T) {
 	f := newFixture(t)
 	f.house.Containers[0].MemBytes, f.house.Containers[0].MemLimitBytes = p(uint64(97)), p(uint64(100))
 	asked := int64(0)
+	// The pilot's record of the action, which the fake model numbers 7.
+	if _, err := f.Store.S.DB.Exec(`INSERT INTO pilot_actions(id,action,target,title,source,mode,state,created_at) VALUES(7,'command.run','finding:1','x','agent:inventory','ask','awaiting',0)`); err != nil {
+		t.Fatal(err)
+	}
+	f.model.why = "it needs docker image prune -f"
 	f.PrepareCommand = func(_ context.Context, machine int64, command, why string) (string, string, string, string, error) {
 		asked = machine
 		return "atlas", "ab", "s1", why, nil

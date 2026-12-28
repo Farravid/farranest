@@ -11,7 +11,7 @@ test('removing something Farranest added refreshes what it ignores', () => {
 // The page can't be loaded here (no DOM), so this reads it.
 test('a decision in Review refreshes all of REVIEW_KEYS', () => {
   const page = readFileSync(new URL('../src/pages/OverviewSections.tsx', import.meta.url), 'utf8')
-  assert.match(page, /api\.post\(`\/review\/\$\{r\.id\}\/\$\{verb\}`\)\s+REVIEW_KEYS\.forEach\(\(k\) => invalidate\(k\)\)/)
+  assert.match(page, /api\.post\(`\/review\/\$\{r\.id\}\/\$\{verb\}`, body\)\s+REVIEW_KEYS\.forEach\(\(k\) => invalidate\(k\)\)/)
 })
 
 // Removing a threshold on the machine's page adds it to the ignored list.

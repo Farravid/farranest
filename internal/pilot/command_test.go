@@ -39,7 +39,7 @@ func proposed(t *testing.T) (*world, int64) {
 
 func TestCommandWaitsForAPerson(t *testing.T) {
 	w, id := proposed(t)
-	ctx := context.Background()
+	ctx := WithCard(context.Background(), "ab", "s1")
 	for _, n := range w.notified {
 		b, _ := json.Marshal(n)
 		if strings.Contains(string(b), "reset-failed") {
@@ -78,7 +78,7 @@ func TestCommandIsLookedAtAgain(t *testing.T) {
 	} {
 		w, id := proposed(t)
 		c.change(w)
-		err := w.p.approve(context.Background(), id, "alex")
+		err := w.p.approve(WithCard(context.Background(), "ab", "s1"), id, "alex")
 		if a := w.action(t, id); err == nil || a.State != c.state || w.doer.called(runPath) {
 			t.Errorf("%s: %v, %s", name, err, a.State)
 		}
@@ -92,9 +92,40 @@ func TestCommandThatWasCut(t *testing.T) {
 	for _, state := range []string{"timeout", "stopped"} {
 		w, id := proposed(t)
 		w.doer.resp[runPath] = `{"state":"` + state + `"}`
-		w.p.approve(context.Background(), id, "alex")
+		w.p.approve(WithCard(context.Background(), "ab", "s1"), id, "alex")
 		if a := w.action(t, id); a.State != "failed" || a.Result == nil || !strings.Contains(*a.Result, "stays done") {
 			t.Errorf("%s: %s %v", state, a.State, a.Result)
+		}
+	}
+}
+
+// Whoever approves had the command in view: the card says which.
+func TestCommandIsNotApprovedUnseen(t *testing.T) {
+	w, id := proposed(t)
+	bare := context.Background()
+	for name, ctx := range map[string]context.Context{"without a card": bare, "an empty card": WithCard(bare, "", ""),
+		"another command": WithCard(bare, "cd", "s1"), "another machine": WithCard(bare, "ab", "s2")} {
+		err := w.p.approve(ctx, id, "alex")
+		if a := w.action(t, id); !errors.As(err, new(NotNow)) || a.State != "awaiting" || w.doer.called(runPath) {
+			t.Errorf("%s: %v, %s", name, err, a.State)
+		}
+	}
+}
+
+// Refused before reaching the machine, the approval is not spent.
+func TestCommandThatCouldNotStartWaits(t *testing.T) {
+	for code, st := range map[string]int{"busy": 409, "read_only": 403, "commands_off": 403} {
+		w, id := proposed(t)
+		ctx := WithCard(context.Background(), "ab", "s1")
+		notices := len(w.notified)
+		w.doer.fail[runPath], w.doer.code = st, code
+		err := w.p.approve(ctx, id, "alex")
+		if a := w.action(t, id); !errors.As(err, new(NotNow)) || a.State != "awaiting" || a.Result != nil || len(w.notified) != notices {
+			t.Errorf("%s: %v, %s, %d notices", code, err, a.State, len(w.notified)-notices)
+		}
+		delete(w.doer.fail, runPath)
+		if err := w.p.approve(ctx, id, "alex"); err != nil {
+			t.Errorf("%s, again: %v", code, err)
 		}
 	}
 }

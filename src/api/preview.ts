@@ -1863,9 +1863,10 @@ for (const verb of ['start', 'stop', 'restart'] as const) {
 }
 on('GET', '/review', () => review)
 for (const verb of ['ack', 'undo', 'approve', 'reject'] as const) {
-  on('POST', `/review/{id}/${verb}`, (m) => {
+  on('POST', `/review/{id}/${verb}`, (m, b) => {
     const r = review.find((x) => x.id === +m[1]) ?? fail(404, 'not_found')
     if (r.resource === 'action' && (verb === 'approve' || verb === 'reject')) return decideApproval(Number(r.resourceId), verb === 'approve')
+    if (r.command && verb === 'approve' && (b?.sha256 !== DEMO_SHA || b?.seen !== DEMO_SEEN)) fail(409, 'not_now', 'A command is approved from its card, with the whole command in view. Reload the page and read it there')
     review = review.filter((x) => x !== r)
     if (r.resource === 'pilot' && (verb === 'approve' || verb === 'reject')) pilotDecide(Number(r.resourceId), verb === 'approve')
     if (r.resource === 'machine') {
@@ -3369,11 +3370,13 @@ pilotAdd(6 * MIN, 'runbooks.on_alert', 'incident:21', 'Restart gluetun because o
 }
 // The house review's, for its finding of the /srv disk.
 const DEMO_COMMAND = 'docker image prune --all --force --filter until=720h'
+const DEMO_SHA = sha('command').slice(7)
+const DEMO_SEEN = sha('seen').slice(7)
 const DEMO_WHY = 'The disk /srv fills up with old images: this deletes those no container uses and that are over 30 days old. Farranest has no tool that does it.'
 {
   const a = pilotAdd(7 * HOUR, 'command.run', 'finding:1', 'Run a command on atlas', 'The disk /srv of atlas will be full in 9 days', 'awaiting', { source: 'agent:review', mode: 'ask', note: 'Awaiting your approval', link: '/automation/review' })
   a.reviewId = 71
-  review.unshift({ id: 71, kind: 'approval', resource: 'pilot', resourceId: a.id, title: a.title, summary: a.reason, createdAt: a.createdAt, actorKind: 'system', undoable: false })
+  review.unshift({ id: 71, kind: 'approval', resource: 'pilot', resourceId: a.id, title: a.title, summary: a.reason, createdAt: a.createdAt, actorKind: 'system', undoable: false, command: true })
 }
 
 function pilotStatus(): PilotStatus {
@@ -3465,7 +3468,7 @@ on('POST', '/pilot/actions/{id}/command', (m): PilotCommand => {
   const mc = machines[0]
   return {
     id: a.id, state: a.state, result: a.result, machineId: mc.id, why: DEMO_WHY, command: DEMO_COMMAND, refused: '',
-    card: a.state !== 'awaiting' ? null : { machine: mc.name, hostname: 'atlas', fingerprint: mc.fingerprint ?? '', user: 'root', shown: DEMO_COMMAND, odd: false, sha256: sha('command').slice(7), handsOff: [], minutes: 5 },
+    card: a.state !== 'awaiting' ? null : { machine: mc.name, hostname: 'atlas', fingerprint: mc.fingerprint ?? '', user: 'root', shown: DEMO_COMMAND, odd: false, sha256: DEMO_SHA, handsOff: [], minutes: 5, seen: DEMO_SEEN },
   }
 })
 on('POST', '/pilot/actions/{id}/undo', (m) => {

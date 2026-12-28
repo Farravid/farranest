@@ -614,9 +614,13 @@ without an account, so its port is treated as reachable by anyone
     is locked to *ask* whatever the policy, and the endpoint looks in the database for the
     proposal, still being applied, whose approval a person gave in the last 15 minutes, for the same machine, text, digest
     and card. Approving takes an administrator's session, never a key, a tool or the button of a notice;
+  - **nobody approves one without its card in view.** The approval carries the SHA-256 of the command and the
+    digest of the card that was shown, and the hub answers 409 without running anything if they are missing or are not
+    those of the proposal. An old tab, or a page that could not load the card, has neither. If the machine is busy
+    with another command or Farranest is in read-only mode, nothing runs either and the proposal goes on waiting;
   - **who writes in a log can try to make an agent propose a command.** The log reaches the model as
     untrusted text, which lowers the risk and does not remove it. So the proposal runs nothing, the card shows
-    it whole with the model's words apart, and the notice says only the machine. What protects the machine is
+    it whole with the model's words apart, and the notice says only the machine, without the model's reason. What protects the machine is
     that a person reads the command. A proposal waits for as long as its problem lasts, and opening or approving
     it checks the problem, the machine, its name and its marks again;
   - the approval is for a text and a machine: the SHA-256 covers the machine's
@@ -633,10 +637,13 @@ without an account, so its port is treated as reachable by anyone
     agent allows 2 minutes of difference between the clocks;
   - the card shows the text whole. Invisible, control and direction characters, and letters that look
     like a sign of the shell, are written out with their code, and the card warns of them. Names and
-    the explanation go through the same. What the model says the command is for is
+    the explanation, of 500 characters at most, go through the same. What the model says the command is for is
     shown apart, as its words. **Nobody checks that the explanation is true**, nor
     whether the command is dangerous: Farranest does not judge it, and a person who
     approves without reading is not protected;
+  - the activity of the agents, which whoever may read logs can open, does not keep the command or its
+    explanation, not even of one refused for the password it carried. Secrets in the arguments of the other
+    tools are hidden there too;
   - it counts as touching every hands-off mark of the machine, and the card names them;
   - it has 5 minutes, 64 KiB of output and one slot per machine. Its whole cgroup ends with it.
     A command that asks systemd, cron or Docker to start something else leaves that running,

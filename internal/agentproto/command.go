@@ -29,6 +29,9 @@ const (
 	// CommandMax is the longest command there may be: a person has to read it
 	// whole before saying yes.
 	CommandMax = 4000
+	// CommandWhyMax is the longest reason, in characters: more would push the
+	// command out of view.
+	CommandWhyMax = 500
 	// CommandUser runs every approved command.
 	CommandUser = "root"
 )

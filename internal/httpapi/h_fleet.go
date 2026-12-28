@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path"
@@ -600,6 +601,10 @@ func (s *Server) reviewDecide(w http.ResponseWriter, r *http.Request, c *req) {
 			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "session", "message": "Only an administrator signed in on the web can approve a command"})
 			return
 		}
+		// Without a body, or with another card, the pilot refuses it.
+		var card struct{ SHA256, Seen string }
+		json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&card)
+		ctx = pilot.WithCard(ctx, card.SHA256, card.Seen)
 		// It takes minutes: closing the phone doesn't cut it halfway.
 		ctx = context.WithoutCancel(ctx)
 	}

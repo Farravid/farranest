@@ -155,6 +155,11 @@ func (h *pilotHouse) propose(machine int64) (id int64, approve, open string) {
 	return d.ID, fmt.Sprintf("/api/v1/review/%d/approve", item), fmt.Sprintf("/api/v1/pilot/actions/%d/command", d.ID)
 }
 
+// seenCard is what the web sends with a yes: which card was in view.
+func (h *pilotHouse) seenCard() map[string]any {
+	return map[string]any{"sha256": h.sha, "seen": h.seen}
+}
+
 func (h *pilotHouse) state(id int64) (s string) {
 	h.t.Helper()
 	if err := h.srv.Store.DB.QueryRow(`SELECT state FROM pilot_actions WHERE id=?`, id).Scan(&s); err != nil {
@@ -189,10 +194,10 @@ func TestOnlyAPersonApprovesAProposedCommand(t *testing.T) {
 	if r.StatusCode != 200 || out["command"] != h.cmd || out["state"] != "awaiting" || out["card"] == nil {
 		t.Fatalf("%d %v", r.StatusCode, out)
 	}
-	if r, out := h.do("POST", approve, nil, true); r.StatusCode != 200 || h.pa.count() != 1 {
+	if r, out := h.do("POST", approve, h.seenCard(), true); r.StatusCode != 200 || h.pa.count() != 1 {
 		t.Fatalf("%d %v, ran %d times", r.StatusCode, out, h.pa.count())
 	}
-	if r, _ := h.do("POST", approve, nil, true); r.StatusCode < 400 || h.pa.count() != 1 {
+	if r, _ := h.do("POST", approve, h.seenCard(), true); r.StatusCode < 400 || h.pa.count() != 1 {
 		t.Errorf("twice: %d, ran %d times", r.StatusCode, h.pa.count())
 	}
 }
@@ -209,7 +214,7 @@ func TestProposedCommandWithThePermissionOff(t *testing.T) {
 	if _, out := h.do("POST", open, nil, true); out["card"] != nil || out["refused"] == "" || out["state"] != "awaiting" {
 		t.Errorf("%v", out)
 	}
-	if r, out := h.do("POST", approve, nil, true); r.StatusCode != 409 || out["error"] != "not_now" {
+	if r, out := h.do("POST", approve, h.seenCard(), true); r.StatusCode != 409 || out["error"] != "not_now" {
 		t.Errorf("%d %v", r.StatusCode, out)
 	}
 	if s := h.state(id); s != "awaiting" {
@@ -232,13 +237,89 @@ func TestProposedCommandNoLongerNeeded(t *testing.T) {
 					t.Errorf("%s: opened, %v", name, out)
 				}
 			}
-			if r, _ := h.do("POST", approve, nil, true); r.StatusCode < 400 {
+			if r, _ := h.do("POST", approve, h.seenCard(), true); r.StatusCode < 400 {
 				t.Errorf("%s: approved", name)
 			}
 			if s := h.state(id); s != "skipped" {
 				t.Errorf("%s: %s", name, s)
 			}
 			h.nothingRan()
+		}
+	}
+}
+
+// An old page, or one whose list is late, shows no command: its yes is worth
+// nothing.
+func TestProposedCommandIsNotApprovedUnseen(t *testing.T) {
+	h := newPilotHouse(t)
+	id, approve, _ := h.propose(h.a)
+	for name, body := range map[string]map[string]any{
+		"no body":         nil,
+		"no card":         {},
+		"only its hash":   {"sha256": h.sha},
+		"another command": {"sha256": strings.Repeat("0", 64), "seen": h.seen},
+		"another machine": {"sha256": h.sha, "seen": strings.Repeat("0", 64)},
+	} {
+		if r, out := h.do("POST", approve, body, true); r.StatusCode != 409 || out["error"] != "not_now" {
+			t.Errorf("%s: %d %v", name, r.StatusCode, out)
+		}
+		if s := h.state(id); s != "awaiting" {
+			t.Fatalf("%s: %s", name, s)
+		}
+	}
+	h.nothingRan()
+
+	st, raw, err := h.srv.Do(t.Context(), pilotCaller, "GET", "/api/v1/review", nil, nil)
+	var list []struct {
+		Title   string
+		Command bool
+	}
+	if json.Unmarshal(raw, &list); err != nil || st != 200 || len(list) != 2 || !list[0].Command || list[1].Command {
+		t.Fatalf("the list does not say that it is a command: %d %v %s", st, err, raw)
+	}
+	if r, out := h.do("POST", approve, h.seenCard(), true); r.StatusCode != 200 || h.pa.count() != 1 {
+		t.Fatalf("%d %v", r.StatusCode, out)
+	}
+}
+
+// Another command runs there, or Farranest only looks: the proposal goes on
+// waiting, and can be approved later.
+func TestProposedCommandThatCouldNotStart(t *testing.T) {
+	for name, c := range map[string]struct{ begin, end func(*pilotHouse) }{
+		"busy": {func(h *pilotHouse) {
+			h.exec(`INSERT INTO commands(ref,approval,machine_id,machine,command,sha256,why,asked_by,approved_by,started_at) VALUES('r','chat:9',?,'nas-0','id','x','x','chat','sam',?)`, h.a, time.Now().UnixMilli())
+		}, func(h *pilotHouse) { h.exec(`UPDATE commands SET state='done'`) }},
+		"read only": {func(h *pilotHouse) { h.srv.Cfg.ReadOnly = true }, func(h *pilotHouse) { h.srv.Cfg.ReadOnly = false }},
+	} {
+		h := newPilotHouse(t)
+		id, approve, _ := h.propose(h.a)
+		c.begin(h)
+		if r, out := h.do("POST", approve, h.seenCard(), true); r.StatusCode != 409 || out["error"] != "not_now" {
+			t.Errorf("%s: %d %v", name, r.StatusCode, out)
+		}
+		if s := h.state(id); s != "awaiting" {
+			t.Fatalf("%s: %s", name, s)
+		}
+		h.nothingRan()
+		c.end(h)
+		if r, out := h.do("POST", approve, h.seenCard(), true); r.StatusCode != 200 || h.pa.count() != 1 {
+			t.Errorf("%s, later: %d %v", name, r.StatusCode, out)
+		}
+	}
+}
+
+// The reason goes on the card, next to the command: it is there, and short.
+func TestCommandSaysWhatItIsFor(t *testing.T) {
+	h := newShellHouse(t)
+	for name, c := range map[string]struct {
+		why  string
+		want int
+	}{
+		"none": {"", 400}, "blank": {" \n\t", 400}, "too long": {strings.Repeat("ñ", agentproto.CommandWhyMax+1), 400},
+		"the longest": {strings.Repeat("ñ", agentproto.CommandWhyMax), 200},
+	} {
+		if st, b := h.as(h.sam, h.path+"/preview", map[string]any{"command": h.cmd, "why": c.why}, nil); st != c.want {
+			t.Errorf("%s: %d %.200s", name, st, b)
 		}
 	}
 }

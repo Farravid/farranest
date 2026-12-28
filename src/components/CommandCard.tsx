@@ -5,6 +5,7 @@ import { api, ApiError } from '../api/client'
 import { invalidate } from '../api/store'
 import type { ChatCommand, PilotCommand } from '../api/types'
 import { useI18n } from '../i18n'
+import type { CardProof } from '../lib/reviewApproval'
 import { useFeedback } from './feedback'
 
 /** The whole command: what the agent says of it, apart from what Farranest has checked. */
@@ -73,7 +74,7 @@ export function StopCommand({ machine }: { machine: number }) {
 }
 
 /** A proposed command, for an administrator: opening it looks at the problem again, and without its card there is nothing to approve. */
-export function ProposedCommand({ id, deciding, busy, decide }: { id: number; deciding?: string; busy: boolean; decide: (verb: 'approve' | 'reject') => void }) {
+export function ProposedCommand({ id, deciding, busy, decide }: { id: number; deciding?: string; busy: boolean; decide: (verb: 'approve' | 'reject', card?: CardProof) => void }) {
   const { t } = useI18n()
   const { toast } = useFeedback()
   const [p, setP] = useState<PilotCommand | null>(null)
@@ -122,7 +123,7 @@ export function ProposedCommand({ id, deciding, busy, decide }: { id: number; de
       )}
       <div className="ov-dec__act">
         {p?.card ? (
-          <button className="btn btn--sm btn--danger" disabled={busy} onClick={() => decide('approve')}>
+          <button className="btn btn--sm btn--danger" disabled={busy} onClick={() => decide('approve', p.card ?? undefined)}>
             {busy ? <Loader2 className="spin" /> : <Check />} {t('chat.command.run')}
           </button>
         ) : (
