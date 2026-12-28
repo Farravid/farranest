@@ -330,21 +330,30 @@ func (s *Server) remediations(ctx context.Context, incID int64) []Remediation {
 
 // remediationsFor also gives the text of the commands to an administrator.
 func (s *Server) remediationsFor(ctx context.Context, incID int64, c *req) []Remediation {
+	return s.remediationsOf(ctx, []int64{incID}, c)[incID]
+}
+
+// remediationsOf is remediationsFor of several incidents, in one query.
+func (s *Server) remediationsOf(ctx context.Context, incIDs []int64, c *req) map[int64][]Remediation {
 	whole := c != nil && c.User != nil && c.User.Role == "admin"
-	out := []Remediation{}
-	rows, err := s.Store.DB.QueryContext(ctx, `SELECT r.at,r.actor,r.action,r.run_id,r.outcome,c.machine,c.command,CASE WHEN c.state='running' AND c.started_at<? THEN 'unknown' ELSE c.state END,c.exit_code
-		FROM incident_remediations r LEFT JOIN commands c ON c.id=r.command_id WHERE r.incident_id=? ORDER BY r.id`, time.Now().Add(-commandStale).UnixMilli(), incID)
+	out := make(map[int64][]Remediation, len(incIDs))
+	for _, id := range incIDs {
+		out[id] = []Remediation{}
+	}
+	ids, _ := json.Marshal(incIDs)
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT r.incident_id,r.at,r.actor,r.action,r.run_id,r.outcome,c.machine,c.command,CASE WHEN c.state='running' AND c.started_at<? THEN 'unknown' ELSE c.state END,c.exit_code
+		FROM incident_remediations r LEFT JOIN commands c ON c.id=r.command_id WHERE r.incident_id IN (SELECT value FROM json_each(?)) ORDER BY r.id`, time.Now().Add(-commandStale).UnixMilli(), string(ids))
 	if err != nil {
 		return out
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var x Remediation
-		var at int64
+		var inc, at int64
 		var run sql.NullInt64
 		var machine, text, state sql.NullString
 		var exit *int
-		rows.Scan(&at, &x.Actor, &x.Action, &run, &x.Outcome, &machine, &text, &state, &exit)
+		rows.Scan(&inc, &at, &x.Actor, &x.Action, &run, &x.Outcome, &machine, &text, &state, &exit)
 		if state.Valid {
 			x.Command = &RemediationCommand{Machine: machine.String, State: state.String, ExitCode: exit}
 			if whole {
@@ -356,14 +365,31 @@ func (s *Server) remediationsFor(ctx context.Context, incID int64, c *req) []Rem
 			v := run.Int64
 			x.RunID = &v
 		}
-		out = append(out, x)
+		out[inc] = append(out[inc], x)
 	}
 	return out
 }
 
 func (s *Server) escalated(ctx context.Context, incID int64) bool {
-	var one int
-	return s.Store.DB.QueryRowContext(ctx, `SELECT 1 FROM incident_escalations WHERE incident_id=?`, incID).Scan(&one) == nil
+	return s.escalatedOf(ctx, []int64{incID})[incID]
+}
+
+// escalatedOf is escalated of several incidents, in one query.
+func (s *Server) escalatedOf(ctx context.Context, incIDs []int64) map[int64]bool {
+	out := map[int64]bool{}
+	ids, _ := json.Marshal(incIDs)
+	rows, err := s.Store.DB.QueryContext(ctx, `SELECT incident_id FROM incident_escalations WHERE incident_id IN (SELECT value FROM json_each(?))`, string(ids))
+	if err != nil {
+		return out
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if rows.Scan(&id) == nil {
+			out[id] = true
+		}
+	}
+	return out
 }
 
 // commandTried writes down, in the open incident a proposal is about, the

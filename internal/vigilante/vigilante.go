@@ -1076,18 +1076,27 @@ type View struct {
 
 // For reads an incident's diagnoses, the first one first.
 func For(ctx context.Context, db *sql.DB, incidentID int64) []View {
-	out := []View{}
-	rows, err := db.QueryContext(ctx, `SELECT kind,state,at,summary,body,action,action_id,model,error,CASE WHEN state='failed' THEN retry_at END FROM incident_diagnoses WHERE incident_id=? ORDER BY kind='follow_up', at`, incidentID)
+	return ForAll(ctx, db, []int64{incidentID})[incidentID]
+}
+
+// ForAll is For of several incidents, in one query.
+func ForAll(ctx context.Context, db *sql.DB, incidentIDs []int64) map[int64][]View {
+	out := make(map[int64][]View, len(incidentIDs))
+	for _, id := range incidentIDs {
+		out[id] = []View{}
+	}
+	ids, _ := json.Marshal(incidentIDs)
+	rows, err := db.QueryContext(ctx, `SELECT incident_id,kind,state,at,summary,body,action,action_id,model,error,CASE WHEN state='failed' THEN retry_at END FROM incident_diagnoses WHERE incident_id IN (SELECT value FROM json_each(?)) ORDER BY kind='follow_up', at`, string(ids))
 	if err != nil {
 		return out
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var x View
-		var at int64
+		var inc, at int64
 		var body string
 		var action, retry sql.NullInt64
-		if rows.Scan(&x.Kind, &x.State, &at, &x.Summary, &body, &x.Action, &action, &x.Model, &x.Error, &retry) != nil {
+		if rows.Scan(&inc, &x.Kind, &x.State, &at, &x.Summary, &body, &x.Action, &action, &x.Model, &x.Error, &retry) != nil {
 			continue
 		}
 		x.At = time.UnixMilli(at)
@@ -1121,7 +1130,7 @@ func For(ctx context.Context, db *sql.DB, incidentID int64) []View {
 				}
 			}
 		}
-		out = append(out, x)
+		out[inc] = append(out[inc], x)
 	}
 	return out
 }
