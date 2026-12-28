@@ -136,7 +136,7 @@ func PickModel(models []string) string {
 // ProbeModels asks base/v1/models with a client that never uses a proxy:
 // these are servers on the person's own network.
 func ProbeModels(ctx context.Context, base string) ([]string, error) {
-	c := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: 3 * time.Second}
+	c := &http.Client{Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}, Timeout: 3 * time.Second}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/v1/models", nil)
 	if err != nil {
 		return nil, err
