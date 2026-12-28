@@ -299,3 +299,56 @@ func TestStoppingDuringTheLookAfterAsksAgain(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// The list saved before a restart may be from the moment docker compose had
+// removed the old container and not made the new one yet.
+func TestResumeWithTheContainerMissingFromTheList(t *testing.T) {
+	for name, c := range map[string]struct {
+		comes     bool
+		deploy    string
+		want, log string
+	}{
+		"it comes back with the new version": {true, "running", RReverted, "[copy 1.2.3 restore 1.2.3 forget]"},
+		"it never comes back":                {false, "running", RRevertFailed, "[copy 1.2.3]"},
+		"it is gone and nothing had changed": {false, "pending", RFailed, "[copy 1.2.3 forget]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, h := backupSetup(t)
+			run := interrupted(t, m, h, Version{Tag: "1.2.3"}, Version{Tag: "1.2.4"}, RApplying, c.deploy, time.Now())
+			listed := time.Time{}
+			m.ListedAt = func(int64) time.Time {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				return listed
+			}
+			h.mu.Lock()
+			app := h.targets["1:app"]
+			delete(h.targets, "1:app")
+			h.data = "1.2.4"
+			h.mu.Unlock()
+			m.enqueue(run.ID)
+			time.Sleep(15 * time.Millisecond)
+			h.mu.Lock()
+			if c.comes {
+				h.targets["1:app"] = app
+				ref, _ := upd.ParseImageRef("acme/app:1.2.4")
+				h.setImage("app", ref)
+			}
+			listed = time.Now()
+			h.mu.Unlock()
+			got := waitRun(t, m, run.ID)
+			waitIdle(t, m)
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			failed := 0
+			for _, n := range h.notified {
+				if n.Kind == "update.failed" {
+					failed++
+				}
+			}
+			if got.State != c.want || fmt.Sprint(h.snapLog) != c.log || failed != 1 {
+				t.Fatalf("copies %v, notices %d: %+v", h.snapLog, failed, got)
+			}
+		})
+	}
+}

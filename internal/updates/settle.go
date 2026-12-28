@@ -94,6 +94,10 @@ func (x *exec) changesImage() bool {
 // verifying the new version, and that goes on.
 func (x *exec) resumeCompose(ctx context.Context, fresh bool) bool {
 	const why = "Farranest restarted halfway through the update"
+	t, terr := x.m.target(ctx, x.run.ContainerID)
+	if terr == nil {
+		x.t = t
+	}
 	reverting := slices.ContainsFunc(x.run.Steps, func(s Step) bool { return s.Name == "revert" && (s.Status == "running" || s.Status == "ok") })
 	switch {
 	case x.run.HostEdit == nil && x.pending("deploy"):
@@ -107,6 +111,8 @@ func (x *exec) resumeCompose(ctx context.Context, fresh bool) bool {
 		x.unsure(ctx, why)
 	case reverting:
 		x.resumeRevert(ctx, "Farranest restarted while it was going back")
+	case terr != nil:
+		x.unsure(ctx, why)
 	case x.run.State != RVerifying:
 		x.settle(ctx, why, fresh)
 	case x.changesImage() && x.ran(ctx) != ranNew:

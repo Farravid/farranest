@@ -929,16 +929,18 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 	if cut && it == nil {
 		it = &Item{ContainerID: run.ContainerID, Name: run.Name}
 	}
-	if cut && terr != nil {
+	// The list may be from before a restart, when docker compose had removed
+	// the container and not made it again: resumeCompose waits for a new one.
+	if (cut || it != nil && run.State != RPlanned && run.Mode == "compose" && run.HostLoc != nil) && terr != nil {
 		t, terr = Target{ID: run.ContainerID, Name: it.Name, Image: it.Image}, nil
 	}
 	if it == nil || terr != nil {
-		run.State = RFailed
-		msg := "The container no longer exists"
-		run.Diagnosis = &msg
-		end := m.now()
-		run.EndedAt = &end
-		m.saveRun(ctx, &run)
+		if it == nil {
+			it = &Item{ContainerID: run.ContainerID, Name: run.Name}
+		}
+		x := &exec{m: m, run: &run, it: *it, set: m.Settings()}
+		x.fail(ctx, "The container no longer exists")
+		x.end(ctx)
 		return
 	}
 	x := &exec{m: m, run: &run, it: *it, t: t, set: m.Settings(), pol: m.policy(ctx, run.ContainerID)}
