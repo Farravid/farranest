@@ -387,7 +387,9 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
   `flapWindow`, then the final state is notified.
 - **Maintenance.** Inside an active window the monitor is still checked (for
   history) but shows `maintenance` and does not notify. If it is down when the
-  window closes, that is a new failure. Daily and weekly windows repeat at the
+  window closes, that is a new failure: it notifies on the first check that
+  still fails, not on one that passes. While checks are inconclusive a failing
+  monitor stays in `maintenance`. Daily and weekly windows repeat at the
   same local time (`TZ`), also across DST changes. Container actions, runbooks
   and updates open windows through the API.
 - **Changing the target, pausing, archiving or deleting** a down monitor closes
