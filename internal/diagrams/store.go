@@ -40,6 +40,19 @@ type Run struct {
 	Instructions string `json:"instructions,omitempty"`
 	// answered: the model gave some answer, kept or not.
 	answered bool
+	// failed: the diagrams left out of a run that kept the others.
+	failed []Failure
+}
+
+// Failure is a diagram the agent could not redraw while others were kept.
+type Failure struct {
+	Name  string `json:"name"`
+	Title string `json:"title,omitempty"`
+	// Reason: refused (by archify, after the repairs), model (the repair got no
+	// answer) or renderer (archify could not draw it).
+	Reason string `json:"reason"`
+	// Kept: the diagram existed, and what is shown is from before.
+	Kept bool `json:"kept"`
 }
 
 // State is kept in kv (map.state): the facts the diagrams in force were
@@ -63,6 +76,10 @@ type State struct {
 	// LastAnalysis is the last AI pass over the whole homelab (analysisDue).
 	LastAnalysis time.Time `json:"lastAnalysis,omitzero"`
 	Last         *Run      `json:"last,omitempty"`
+	// Failed are the diagrams that are not up to date because they failed, and
+	// Missing what no diagram in force shows while there are any.
+	Failed  []Failure `json:"failed,omitempty"`
+	Missing []string  `json:"missing,omitempty"`
 }
 
 const stateKey = "map.state"

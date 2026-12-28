@@ -2,7 +2,7 @@ import { AlertTriangle, BookOpen, ExternalLink, Map as MapIcon, RefreshCw } from
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, isPreview } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
-import type { MapDiagram, MapState } from '../api/types'
+import type { MapDiagram, MapFailure, MapState } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Skeleton } from '../components/ui'
 import { useI18n } from '../i18n'
@@ -65,6 +65,13 @@ export function MapPage({ query }: { query: URLSearchParams }) {
   const current = diagrams.find((d) => d.name === sel) ?? diagrams[0]
   const label = (d: MapDiagram) => diagramLabel(d, t('map.overview'))
   const showStory = story && !!current?.story
+
+  const failure = (f: MapFailure) => {
+    const d = diagrams.find((x) => x.name === f.name)
+    const vars = { name: d ? label(d) : diagramLabel({ name: f.name, title: f.title ?? '' }, t('map.overview')), reason: t(`map.failure.${f.reason}`) }
+    if (!d) return t('map.failure.new', vars)
+    return f.kept ? t('map.failure.kept', { ...vars, when: fmt.dateTime(d.generatedAt) }) : t('map.failure.rules', vars)
+  }
 
   const header = (
     <PageHeader
@@ -153,6 +160,17 @@ export function MapPage({ query }: { query: URLSearchParams }) {
             <span>
               <strong>{t('map.lastError')}</strong> · {s.last.error}
             </span>
+          </div>
+        )}
+        {!!s.failed?.length && (
+          <div className="callout map-notice" data-tone="warn" role="status">
+            <AlertTriangle />
+            <div>
+              {s.failed.map((f) => (
+                <p key={f.name}>{failure(f)}</p>
+              ))}
+              {!!s.missing?.length && <p>{t('map.failure.missing', { names: s.missing.join(', ') })}</p>}
+            </div>
           </div>
         )}
         <div className="map-bar">

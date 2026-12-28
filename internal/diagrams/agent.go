@@ -1,10 +1,13 @@
 package diagrams
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -20,7 +23,10 @@ import (
 // model for a visual review and one placement round, kept only if archify
 // passes it again and it does not add crossings. Then the coverage: every
 // app of the facts visible in some diagram, or one more pass with the exact
-// list, and if it still fails nothing is kept.
+// list, and if it still fails nothing is kept. A diagram that archify still
+// refuses does not take the others with it: those that pass are kept, it stays
+// as it was (or is not added), and the page says so and what the coverage
+// misses. With no diagram passing, nothing is kept.
 
 type delivery struct {
 	Diagrams []struct {
@@ -55,6 +61,17 @@ func parseDelivery(a string) (delivery, error) {
 	}
 	return d, nil
 }
+
+var (
+	errRefused = errors.New("archify refuses the diagram")
+	errRepair  = errors.New("repair")
+)
+
+// refusal marks a diagram archify refuses without adding to its message,
+// which the page translates by its shape.
+type refusal struct{ error }
+
+func (refusal) Is(target error) bool { return target == errRefused }
 
 // call makes one call and adds it to the run. A local model reports no
 // tokens, so an answer is what says that it worked.
@@ -101,6 +118,8 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 		refs[t] = ref
 	}
 	put := map[string]Diagram{}
+	failed := map[string]Failure{}
+	why := map[string]string{} // the same failures, for the run's error
 	var deleted []string
 	var problems []string
 	summary := ""
@@ -119,6 +138,10 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 			run.Model = rep.Model
 		}
 		if err != nil {
+			// A second pass that cannot be made does not lose the first one's.
+			if len(failed) > 0 && drawn(put) && !errors.Is(ctx.Err(), context.Canceled) {
+				break
+			}
 			return nil, nil, err
 		}
 		d, _ := parseDelivery(rep.Text)
@@ -131,12 +154,22 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 				dd, err := s.finish(ctx, Spec{Name: c.Name, Type: c.Type, IR: c.IR, Story: story(c.Story, p.current[c.Name])}, run)
 				if err != nil {
 					problems = append(problems, err.Error())
+					// The version the first pass drew stands: nothing to tell.
+					if _, ok := put[c.Name]; !ok {
+						cur, kept := p.current[c.Name]
+						failed[c.Name] = Failure{Name: c.Name, Title: cmp.Or(cur.Title, clean(title(c.IR), 120)), Reason: reason(err), Kept: kept}
+						why[c.Name] = err.Error()
+					}
 					continue
 				}
 				dd.By, dd.Model, dd.Position = "ai", run.Model, s.position(p, c.Name)
 				put[c.Name] = dd
+				delete(failed, c.Name)
 			}
 			deleted = union(d.Deleted, p.gone)
+			for _, n := range deleted {
+				delete(failed, n)
+			}
 		}
 		// A diagram of the rules that is new and the agent did not draw
 		// still has to exist: the rules draw it.
@@ -164,11 +197,68 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 			break
 		}
 	}
-	if len(problems) > 0 {
+	n := len(finalSet(p.current, values(put), deleted))
+	partial := len(failed) > 0 && drawn(put) && n > 0 && n <= MaxDiagrams
+	if len(failed) > 0 && !drawn(put) {
+		for _, name := range slices.Sorted(maps.Keys(failed)) {
+			if !slicesContains(problems, why[name]) {
+				problems = append(problems, why[name])
+			}
+		}
+	}
+	if len(problems) > 0 && !partial {
 		return nil, nil, fmt.Errorf("The diagrams agent's result was not kept: %s", strings.Join(clipList(problems, 6), "; "))
+	}
+	if partial {
+		s.unlinkMissing(ctx, finalSet(p.current, values(put), deleted), put)
+		for _, name := range slices.Sorted(maps.Keys(failed)) {
+			s.log().Warn("homelab map: a diagram was not redrawn", "diagram", name, "err", why[name])
+			run.failed = append(run.failed, failed[name])
+		}
 	}
 	run.Summary = summary
 	return values(put), deleted, nil
+}
+
+// drawn says whether any diagram of the agent's passed.
+func drawn(put map[string]Diagram) bool {
+	for _, d := range put {
+		if d.By == "ai" {
+			return true
+		}
+	}
+	return false
+}
+
+// reason is why a diagram failed, as the page words it.
+func reason(err error) string {
+	switch {
+	case errors.Is(err, errRefused):
+		return "refused"
+	case errors.Is(err, errRepair):
+		return "model"
+	}
+	return "renderer"
+}
+
+// unlinkMissing redraws the diagrams of put that link to one that is not in
+// final (the new one that failed): inside the map the link would be a 404.
+// One that archify then refuses stays as it was.
+func (s *Service) unlinkMissing(ctx context.Context, final, put map[string]Diagram) {
+	for name, d := range put {
+		ir := unlink(d.IR, final)
+		if ir == nil {
+			continue
+		}
+		sp := Spec{Name: name, Type: d.Type, IR: ir}
+		if d.Story != "" {
+			sp.Story = json.RawMessage(d.Story)
+		}
+		if nd, res, err := s.render(ctx, sp, false); err == nil && res.OK {
+			nd.By, nd.Model, nd.Position = d.By, d.Model, d.Position
+			put[name] = nd
+		}
+	}
 }
 
 // room is how many diagrams may be added: the most, less those in force
@@ -291,7 +381,7 @@ func (s *Service) finish(ctx context.Context, sp Spec, run *Run) (Diagram, error
 			break
 		}
 		if attempt == 2 {
-			return d, fmt.Errorf("archify still refuses %s after two repairs (%s): %s", sp.Name, res.FailedGate, diagSummary(res.Diagnostics, 3))
+			return d, refusal{fmt.Errorf("archify still refuses %s after two repairs (%s): %s", sp.Name, res.FailedGate, diagSummary(res.Diagnostics, 3))}
 		}
 		diags, _ := json.Marshal(res.Diagnostics)
 		rep, err := s.ask(ctx, perfiles.Call{Agent: "diagrams", Mode: "repair", Link: "/infrastructure/map", Subject: "Map: " + sp.Name,
@@ -299,7 +389,7 @@ func (s *Service) finish(ctx context.Context, sp Spec, run *Run) (Diagram, error
 				sp.Name, sp.Type, res.FailedGate, llm.WrapWhole("diagram "+sp.Name, string(sp.IR)), llm.WrapWhole("archify diagnostics", string(diags))),
 			Outcome: irOutcome(sp.Type)}, run)
 		if err != nil {
-			return d, fmt.Errorf("repair of %s: %w", sp.Name, err)
+			return d, fmt.Errorf("%w of %s: %w", errRepair, sp.Name, err)
 		}
 		sp.IR = answerIR(rep.Text)
 	}

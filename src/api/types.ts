@@ -902,6 +902,15 @@ export interface MapMachine {
   problems: { name: string; status: Status; text?: string }[]
 }
 
+/** A diagram the agent could not redraw while the others were kept. */
+export interface MapFailure {
+  name: string
+  title?: string
+  reason: 'refused' | 'model' | 'renderer'
+  /** It existed before: what is shown is the earlier version. */
+  kept: boolean
+}
+
 export interface MapState {
   diagrams: MapDiagram[]
   renderer: { available: boolean; version?: string }
@@ -912,6 +921,9 @@ export interface MapState {
   next: string | null
   lang: 'en' | 'es'
   last: MapRun | null
+  failed: MapFailure[] | null
+  /** Apps and routes no diagram shows while one has failed. */
+  missing: string[] | null
   maxInstructions: number
 }
 

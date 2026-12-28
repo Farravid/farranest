@@ -104,8 +104,7 @@ func Dangling(ds map[string]Diagram) []string {
 			case map[string]any:
 				for _, k := range []string{"href", "parentHref"} {
 					if h, ok := t[k].(string); ok && h != "" {
-						target := strings.TrimSuffix(strings.SplitN(strings.SplitN(h, "#", 2)[0], "?", 2)[0], ".html")
-						if _, ok := ds[target]; !ok {
+						if _, ok := ds[linkTarget(h)]; !ok {
 							out = append(out, fmt.Sprintf("link in %s to %q, which is not a diagram", name, h))
 						}
 					}
@@ -121,5 +120,47 @@ func Dangling(ds map[string]Diagram) []string {
 		}
 		walk(doc)
 	}
+	return out
+}
+
+// linkTarget is the diagram a node's link points to.
+func linkTarget(h string) string {
+	return strings.TrimSuffix(strings.SplitN(strings.SplitN(h, "#", 2)[0], "?", 2)[0], ".html")
+}
+
+// unlink is the IR without the links to diagrams that are not in ds, or nil
+// when it has none.
+func unlink(ir string, ds map[string]Diagram) []byte {
+	var doc any
+	if json.Unmarshal([]byte(ir), &doc) != nil {
+		return nil
+	}
+	cut := false
+	var walk func(v any)
+	walk = func(v any) {
+		switch t := v.(type) {
+		case map[string]any:
+			for _, k := range []string{"href", "parentHref"} {
+				if h, ok := t[k].(string); ok && h != "" {
+					if _, ok := ds[linkTarget(h)]; !ok {
+						delete(t, k)
+						cut = true
+					}
+				}
+			}
+			for _, c := range t {
+				walk(c)
+			}
+		case []any:
+			for _, c := range t {
+				walk(c)
+			}
+		}
+	}
+	walk(doc)
+	if !cut {
+		return nil
+	}
+	out, _ := json.Marshal(doc)
 	return out
 }

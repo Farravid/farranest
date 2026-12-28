@@ -271,12 +271,24 @@ func covered(key string, ws [][]string) bool {
 // apps, and the routes of the proxy that no named app explains. texts is
 // Visible of the diagrams that would be in force.
 func Missing(f Facts, texts []string) []string {
-	ws := wordSets(texts)
+	apps, routes := uncovered(f, texts)
 	var out []string
+	for _, a := range apps {
+		out = append(out, fmt.Sprintf("app %q (%s)", a.Key, strings.Join(a.Machines, ", ")))
+	}
+	for _, h := range routes {
+		out = append(out, fmt.Sprintf("route %q (its name %q or its host in the text of a node)", h, strings.SplitN(h, ".", 2)[0]))
+	}
+	return out
+}
+
+// uncovered are the apps and the route hosts Missing lists.
+func uncovered(f Facts, texts []string) (missing []App, hosts []string) {
+	ws := wordSets(texts)
 	apps := Apps(f)
 	for _, a := range apps {
 		if !covered(a.Key, ws) {
-			out = append(out, fmt.Sprintf("app %q (%s)", a.Key, strings.Join(a.Machines, ", ")))
+			missing = append(missing, a)
 		}
 	}
 	// The app a route belongs to: its target's container, or its name.
@@ -306,9 +318,9 @@ func Missing(f Facts, texts []string) []string {
 		if routeNamesApp(label, apps) || routeNamed(r.Host, label, ws) {
 			continue
 		}
-		out = append(out, fmt.Sprintf("route %q (its name %q or its host in the text of a node)", r.Host, label))
+		hosts = append(hosts, r.Host)
 	}
-	return out
+	return missing, hosts
 }
 
 func routeNamesApp(label string, apps []App) bool {
