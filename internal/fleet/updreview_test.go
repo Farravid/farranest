@@ -140,6 +140,7 @@ func TestReviewOfAQuietRun(t *testing.T) {
 			f.Agents = perfiles.Func(func(context.Context, string, string) (string, error) {
 				return `{"verdict":"review","text":"Look at it."}`, nil
 			})
+			c.add(40 * time.Minute)
 			f.reviewUpdates(ctx)
 			jv, _ := f.Job(ctx, f.Jobs("update")[0].ID, 30*24*time.Hour)
 			if len(jv.Reviews) != 1 || jv.Reviews[0].Verdict != tc.verdict {
@@ -197,7 +198,7 @@ func TestReviewsOfAFrequentJobInTheAudit(t *testing.T) {
 		return agentproto.JobRun{ID: id, Start: start.UnixMilli(), End: start.Add(time.Second).UnixMilli(), Result: result}
 	}
 	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{{ID: "systemd:deploy-app.service", Kind: "update", Source: "systemd", Title: "Deploy the app",
-		Unit: "deploy-app.service", Runs: []agentproto.JobRun{run("old", "failed", time.Hour), run("bad", "failed", 6*time.Minute), run("good", "ok", time.Minute)}}}})
+		Unit: "deploy-app.service", Runs: []agentproto.JobRun{run("old", "failed", time.Hour), run("bad", "failed", 36*time.Minute), run("good", "ok", 31*time.Minute)}}}})
 	f.reviewUpdates(ctx)
 	var reviews string
 	f.DB.QueryRow(`SELECT group_concat(run_id||' '||verdict, ', ') FROM (SELECT * FROM job_reviews ORDER BY run_id)`).Scan(&reviews)
@@ -208,5 +209,38 @@ func TestReviewsOfAFrequentJobInTheAudit(t *testing.T) {
 	f.DB.QueryRow(`SELECT group_concat(summary, ' | ') FROM audit WHERE action='update.review'`).Scan(&audited)
 	if audited != "Review after “Deploy the app” on pve: problem" {
 		t.Fatalf("audit: %q", audited)
+	}
+}
+
+// The review after a run counts the monitors that fall in the 30 minutes after
+// it, so it waits for them.
+func TestReviewAfterWaitsForLateFalls(t *testing.T) {
+	f, c := newFleet(t)
+	ctx := context.Background()
+	id, _ := f.PutDemoMachine(ctx, DemoMachine{Name: "pve", OS: "linux", Power: "always", Approval: "approved", Fingerprint: "r", LastSeen: c.now()})
+	f.AttachPeer(ctx, id, nil)
+	end := c.now()
+	f.IngestJobs(ctx, id, agentproto.JobsReport{Jobs: []agentproto.Job{{ID: "systemd:upgrade-host.service", Kind: "update", Source: "systemd", Title: "Update the host",
+		Unit: "upgrade-host.service", Runs: []agentproto.JobRun{{ID: "inv1", Start: end.Add(-time.Minute).UnixMilli(), End: end.UnixMilli(), Result: "ok"}}}}})
+	m, err := f.Engine.Create(ctx, uptime.Config{Name: "web", Type: "ping", Target: "192.0.2.1", Retries: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Agents = perfiles.Func(func(context.Context, string, string) (string, error) { return "", errors.New("AI is off") })
+	reviews := func() []UpdateReview {
+		f.reviewUpdates(ctx)
+		jv, _ := f.Job(ctx, f.Jobs("update")[0].ID, 30*24*time.Hour)
+		return jv.Reviews
+	}
+	c.add(5 * time.Minute)
+	if r := reviews(); len(r) != 0 {
+		t.Fatalf("reviewed 5 minutes after the run: %+v", r)
+	}
+	for range 5 {
+		f.Engine.Apply(m.ID, uptime.Observation{At: end.Add(10 * time.Minute), Outcome: uptime.OutcomeFail})
+	}
+	c.add(30 * time.Minute)
+	if r := reviews(); len(r) != 1 || r[0].Verdict != "problem" {
+		t.Fatalf("the fall at minute 10 is missing: %+v", r)
 	}
 }

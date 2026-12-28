@@ -1416,7 +1416,8 @@ The autopilot never relaxes these or restarts anything for them.
 
 **System update reviewer** (`fleet` review loop, every 5 min): before each
 `update` job runs (about 3 h ahead, with pending packages and the sensitive
-ones marked) and after each run (what apt installed and which monitors fell),
+ones marked) and 30 min after each run ends (what apt installed and which
+monitors fell from its start until then),
 the updates agent gives a verdict (`ok`, `review`, `problem`); without AI,
 equivalent rules. A job that runs more often than every 6 h gets no review
 before. A run that finished well without a message, with no package changed,
