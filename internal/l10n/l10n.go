@@ -45,10 +45,11 @@ type chunk struct {
 
 type side struct {
 	chunks []chunk
-	re     *regexp.Regexp
-	groups []int // argument of each capture group, in order
+	re     func() *regexp.Regexp // compiled the first time a text passes mayMatch
+	groups []int                 // argument of each capture group, in order
 	exact  string
-	needle string // longest literal piece, a cheap filter before the regexp
+	prefix string // literal text before the first argument
+	needle string // longest literal piece
 }
 
 type entry struct {
@@ -127,6 +128,9 @@ func newSide(format string) (side, map[int]bool, error) {
 		return side{}, nil, err
 	}
 	s := side{chunks: chunks}
+	if len(chunks) > 0 && chunks[0].arg < 0 {
+		s.prefix = chunks[0].lit
+	}
 	args := map[int]bool{}
 	var re strings.Builder
 	re.WriteString(`(?s)^`)
@@ -150,8 +154,32 @@ func newSide(format string) (side, map[int]bool, error) {
 		}
 		return s, args, nil
 	}
-	s.re, err = regexp.Compile(re.String())
-	return s, args, err
+	s.re = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(re.String()) })
+	return s, args, nil
+}
+
+// mayMatch discards most texts without the regexp: the literal pieces have to
+// be there, in order, the first at the start and the last at the end.
+func (s *side) mayMatch(text string) bool {
+	for i, c := range s.chunks {
+		switch {
+		case c.arg >= 0:
+		case i == 0:
+			if !strings.HasPrefix(text, c.lit) {
+				return false
+			}
+			text = text[len(c.lit):]
+		case i == len(s.chunks)-1:
+			return strings.HasSuffix(text, c.lit)
+		default:
+			_, rest, ok := strings.Cut(text, c.lit)
+			if !ok {
+				return false
+			}
+			text = rest
+		}
+	}
+	return true
 }
 
 func letters(s string) int {
@@ -314,10 +342,10 @@ func (c *Catalog) translate(lang, s string, depth int) string {
 	for _, e := range c.entries {
 		for from := range e.sides {
 			sd := &e.sides[from]
-			if !strings.Contains(s, sd.needle) {
+			if !strings.HasPrefix(s, sd.prefix) || !strings.Contains(s, sd.needle) || !sd.mayMatch(s) {
 				continue
 			}
-			m := sd.re.FindStringSubmatch(s)
+			m := sd.re().FindStringSubmatch(s)
 			if m == nil {
 				continue
 			}
