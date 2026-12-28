@@ -137,11 +137,10 @@ func shortImage(image string) string {
 }
 
 func userPrompt(image string, from, to upd.Candidate, notes *upd.ReleaseNotes) string {
-	body := notes.Body
 	// The notes can't close the data block early.
-	body = strings.NewReplacer("</notes>", "</ notes>", "<notes>", "< notes>").Replace(body)
-	return fmt.Sprintf("Image: %s\nCurrent version: %s\nNew version: %s\nType of change: %s\n\n<notes>\n%s\n%s\n</notes>",
-		image, from.Tag, to.Tag, to.Change, notes.Title, body)
+	text := strings.NewReplacer("</notes>", "</ notes>", "<notes>", "< notes>").Replace(notes.Title + "\n" + notes.Body)
+	return fmt.Sprintf("Image: %s\nCurrent version: %s\nNew version: %s\nType of change: %s\n\n<notes>\n%s\n</notes>",
+		image, from.Tag, to.Tag, to.Change, text)
 }
 
 type aiAnswer struct {
