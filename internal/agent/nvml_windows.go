@@ -25,7 +25,7 @@ func loadNVML() (*nvmlAPI, error) {
 		r, _, _ := syscall.SyscallN(p, args...)
 		return int32(r)
 	}
-	return &nvmlAPI{
+	api := &nvmlAPI{
 		init:  func() int32 { return call(ps["nvmlInit_v2"]) },
 		count: func(c *uint32) int32 { return call(ps["nvmlDeviceGetCount_v2"], uintptr(unsafe.Pointer(c))) },
 		handle: func(i uint32, h *uintptr) int32 {
@@ -46,5 +46,9 @@ func loadNVML() (*nvmlAPI, error) {
 		temperature: func(h uintptr, s uint32, t *uint32) int32 {
 			return call(ps["nvmlDeviceGetTemperature"], h, uintptr(s), uintptr(unsafe.Pointer(t)))
 		},
-	}, nil
+	}
+	if p, err := windows.GetProcAddress(dll, "nvmlDeviceGetMemoryInfo_v2"); err == nil {
+		api.memory2 = func(h uintptr, m *nvmlMemory2) int32 { return call(p, h, uintptr(unsafe.Pointer(m))) }
+	}
+	return api, nil
 }

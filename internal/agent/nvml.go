@@ -2,6 +2,7 @@ package agent
 
 import (
 	"sync"
+	"unsafe"
 
 	"github.com/farravid/farranest/internal/agentproto"
 )
@@ -15,12 +16,37 @@ type nvmlAPI struct {
 	name        func(uintptr, *byte, uint32) int32
 	utilization func(uintptr, *nvmlUtilization) int32
 	memory      func(uintptr, *nvmlMemory) int32
+	memory2     func(uintptr, *nvmlMemory2) int32 // nil on a driver without it
 	power       func(uintptr, *uint32) int32
 	temperature func(uintptr, uint32, *uint32) int32
 }
 
 type nvmlUtilization struct{ GPU, Memory uint32 }
 type nvmlMemory struct{ Total, Free, Used uint64 }
+
+// nvmlMemory2 is nvmlMemory_v2_t of nvml.h: Used leaves out the memory the
+// driver reserves, as nvidia-smi does, and v1 counts it in.
+type nvmlMemory2 struct {
+	Version                     uint32
+	Total, Reserved, Free, Used uint64
+}
+
+// nvmlMemoryV2 is NVML_STRUCT_VERSION(Memory, 2).
+const nvmlMemoryV2 = uint32(unsafe.Sizeof(nvmlMemory2{})) | 2<<24
+
+func (api *nvmlAPI) vram(h uintptr) (used, total uint64, ok bool) {
+	if api.memory2 != nil {
+		m := nvmlMemory2{Version: nvmlMemoryV2}
+		if api.memory2(h, &m) == 0 {
+			return m.Used, m.Total, true
+		}
+	}
+	var m nvmlMemory
+	if api.memory(h, &m) == 0 {
+		return m.Used, m.Total, true
+	}
+	return 0, 0, false
+}
 
 // NVIDIA samples every GPU NVML reports.
 type NVIDIA struct {
@@ -73,9 +99,7 @@ func (n *NVIDIA) Sample(first int) []agentproto.GPU {
 			v := float64(u.GPU)
 			g.BusyPct = &v
 		}
-		var m nvmlMemory
-		if api.memory(h, &m) == 0 {
-			used, total := m.Used, m.Total
+		if used, total, ok := api.vram(h); ok {
 			g.VRAMUsed, g.VRAMTotal = &used, &total
 		}
 		var mw uint32

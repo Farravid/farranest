@@ -348,13 +348,76 @@ func (f *Fleet) refreshStatuses(ctx context.Context) {
 		m := f.ms[id]
 		changed := m != nil && m.status != st
 		if changed {
-			m.status, m.statusSince = st, f.clock()
+			m.status, m.statusSince = st, f.sinceLocked(m, st, views)
+		}
+		var since time.Time
+		if m != nil {
+			since = m.statusSince
 		}
 		f.mu.Unlock()
 		if changed {
-			f.DB.ExecContext(ctx, `UPDATE machines SET status=?, status_since=? WHERE id=?`, st, f.clock().UnixMilli(), id)
+			f.DB.ExecContext(ctx, `UPDATE machines SET status=?, status_since=? WHERE id=?`, st, since.UnixMilli(), id)
 			f.Hub.Publish("machine", map[string]any{"id": id, "status": st})
 		}
+	}
+}
+
+// sinceLocked is when the machine got into the state st, which may be ahead of
+// the stored one: it is worked out from what made it change, so reading it
+// writes nothing and the status loop stores the same time.
+func (f *Fleet) sinceLocked(m *mstate, st string, views []uptime.View) time.Time {
+	if st == m.status {
+		return m.statusSince
+	}
+	now := f.clock()
+	if st == "down" {
+		for i := range views {
+			if v := &views[i]; v.ID == m.monitorID && v.StatusSince != nil {
+				return *v.StatusSince
+			}
+		}
+	}
+	if f.rawLocked(m, now) != "up" {
+		switch {
+		case !m.byeAt.IsZero() && !m.byeAt.Before(m.lastSeen):
+			return m.byeAt
+		case !m.lastSeen.IsZero():
+			return m.lastSeen.Add(3 * max(f.interval(), m.interval))
+		}
+		return m.statusSince
+	}
+	// Running: a threshold started or stopped firing. The first one still
+	// firing made it degraded; the last one to clear made it up.
+	var t time.Time
+	for i := range views {
+		v := &views[i]
+		if (v.Type != "threshold" && v.Type != "smart") || v.MachineID != m.id || v.Paused || v.StatusSince == nil || v.Status.Bad() != (st == "degraded") {
+			continue
+		}
+		if t.IsZero() || v.StatusSince.Before(t) == (st == "degraded") {
+			t = *v.StatusSince
+		}
+	}
+	switch {
+	case t.After(m.statusSince):
+		return t
+	case st == "degraded":
+		return m.statusSince
+	}
+	return now
+}
+
+// heardLocked notes that the agent spoke. One that comes back from being away is
+// up from this moment, though the status loop has not seen it yet. Away is a
+// goodbye or a state already stored as such: silence alone may be the hub's own
+// restart, which leaves the time as it was.
+func (f *Fleet) heardLocked(ctx context.Context, m *mstate, now time.Time) {
+	back := m.approval == "approved" && (!m.byeAt.IsZero() || m.status == "off" || m.status == "down" ||
+		m.status == "degraded" && f.rawLocked(m, f.clock()) != "up")
+	m.byeAt, m.lastSeen = time.Time{}, now
+	if back {
+		m.status, m.statusSince = "up", f.clock()
+		f.DB.ExecContext(ctx, `UPDATE machines SET status=?, status_since=? WHERE id=?`, m.status, m.statusSince.UnixMilli(), m.id)
 	}
 }
 
@@ -593,6 +656,7 @@ func (f *Fleet) machine(id int64, views []uptime.View) (Machine, bool) {
 		return Machine{}, false
 	}
 	v := f.view(m, st, alerts, mons)
+	v.StatusSince = f.sinceLocked(m, st, views)
 	v.Thresholds = ths
 	return v, true
 }

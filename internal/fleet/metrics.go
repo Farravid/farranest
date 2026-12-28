@@ -111,7 +111,8 @@ func (f *Fleet) Ingest(ctx context.Context, id int64, m agentproto.Metrics) {
 		f.mu.Unlock()
 		return
 	}
-	ms.latest, ms.lastSeen = &m, now
+	f.heardLocked(ctx, ms, now)
+	ms.latest = &m
 	ms.samples = append(ms.samples, sample{t: t, v: flat})
 	cut := 0
 	for cut < len(ms.samples) && t.Sub(ms.samples[cut].t) > keepSamples {

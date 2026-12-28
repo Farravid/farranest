@@ -130,16 +130,10 @@ func (w *Windows) Sample() agentproto.Metrics {
 	if r, _, _ := procGlobalMemStatusEx.Call(uintptr(unsafe.Pointer(&ms))); r != 0 && ms.TotalPhys > 0 {
 		used := ms.TotalPhys - ms.AvailPhys
 		m.Mem = agentproto.Mem{UsedBytes: used, TotalBytes: ms.TotalPhys, Pct: f64(100 * float64(used) / float64(ms.TotalPhys))}
-		// The commit limit minus RAM is the page file.
-		if ms.TotalPageFile > ms.TotalPhys {
-			pt := ms.TotalPageFile - ms.TotalPhys
-			pu := uint64(0)
-			if cu := ms.TotalPageFile - ms.AvailPageFile; cu > used {
-				pu = min(cu-used, pt)
-			}
-			m.Swap = agentproto.Mem{UsedBytes: pu, TotalBytes: pt, Pct: f64(100 * float64(pu) / float64(pt))}
-		}
 	}
+	// Not from GlobalMemoryStatusEx: its page file figures are memory promised
+	// to programs, which they may never touch.
+	m.Swap = winSwap()
 	buf := make([]uint16, 256)
 	if n, err := windows.GetLogicalDriveStrings(uint32(len(buf)), &buf[0]); err == nil {
 		start := 0
@@ -169,6 +163,24 @@ func (w *Windows) Sample() agentproto.Metrics {
 	}
 	m.GPUs = append(m.GPUs, w.NVIDIA.Sample(0)...)
 	return m
+}
+
+// winSwap is what the page files hold, the figure behind the performance
+// counter "Paging File(_Total)\% Usage". Zero without a page file.
+func winSwap() agentproto.Mem {
+	buf := make([]byte, 4096)
+	for {
+		var n uint32
+		err := windows.NtQuerySystemInformation(windows.SystemPageFileInformation, unsafe.Pointer(&buf[0]), uint32(len(buf)), &n)
+		if err == windows.STATUS_INFO_LENGTH_MISMATCH && len(buf) < 1<<20 {
+			buf = make([]byte, 2*len(buf))
+			continue
+		}
+		if err != nil {
+			return agentproto.Mem{}
+		}
+		return pageFiles(buf[:n], uint64(os.Getpagesize()))
+	}
 }
 
 // winNet sums the octets of the network cards. Only hardware: what goes through

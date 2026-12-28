@@ -26,5 +26,6 @@ func loadNVML() (*nvmlAPI, error) {
 	if !ok {
 		return nil, nil
 	}
+	reg(&api.memory2, "nvmlDeviceGetMemoryInfo_v2")
 	return api, nil
 }

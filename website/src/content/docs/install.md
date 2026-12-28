@@ -82,7 +82,7 @@ Before the agent connects, *Infrastructure → Machines* already lists the host,
 
 ### On another machine
 
-The agent connects to the Farranest address you set under *Settings → Alerts → This server*, so that address must be reachable from the machine: normally your reverse proxy's `https://` address. The compose file publishes Farranest only on the hub's loopback, which other machines cannot reach.
+The agent connects to the Farranest address you set under *Settings → Alerts → This server*, so that address must be reachable from the machine: normally your reverse proxy's `https://` address. The compose file publishes Farranest only on the hub's loopback, which other machines cannot reach. If your proxy asks for a sign-in or limits addresses, [open the agents' path](#put-a-proxy-in-front).
 
 In Farranest, open *Infrastructure → Machines → Add machine*. It gives you a one-time token (valid for 24 hours) and, on the *Linux* tab, a command like this:
 
@@ -254,6 +254,7 @@ Whatever proxy you use, these things apply:
 - Set *Farranest address* in *Settings → Alerts*, under *This server*, to the proxy's `https://` address. Alert links, OIDC and the agent install command use it.
 - The live event stream is Server-Sent Events. Turn off response buffering for `/api/v1/events` if your proxy buffers.
 - Agents on other machines connect over a WebSocket at `/api/v1/agent/ws`. Caddy and Traefik pass WebSockets through without extra settings.
+- If the proxy asks for a sign-in (Authelia, Authentik, basic auth, Cloudflare Access) or only lets some addresses in, deal with `/api/v1/agent/`. An agent has no browser to sign in with, so take that path out of the sign-in. Farranest serves it without a login anyway: the channel checks keys and tokens itself. If the limit on addresses is what keeps Farranest off the internet, keep it and add the addresses of your machines. The install script, the agent download and the channel are all under that path, so a `403` while installing an agent, or in its log when it connects, comes from the proxy.
 
 ### Certificates from your own CA
 
