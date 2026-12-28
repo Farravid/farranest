@@ -2,63 +2,17 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { api, ApiError } from '../api/client'
 import { invalidate, onLiveEvent, useQuery } from '../api/store'
 import type { ChatConversation, ChatConversationDetail, ChatMessage, ChatStatus, ChatTurnEvent } from '../api/types'
+import { drawerState, onDrawer } from './chatDrawer'
 import { current } from './router'
 import { applyEvent, missed, step, type Place } from './chatTurn'
-
-// ---------- the drawer: one per app, opened from Home, Updates or the palette ----------
 
 export function useChatStatus() {
   return useQuery<ChatStatus>('/chat/status')
 }
 
-export interface ChatRequest {
-  text: string
-  /** Send it at once (true) or leave it in the box (false). */
-  send: boolean
-  /** Start a new conversation for it. */
-  fresh: boolean
-  nonce: number
-}
+export { closeChat, openChat, setDrawerConversation, takeRequest } from './chatDrawer'
 
-interface DrawerState {
-  open: boolean
-  convId: number | null
-  request: ChatRequest | null
-}
-
-let drawer: DrawerState = { open: false, convId: null, request: null }
-const drawerListeners = new Set<() => void>()
-let nonce = 0
-
-function setDrawer(next: Partial<DrawerState>) {
-  drawer = { ...drawer, ...next }
-  drawerListeners.forEach((l) => l())
-}
-
-export function openChat(opts: { prompt?: string; send?: boolean; fresh?: boolean } = {}) {
-  setDrawer({
-    open: true,
-    request: opts.prompt ? { text: opts.prompt, send: opts.send ?? false, fresh: opts.fresh ?? false, nonce: ++nonce } : drawer.request,
-  })
-}
-
-export function closeChat() {
-  setDrawer({ open: false })
-}
-
-export function setDrawerConversation(id: number | null) {
-  setDrawer({ convId: id })
-}
-
-export function useChatDrawer() {
-  return useSyncExternalStore(
-    (cb) => {
-      drawerListeners.add(cb)
-      return () => drawerListeners.delete(cb)
-    },
-    () => drawer,
-  )
-}
+export const useChatDrawer = () => useSyncExternalStore(onDrawer, drawerState)
 
 // ---------- one conversation ----------
 

@@ -691,7 +691,7 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
     q.reload()
     toast({
       text: t('settings.saved'),
-      undo: { action: 'machine.update', target: m.name },
+      undo: { action: 'machine.update', target: `machine:${m.id}` },
     })
   }
   const live = m.status === 'up' || m.status === 'degraded'
@@ -1912,7 +1912,7 @@ function Thresholds({ m }: { m: Machine }) {
       q.reload()
       toast({
         text: t('settings.saved'),
-        undo: { action: 'thresholds.update', target: m.name },
+        undo: { action: 'thresholds.update', target: `machine:${m.id}` },
       })
     } catch {
       toast({ text: t('error.generic.title'), tone: 'error' })

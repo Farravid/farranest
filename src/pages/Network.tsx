@@ -270,7 +270,7 @@ export function DeviceDetail({ id }: { id: string }) {
       invalidate('/devices')
       invalidate('/widgets/devices')
       invalidate('/review')
-      toast({ text: t('device.saved', { name: deviceName(next, t) }), undo: { action: 'device.update', target: d.mac } })
+      toast({ text: t('device.saved', { name: deviceName(next, t) }), undo: { action: 'device.update', target: `device:${d.mac}` } })
     } catch (err) {
       toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
     } finally {
@@ -286,7 +286,7 @@ export function DeviceDetail({ id }: { id: string }) {
       invalidate('/devices')
       invalidate('/widgets/devices')
       invalidate('/review')
-      toast({ text: t('device.saved', { name: deviceName(next, t) }), undo: { action: 'device.update', target: d.mac } })
+      toast({ text: t('device.saved', { name: deviceName(next, t) }), undo: { action: 'device.update', target: `device:${d.mac}` } })
     } catch (err) {
       toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
     } finally {

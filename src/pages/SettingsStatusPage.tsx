@@ -69,7 +69,7 @@ export function StatusPageSection() {
       const next = await api.put<StatusPageSettings>('/status-page', d)
       setQueryData('/status-page', next)
       setD(null)
-      toast({ text: t('settings.saved'), undo: { action: 'settings.statuspage', target: 'statuspage' } })
+      toast({ text: t('settings.saved'), undo: { action: 'settings.statuspage', target: 'settings:statuspage' } })
     } catch (er) {
       setErr(er instanceof ApiError && er.message && er.message !== er.code ? er.message : t('error.generic.title'))
     } finally {

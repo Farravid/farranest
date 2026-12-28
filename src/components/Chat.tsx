@@ -21,7 +21,7 @@ import { api, ApiError } from '../api/client'
 import { useQuery } from '../api/store'
 import type { AiServerStats, ChatConversation, ChatMessage, ChatStatus, ChatToolCall } from '../api/types'
 import { useI18n, type Key } from '../i18n'
-import { closeChat, setDrawerConversation, useChat, useChatDrawer, useChatStatus, type Chat } from '../lib/chat'
+import { closeChat, setDrawerConversation, takeRequest, useChat, useChatDrawer, useChatStatus, type Chat } from '../lib/chat'
 import { BLOCK_ARGS, cardArgs, howItEnded, stoppable, whatToLookAt } from '../lib/chatCard'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
@@ -694,7 +694,6 @@ export function ChatDrawer() {
   const [draft, setDraft] = useState('')
   const panel = useRef<HTMLElement>(null)
   const opener = useRef<HTMLElement | null>(null)
-  const handled = useRef(0)
 
   useEffect(() => {
     if (!d.open) return
@@ -707,15 +706,15 @@ export function ChatDrawer() {
   }, [d.open])
 
   useEffect(() => {
-    const r = d.request
     // Wait for the status: a question sent before it loads would land in the box instead.
-    if (!d.open || !r || r.nonce === handled.current || !status.data) return
-    handled.current = r.nonce
+    if (!d.open || !status.data) return
+    const r = takeRequest()
+    if (!r) return
     if (r.fresh) {
       chat.reset()
       setDrawerConversation(null)
     }
-    if (r.send && status.data?.enabled) void chat.send(r.text)
+    if (r.send && status.data.enabled) void chat.send(r.text)
     else setDraft(r.text)
   }, [d.open, d.request, status.data]) // eslint-disable-line react-hooks/exhaustive-deps
 
