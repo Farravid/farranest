@@ -345,7 +345,8 @@ func planScript(p *agentproto.BackupPlan, repo agentproto.ResticRepo, locks copy
 	if cloud {
 		// At the end: before forget and prune, a full cloud would skip exactly what frees space.
 		w(`# Brake: if the cloud fills up, every backup fails at once. Warn before that.`)
-		w(`FREE=$(rclone about "${REMOTE%%%%:*}:" --json | python3 -c 'import json,sys; f=json.load(sys.stdin).get("free"); print(-1 if f is None else f//2**30)')`)
+		// S3 and others have no "about": pipefail would end a good backup here.
+		w(`FREE=$(rclone about "${REMOTE%%%%:*}:" --json | python3 -c 'import json,sys; f=json.load(sys.stdin).get("free"); print(-1 if f is None else f//2**30)' 2>/dev/null) || { FREE=-1; log "${REMOTE%%%%:*} did not say how much is free"; }`)
 		w(`if [ "$FREE" -ge 0 ]; then`)
 		w(`  log "${REMOTE%%%%:*}: $FREE GiB free"`)
 		w(`  [ "$FREE" -ge %d ] || { log "less than %d GiB free on ${REMOTE%%%%:*}"; exit 1; }`, minFreeGiB, minFreeGiB)

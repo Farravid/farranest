@@ -143,7 +143,7 @@ if [ "$(date +%u)" = 7 ]; then
   watched "${R[@]}" check --read-data
 fi
 # Brake: if the cloud fills up, every backup fails at once. Warn before that.
-FREE=$(rclone about "${REMOTE%%:*}:" --json | python3 -c 'import json,sys; f=json.load(sys.stdin).get("free"); print(-1 if f is None else f//2**30)')
+FREE=$(rclone about "${REMOTE%%:*}:" --json | python3 -c 'import json,sys; f=json.load(sys.stdin).get("free"); print(-1 if f is None else f//2**30)' 2>/dev/null) || { FREE=-1; log "${REMOTE%%:*} did not say how much is free"; }
 if [ "$FREE" -ge 0 ]; then
   log "${REMOTE%%:*}: $FREE GiB free"
   [ "$FREE" -ge 40 ] || { log "less than 40 GiB free on ${REMOTE%%:*}"; exit 1; }
