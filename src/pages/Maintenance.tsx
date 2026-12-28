@@ -6,6 +6,7 @@ import type { Maintenance as Window, Monitor } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusDot } from '../components/ui'
 import { MonitorPicker } from './MonitorEditor'
+import { notEnded } from '../lib/dates'
 import { useI18n } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
@@ -45,7 +46,7 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
   }
 
   const startOf = (w: Window) => new Date(w.nextStartsAt ?? w.startsAt).getTime()
-  const sorted = [...(windows.data ?? [])].sort((a, b) => Number(!!b.active) - Number(!!a.active) || startOf(a) - startOf(b))
+  const sorted = (windows.data ?? []).filter((w) => notEnded(w, Date.now())).sort((a, b) => Number(!!b.active) - Number(!!a.active) || startOf(a) - startOf(b))
 
   const active = sorted.filter((w) => w.active).length
   return (
@@ -53,9 +54,9 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
       <PageHeader
         title={t('uptime.maintenance')}
         sub={
-          windows.data && windows.data.length > 0 ? (
+          sorted.length > 0 ? (
             <span className="figures">
-              <span>{t('maint.fig.windows', { n: windows.data.length })}</span>
+              <span>{t('maint.fig.windows', { n: sorted.length })}</span>
               {active > 0 && <span>{t('maint.fig.active', { n: active })}</span>}
             </span>
           ) : (
