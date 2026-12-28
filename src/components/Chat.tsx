@@ -158,6 +158,7 @@ function ToolChip({ call }: { call: ChatToolCall }) {
       </summary>
       <div className="chat-tool__body">
         {call.summary && <p>{call.summary}</p>}
+        {call.sent && <p>{t('chat.sent')}</p>}
         <Args args={call.args} />
         <p className="faint mono" style={{ fontSize: 'var(--text-xs)' }}>
           {call.name}

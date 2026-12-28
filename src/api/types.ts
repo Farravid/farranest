@@ -1262,6 +1262,8 @@ export interface ChatToolCall {
   /** Written by Farranest: «12 servicios», «Error 403: …». */
   summary: string
   untrusted: boolean
+  /** args are what an outside server received, already without secrets or names of the house. */
+  sent?: boolean
   action: ChatAction | null
   /** What a change acts on: «container:1:jellyfin», «monitor:12». */
   targets?: string[]
@@ -1358,6 +1360,49 @@ export interface Skill {
   replaces: boolean
   /** Why it isn't used; empty when it is right. */
   error: string
+}
+
+/** A tool as its server describes it. All of it is outside text. */
+export interface OutsideDefinition {
+  name: string
+  title: string
+  description: string
+  schema: Record<string, unknown> | null
+  readOnly: boolean
+}
+
+export interface OutsideTool {
+  name: string
+  /** Its name for the agents: «web__search». */
+  alias: string
+  state: 'off' | 'on' | 'changed' | 'gone' | 'tooBig'
+  agents: string[]
+  /** What the person saw, to approve that and nothing else. */
+  mark: string
+  now?: OutsideDefinition
+  approved?: OutsideDefinition
+}
+
+/** Somebody else's MCP server. Its token and headers never come back. */
+export interface OutsideServer {
+  id: number
+  name: string
+  slug: string
+  url: string
+  /** It is in the home network. */
+  home: boolean
+  hasToken: boolean
+  headers: string[]
+  checkedAt: number
+  error: string
+  tools: OutsideTool[]
+}
+
+export interface OutsideServers {
+  servers: OutsideServer[]
+  /** The agents that may use a tool that only reads, and one that changes something. */
+  canRead: string[]
+  canChange: string[]
 }
 
 /** A connection of Settings › AI. Its key never comes back: only hasKey. */

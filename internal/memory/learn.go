@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/llm"
+	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/redact"
 )
@@ -144,7 +145,8 @@ func (m *Memory) Learn(ctx context.Context, actionID int64) {
 		m.warn("memory: notes not read", err)
 		return
 	}
-	cause, proof, same := m.ask(ctx, f, before, m.material(ctx, f.incident, actionID, before))
+	read, foreign := m.material(ctx, f.incident, actionID, before)
+	cause, proof, same := m.ask(ctx, f, before, read, foreign)
 	if same == nil {
 		same = sameProblem(before, f, cause)
 	}
@@ -218,15 +220,19 @@ func parse(s string) (a answer, err error) {
 
 // ask has the agent write the cause, and keeps of its answer what holds: see
 // causeOf and proofOf.
-func (m *Memory) ask(ctx context.Context, f fixed, before []Note, read string) (cause, proof string, same *Note) {
+func (m *Memory) ask(ctx context.Context, f fixed, before []Note, read, foreign string) (cause, proof string, same *Note) {
 	outside := plain(read)
-	fallback := causeOf(f.diagnosis.Cause, outside)
+	said := plain(read + "\n" + foreign)
+	fallback := causeOf(f.diagnosis.Cause, said)
 	if m.Agents == nil {
 		return fallback, "", nil
 	}
 	f.diagnosis.Cause = lines(f.diagnosis.Cause)
 	for i, e := range f.diagnosis.Evidence {
 		f.diagnosis.Evidence[i] = lines(e)
+		if foreign != "" && causeOf(e, plain(foreign)) == "" {
+			f.diagnosis.Evidence[i] = ""
+		}
 	}
 	evidence, _ := json.Marshal(f.diagnosis)
 	var b strings.Builder
@@ -257,7 +263,7 @@ func (m *Memory) ask(ctx context.Context, f fixed, before []Note, read string) (
 	if err != nil {
 		return fallback, "", nil
 	}
-	if cause = causeOf(a.Cause, outside); cause == "" {
+	if cause = causeOf(a.Cause, said); cause == "" {
 		cause = fallback
 	}
 	for i := range before {
@@ -333,13 +339,14 @@ func tail(s string, n int) string {
 // material is what the agent read about an incident, without what the notes
 // already said: a cause that comes back from memory is not a copy of a log. A
 // call on several incidents carries the first one's name, and the action it
-// asked for.
-func (m *Memory) material(ctx context.Context, incident, action int64, before []Note) string {
-	var b strings.Builder
+// asked for. What an outside server answered goes apart: it is never proof of
+// anything, and a cause cannot be a copy of it.
+func (m *Memory) material(ctx context.Context, incident, action int64, before []Note) (read, foreign string) {
+	var b, out strings.Builder
 	rows, err := m.DB.QueryContext(ctx, `SELECT c.input, c.steps FROM agent_calls c JOIN agent_activity a ON a.id=c.activity_id
 		WHERE (a.ref=? OR ?<>0 AND a.action_id=?) AND a.mode<>? ORDER BY a.id`, fmt.Sprintf("incident:%d", incident), action, action, Mode)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	defer rows.Close()
 	for rows.Next() {
@@ -353,18 +360,20 @@ func (m *Memory) material(ctx context.Context, incident, action int64, before []
 			continue
 		}
 		for _, s := range steps {
-			if s.Tool != "read_knowledge" && s.Tool != "search_knowledge" {
+			if mcp.Outside(s.Tool) {
+				out.WriteString(s.Result + "\n")
+			} else if s.Tool != "read_knowledge" && s.Tool != "search_knowledge" {
 				b.WriteString(s.Result + "\n")
 			}
 		}
 	}
-	out := lines(b.String())
+	read = lines(b.String())
 	for _, n := range before {
 		for _, known := range []string{n.Cause, n.Proof} {
 			if known != "" {
-				out = strings.ReplaceAll(out, known, "")
+				read = strings.ReplaceAll(read, known, "")
 			}
 		}
 	}
-	return out
+	return read, lines(out.String())
 }

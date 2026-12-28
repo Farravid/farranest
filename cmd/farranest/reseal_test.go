@@ -278,3 +278,27 @@ func TestResealSecretsNoWarningForUndoCopies(t *testing.T) {
 		}
 	}
 }
+
+func TestResealTokensOfOutsideServers(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	old := secrets.KeysFrom("the-old-key-of-this-install-0000001")
+	now := secrets.KeysFrom("the-new-key-of-this-install-0000002")
+	was, _ := secrets.New(old)
+	sealed, _ := was.Seal("outside.1", `{"token":"tok"}`)
+	st.DB.Exec(`INSERT INTO outside_servers(id,name,slug,url,secret,created_at) VALUES(1,'Web','web','https://search.example.com/mcp',?,1)`, sealed)
+	box, _ := secrets.New(now, old)
+	set, _ := settings.Load(ctx, st, box, "")
+	if err := resealSecrets(ctx, st, box, set, false, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+		t.Fatal(err)
+	}
+	st.DB.QueryRow(`SELECT secret FROM outside_servers`).Scan(&sealed)
+	alone, _ := secrets.New(now)
+	if v, err := alone.Open("outside.1", sealed); err != nil || !strings.Contains(v, "tok") {
+		t.Fatalf("%q %v", v, err)
+	}
+}

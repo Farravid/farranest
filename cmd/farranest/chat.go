@@ -20,7 +20,6 @@ import (
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/llm"
-	"github.com/farravid/farranest/internal/mcp"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
@@ -37,7 +36,7 @@ type chatDeps struct {
 	out    *outbound.Registry
 	fl     *fleet.Fleet
 	doer   caller.Doer
-	mcp    *mcp.Server
+	tools  chat.Tools
 	hub    *events.Hub
 	disp   *notify.Dispatcher
 	audit  *audit.Log
@@ -49,7 +48,7 @@ type chatDeps struct {
 // func that looks for an AI on the network; it calls the API, so it runs after AddRoutes.
 func newChat(ctx context.Context, d chatDeps) (*chat.Service, func(context.Context)) {
 	set := d.set
-	svc := &chat.Service{DB: d.st.DB, Tools: d.mcp, Publish: d.hub.Publish, PublishTo: d.hub.PublishTo, Ctx: ctx, Log: d.log, Agents: d.agents.Store}
+	svc := &chat.Service{DB: d.st.DB, Tools: d.tools, Publish: d.hub.Publish, PublishTo: d.hub.PublishTo, Ctx: ctx, Log: d.log, Agents: d.agents.Store}
 	svc.Notify = func(n notify.Notification) {
 		n.Click = d.disp.PageURL(n.Click)
 		d.disp.Send(n)

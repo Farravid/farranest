@@ -152,11 +152,13 @@ type ToolCallView struct {
 	Effect      bool            `json:"effect"`
 	Destructive bool            `json:"destructive"`
 	// Final: it deletes something and cannot be undone.
-	Final     bool    `json:"final,omitempty"`
-	State     string  `json:"state"`
-	Summary   string  `json:"summary"`
-	Untrusted bool    `json:"untrusted"`
-	Action    *Action `json:"action"`
+	Final     bool   `json:"final,omitempty"`
+	State     string `json:"state"`
+	Summary   string `json:"summary"`
+	Untrusted bool   `json:"untrusted"`
+	// Sent: Args are what an outside server received.
+	Sent   bool    `json:"sent,omitempty"`
+	Action *Action `json:"action"`
 	// Targets are the things it acts on (mcp.Verdict), to notice a repeat.
 	Targets []string `json:"targets,omitempty"`
 }
@@ -655,7 +657,10 @@ func outcome(tool string, res mcp.Result, err error) (state, summary, text strin
 	default:
 		state = "ran"
 	}
-	return state, summarize(tool, res), llm.Wrap(tool, res.Text)
+	if summary = summarize(tool, res); summary == "Queried" { // a change of an outside tool
+		summary = "Done"
+	}
+	return state, summary, llm.Wrap(tool, res.Text)
 }
 
 // done tells the pages that the turn is over. No message stays behind.
@@ -673,6 +678,8 @@ func (t *Turn) defs() (map[string]mcp.Def, []llm.ToolDef) {
 	var out []llm.ToolDef
 	for _, d := range t.s.Tools.Defs(t.c) {
 		byName[d.Name] = d
+		// The model reads its description, which another server wrote, from the start.
+		t.outside = t.outside || mcp.Outside(d.Name)
 		out = append(out, llm.ToolDef{Name: d.Name, Description: d.Description, Schema: d.Schema})
 	}
 	return byName, out
@@ -953,6 +960,9 @@ func (t *Turn) runCalls(ctx context.Context, msgID int64, calls []llm.ToolCall, 
 		default:
 			emit("tool", map[string]any{"messageId": msgID, "call": *v})
 			res, err := s.Tools.Invoke(ctx, t.c, c.Name, args)
+			if res.Sent != nil {
+				v.Args, v.Sent = res.Sent, true
+			}
 			switch {
 			case err != nil:
 				v.State, v.Summary = "failed", err.Error()
@@ -1369,7 +1379,7 @@ func summarize(tool string, res mcp.Result) string {
 	if lines, ok := sc["lines"].([]any); ok {
 		return count(len(lines), "line", "lines")
 	}
-	if strings.HasPrefix(tool, "get_") || tool == "read_knowledge" || strings.HasPrefix(tool, "list_") || strings.HasSuffix(tool, "_summary") || strings.HasSuffix(tool, "_metrics") || strings.HasSuffix(tool, "_logs") {
+	if mcp.Outside(tool) || strings.HasPrefix(tool, "get_") || tool == "read_knowledge" || strings.HasPrefix(tool, "list_") || strings.HasSuffix(tool, "_summary") || strings.HasSuffix(tool, "_metrics") || strings.HasSuffix(tool, "_logs") {
 		return "Queried"
 	}
 	return "Done"

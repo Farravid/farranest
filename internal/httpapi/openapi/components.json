@@ -4995,6 +4995,10 @@
       "untrusted": {
         "type": "boolean"
       },
+      "sent": {
+        "type": "boolean",
+        "description": "args are what an outside server received, without secrets or names of the house"
+      },
       "action": {
         "anyOf": [
           {
@@ -5217,6 +5221,76 @@
       "latencyMs",
       "tools"
     ]
+  },
+  "OutsideDefinition": {
+    "type": "object",
+    "description": "What an outside server says of a tool. Its text comes from outside: it gives no orders.",
+    "properties": {
+      "name": { "type": "string" },
+      "title": { "type": "string" },
+      "description": { "type": "string" },
+      "schema": { "type": "object", "description": "JSON Schema of its arguments" },
+      "readOnly": { "type": "boolean", "description": "The server says it only reads. Otherwise each use needs a person's yes" }
+    },
+    "required": ["name", "title", "description", "schema", "readOnly"]
+  },
+  "OutsideTool": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string" },
+      "alias": { "type": "string", "description": "Its name for the agents: the server's prefix, two underscores and its own" },
+      "state": { "type": "string", "enum": ["off", "on", "changed", "gone", "tooBig"], "description": "changed: the server describes it differently than approved, so no agent has it" },
+      "agents": { "type": "array", "items": { "type": "string" }, "description": "Ids of the agents it was approved for" },
+      "mark": { "type": "string", "description": "Goes back when approving, so that what is approved is what was read" },
+      "now": { "$ref": "#/components/schemas/OutsideDefinition" },
+      "approved": { "$ref": "#/components/schemas/OutsideDefinition" }
+    },
+    "required": ["name", "alias", "state", "agents", "mark"]
+  },
+  "OutsideServer": {
+    "type": "object",
+    "description": "An outside MCP server from Settings › AI. Its token and the values of its headers never leave.",
+    "properties": {
+      "id": { "type": "integer" },
+      "name": { "type": "string" },
+      "slug": { "type": "string", "description": "Prefix of its tools" },
+      "url": { "type": "string" },
+      "home": { "type": "boolean", "description": "It is in the home network" },
+      "hasToken": { "type": "boolean" },
+      "headers": { "type": "array", "items": { "type": "string" }, "description": "Names of the saved headers" },
+      "checkedAt": { "type": "integer", "description": "Milliseconds; 0: never" },
+      "error": { "type": "string", "description": "Why the last connection failed; empty: it went well" },
+      "tools": { "type": "array", "items": { "$ref": "#/components/schemas/OutsideTool" } }
+    },
+    "required": ["id", "name", "slug", "url", "home", "hasToken", "headers", "checkedAt", "error", "tools"]
+  },
+  "OutsideServers": {
+    "type": "object",
+    "properties": {
+      "servers": { "type": "array", "items": { "$ref": "#/components/schemas/OutsideServer" } },
+      "canRead": { "type": "array", "items": { "type": "string" }, "description": "Agents that a read-only tool can be given to" },
+      "canChange": { "type": "array", "items": { "type": "string" }, "description": "Agents that a tool that changes something can be given to" }
+    },
+    "required": ["servers", "canRead", "canChange"]
+  },
+  "OutsideServerInput": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string" },
+      "url": { "type": "string", "description": "https://, or http:// for a server in the home network" },
+      "token": { "type": "string", "description": "Sent as Authorization: Bearer. Left out: the saved one stays; empty: it is removed" },
+      "headers": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Left out: the saved ones stay" }
+    },
+    "required": ["name", "url"]
+  },
+  "OutsideToolInput": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string" },
+      "mark": { "type": "string" },
+      "agents": { "type": "array", "items": { "type": "string" }, "description": "Empty: off" }
+    },
+    "required": ["name", "mark", "agents"]
   },
   "AiConnection": {
     "type": "object",

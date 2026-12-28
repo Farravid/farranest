@@ -6,6 +6,7 @@ import type { AiConnection, AiProvider, AiTestResult, Settings } from '../api/ty
 import { useFeedback } from '../components/feedback'
 import { ErrorState, Field, Skeleton, Switch } from '../components/ui'
 import { useI18n, type T } from '../i18n'
+import { OutsideTools } from './OutsideTools'
 import { Block, Row, SectionHead } from './settingsKit'
 
 /** Claude Code's models, by the CLI's aliases. */
@@ -365,6 +366,8 @@ export function AiSection() {
           </>
         )}
       </Block>
+
+      <OutsideTools />
     </>
   )
 }

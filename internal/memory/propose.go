@@ -77,7 +77,8 @@ func (m *Memory) propose(ctx context.Context) error {
 		if there { // the same problem, already accepted, waiting or discarded
 			continue
 		}
-		cause := causeOf(d.diagnosis.Cause, plain(m.material(ctx, d.incident, 0, nil)))
+		read, foreign := m.material(ctx, d.incident, 0, nil)
+		cause := causeOf(d.diagnosis.Cause, plain(read+"\n"+foreign))
 		now := m.now().UnixMilli()
 		if _, err := m.DB.ExecContext(ctx, `INSERT INTO notes(monitor_id,symptom_key,symptom,cause,fix_key,fix,checked,origin,state,incident_id,created_at,updated_at)
 			VALUES(?,?,?,?,?,?,?,'agent','proposed',?,?,?)`, d.monitor, d.symptomKey, d.symptom, cause, d.fixKey, d.fix, d.checked, d.incident, now, now); err != nil {

@@ -190,6 +190,15 @@ func chatPlan(question string, rs []chatResult, avail map[string]bool, last bool
 		return statusAnswer(tr, findResult(rs, "uptime_summary"), nil) + "\n\n" + machinesAnswer(tr, findResult(rs, "list_machines")) +
 			"\n\n" + incidentsAnswer(tr, findResult(rs, "list_incidents")), nil
 
+	case hasAny(q, "look up", "on the web", "internet", "busca en"):
+		if r := findResult(rs, outsideSearch); r != nil || last {
+			return searchAnswer(tr, r), nil
+		}
+		if !need(outsideSearch) {
+			return tr("I have no tool to search the web. An administrator can add one in Settings › AI."), nil
+		}
+		return tr("Searching the web…"), []llm.ToolCall{newCall(outsideSearch, map[string]any{"query": searchQuery(question)})}
+
 	case hasAny(q, "maintenance", "mantenimiento", "silenc", "mute"): // spanish:ok keywords of a Spanish question
 		if r := findResult(rs, "open_maintenance"); r != nil || last {
 			return maintenanceAnswer(tr, r), nil

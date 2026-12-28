@@ -41,6 +41,7 @@ import (
 	"github.com/farravid/farranest/internal/newversion"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
+	"github.com/farravid/farranest/internal/outside"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/proxmox"
 	"github.com/farravid/farranest/internal/proxy"
@@ -496,6 +497,13 @@ func serve() error {
 		}}
 	rn.ReadOnly = cfg.ReadOnly
 	mcpSrv := &mcp.Server{Doer: srv, Version: version, PublicURL: func() string { return set.Get().General.PublicURL }, Catalog: know.Catalog, HandsOff: marks}
+	outsideSvc := &outside.Service{House: mcpSrv, DB: st.DB, Box: box, Out: out, PublicURL: func() string { return set.Get().General.PublicURL }}
+	out.AddSource(outsideSvc.Destinations)
+	if cfg.Demo {
+		outsideSvc.Demo = demo.OutsideAnswer
+		demo.SeedOutside(ctx, outsideSvc)
+	}
+	srv.Outside = outsideSvc
 	srv.Agents = prof
 	// The chat agent's tools are the MCP tools of whoever asks.
 	srv.AgentTools = func(c caller.Caller) []string {
@@ -506,7 +514,7 @@ func serve() error {
 		return names
 	}
 	// Phase 6: the in-panel chat uses the same MCP tools as the person chatting.
-	cd := chatDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, doer: srv, mcp: mcpSrv, hub: hub, disp: disp, audit: auditLog, rev: rev, log: log}
+	cd := chatDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, doer: srv, tools: outsideSvc, hub: hub, disp: disp, audit: auditLog, rev: rev, log: log}
 	chatSvc, chatStart := newChat(ctx, cd)
 	srv.TestAI = aiTester(cd)
 	// Phase 7: the homelab map.
@@ -518,7 +526,7 @@ func serve() error {
 	srv.Pilot = pl
 	upds.Gate = pl
 	pl.Running = upds.PilotRunActive
-	vig := newVigilante(st, srv, agents, prof, mcpSrv, pl, mem, fl, hub, log)
+	vig := newVigilante(st, srv, agents, prof, outsideSvc, pl, mem, fl, hub, log)
 	house := newReview(reviewDeps{st: st, set: set, agents: agents, doer: srv, fl: fl, engine: engine, px: px, homelab: hl, netw: netw, disp: disp, log: log})
 	srv.HouseReview = house
 	if cfg.Demo {

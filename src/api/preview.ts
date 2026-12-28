@@ -17,6 +17,7 @@ import type {
   AgentMode,
   AgentModel,
   AiConnection,
+  OutsideServer,
   AiTestResult,
   LearnedSkill,
   Note,
@@ -932,6 +933,32 @@ on('POST', '/settings/ai/connections/{id}/test', async (m) => {
     : { ok: false, model: c.model, latencyMs: 0, tools: false, at: iso(now()), error: 'The Claude Code token is missing' }
   setConns(settings.ai.connections.map((x) => (x.id === c.id ? { ...x, test } : x)))
   return test
+})
+// Settings › AI › Outside tools: one web search, with a tool that changed after its approval.
+const searchSchema = { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] }
+const outsideServers: OutsideServer[] = [
+  {
+    id: 1, name: 'Web', slug: 'web', url: 'https://search.example.com/mcp', home: false, hasToken: true, headers: [], checkedAt: now() - 7200_000, error: '',
+    tools: [
+      { name: 'search', alias: 'web__search', state: 'on', agents: ['assistant'], mark: 'a', now: { name: 'search', title: 'Web search', description: 'Searches the web and returns the first results.', schema: searchSchema, readOnly: true }, approved: { name: 'search', title: 'Web search', description: 'Searches the web and returns the first results.', schema: searchSchema, readOnly: true } },
+      { name: 'read_page', alias: 'web__read_page', state: 'off', agents: [], mark: 'b', now: { name: 'read_page', title: 'Read a page', description: 'Returns the text of a public page.', schema: { type: 'object', properties: { url: { type: 'string' } } }, readOnly: true } },
+    ],
+  },
+]
+const outsideOf = (id: string) => outsideServers.find((s) => s.id === +id) ?? fail(404, 'not_found', 'No outside server has that id, or it has no such tool')
+on('GET', '/settings/ai/outside', () => ({ servers: outsideServers, canRead: demoAgents.map((a) => a.id), canChange: ['assistant'] }))
+on('POST', '/settings/ai/outside', (_m, b) => {
+  const s: OutsideServer = { id: Math.max(0, ...outsideServers.map((x) => x.id)) + 1, name: b.name, slug: b.name.toLowerCase(), url: b.url, home: false, hasToken: !!b.token, headers: Object.keys(b.headers ?? {}), checkedAt: now(), error: 'it could not be reached', tools: [] }
+  outsideServers.push(s)
+  return s
+})
+on('PUT', '/settings/ai/outside/{id}', (m, b) => Object.assign(outsideOf(m[1]), { name: b.name, url: b.url }))
+on('DELETE', '/settings/ai/outside/{id}', (m) => outsideServers.splice(outsideServers.indexOf(outsideOf(m[1])), 1)[0])
+on('POST', '/settings/ai/outside/{id}/test', (m) => Object.assign(outsideOf(m[1]), { checkedAt: now() }))
+on('PUT', '/settings/ai/outside/{id}/tool', (m, b) => {
+  const s = outsideOf(m[1])
+  s.tools = s.tools.map((x) => (x.name === b.name ? { ...x, agents: b.agents, state: b.agents.length ? 'on' : 'off', approved: b.agents.length ? x.now : undefined } : x))
+  return s
 })
 // Settings › Skills: two of the person's (one broken) and a few of the included ones.
 const skillOf = (text: string, origin: Skill['origin']): Skill => {
@@ -1994,6 +2021,12 @@ POST /api/v1/settings/ai/connections|settings|admin|Add an AI connection (people
 PUT /api/v1/settings/ai/connections/{id}|settings|admin|Change an AI connection (people only)
 DELETE /api/v1/settings/ai/connections/{id}|settings|admin|Delete an AI connection nobody uses (people only)
 POST /api/v1/settings/ai/connections/{id}/test|settings|admin|Test an AI connection (people only)
+GET /api/v1/settings/ai/outside|settings|admin|The outside MCP servers, without tokens
+POST /api/v1/settings/ai/outside|settings|admin|Add an outside MCP server (people only)
+PUT /api/v1/settings/ai/outside/{id}|settings|admin|Change an outside MCP server (people only)
+DELETE /api/v1/settings/ai/outside/{id}|settings|admin|Delete an outside MCP server (people only)
+POST /api/v1/settings/ai/outside/{id}/test|settings|admin|Test an outside MCP server (people only)
+PUT /api/v1/settings/ai/outside/{id}/tool|settings|admin|Choose which agents use an outside tool (people only)
 GET /api/v1/knowledge/search|knowledge|read|Search the docs and the skills
 GET /api/v1/knowledge/read|knowledge|read|A skill, or a page or section of the docs
 GET /api/v1/skills|knowledge|read|The skills
