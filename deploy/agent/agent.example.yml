@@ -60,7 +60,7 @@ docker:
   # /export (copying files out of any container) unless you allow them, which
   # tecnativa's does not.
   #   docker run -d --name farranest-dsp --restart unless-stopped --read-only --tmpfs /run \
-  #     -p 127.0.0.1:2375:2375 -e CONTAINERS=1 -e NETWORKS=1 -e ALLOW_LOGS=1 -e EVENTS=1 -e POST=0 \
+  #     -p 127.0.0.1:2375:2375 -e CONTAINERS=1 -e IMAGES=1 -e NETWORKS=1 -e ALLOW_LOGS=1 -e EVENTS=1 -e POST=0 \
   #     -v /var/run/docker.sock:/var/run/docker.sock:ro lscr.io/linuxserver/socket-proxy
   # endpoint: tcp://127.0.0.1:2375
   #

@@ -41,14 +41,7 @@ echo "refused with $code: $(cat "$E2E_WORK/edit.json")"
 expect "without the permission, the change is refused" 403 "$code"
 expect "and says why" '.*allow\.edit.*' "$(cat "$E2E_WORK/edit.json")"
 
-# The install page's steps.
-PAGE="#### Changing the apps' files"
-sudo usermod -aG docker farranest-agent
-sudo mkdir -p /etc/systemd/system/farranest-agent.service.d
-doc install "$PAGE" 1 | sudo tee /etc/systemd/system/farranest-agent.service.d/override.conf >/dev/null
-doc install "$PAGE" 2 | sudo tee -a /etc/farranest/agent.yml >/dev/null
-sudo systemctl daemon-reload
-wait_agent "allowed to change apps"
+allow_edit
 can_change() {
   [ "$(post files/preview "$(change)")" = 200 ]
 }

@@ -1,0 +1,5 @@
+# The registry of update.sh, which listens on the runner.
+services:
+  farranest:
+    extra_hosts:
+      - "registry.example.com:host-gateway"

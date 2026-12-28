@@ -22,8 +22,15 @@ mkdir "$E2E_WORK/compose.d"
 #   header  sign-in by trusted header, behind a sign-in service
 #   status  the status page is public and the panel is not
 PROXY=${E2E_PROXY:-none}
+# Without a proxy, the scripts to run once the agent is up.
+STEPS=${E2E_STEPS:-backups checks edit diagnose}
 if [ "$PROXY" = none ]; then
   cp .github/e2e/compose.http.yml "$E2E_WORK/compose.d/10-http.yml"
+  if [ "$STEPS" = update ]; then
+    # update.sh serves its images from a registry of its own, over HTTPS.
+    cp .github/e2e/compose.registry.yml "$E2E_WORK/compose.d/15-registry.yml"
+    .github/e2e/ca.sh
+  fi
 else
   cp .github/e2e/compose.proxy.yml "$E2E_WORK/compose.d/10-proxy.yml"
   .github/e2e/ca.sh
@@ -168,7 +175,7 @@ if [ "$PROXY" = none ]; then
   wait_agent "reporting every 5 s"
   # Every step runs even if another fails: one run then shows all of it.
   failed=
-  for step in backups checks edit diagnose; do
+  for step in $STEPS; do
     echo "== agent: $step"
     ".github/e2e/$step.sh" || failed="$failed $step"
   done

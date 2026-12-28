@@ -120,10 +120,22 @@ reinstall_agent() {
 agent_reads_docker() {
   docker inspect e2e-dsp >/dev/null 2>&1 && return 0
   docker run -d --name e2e-dsp --read-only --tmpfs /run -p 127.0.0.1:2375:2375 \
-    -e CONTAINERS=1 -e NETWORKS=1 -e ALLOW_LOGS=1 -e EVENTS=1 -e POST=0 \
+    -e CONTAINERS=1 -e IMAGES=1 -e NETWORKS=1 -e ALLOW_LOGS=1 -e EVENTS=1 -e POST=0 \
     -v /var/run/docker.sock:/var/run/docker.sock:ro ghcr.io/linuxserver/socket-proxy:latest >/dev/null
   printf '\ndocker:\n  endpoint: tcp://127.0.0.1:2375\n' | sudo tee -a /etc/farranest/agent.yml >/dev/null
   wait_agent "reading Docker"
+}
+
+# allow_edit: the install page's steps to let the agent change the apps under
+# /opt/appdata.
+allow_edit() {
+  page="#### Changing the apps' files"
+  sudo usermod -aG docker farranest-agent
+  sudo mkdir -p /etc/systemd/system/farranest-agent.service.d
+  doc install "$page" 1 | sudo tee /etc/systemd/system/farranest-agent.service.d/override.conf >/dev/null
+  doc install "$page" 2 | sudo tee -a /etc/farranest/agent.yml >/dev/null
+  sudo systemctl daemon-reload
+  wait_agent "allowed to change apps"
 }
 
 # e2e_machine: the id of the enrolled agent's machine.

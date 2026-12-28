@@ -284,8 +284,10 @@ without an account, so its port is treated as reachable by anyone
   It is **not** in the `docker` group: on other machines it reads Docker through a proxy
   published only on `127.0.0.1`. Every local user and every container with
   `network_mode: host` reaches that proxy, so `agent.example.yml` recommends
-  linuxserver's `socket-proxy` (`CONTAINERS=1`, `NETWORKS=1`, `ALLOW_LOGS=1`,
-  `POST=0`), which refuses `GET /containers/{id}/archive` and `/export`. With
+  linuxserver's `socket-proxy` (`CONTAINERS=1`, `IMAGES=1`, `NETWORKS=1`, `ALLOW_LOGS=1`,
+  `POST=0`), which refuses `GET /containers/{id}/archive` and `/export`. `IMAGES=1`
+  is what tells the hub the digest of the image in use; it also lets whoever reaches
+  the proxy download the machine's images, private ones included. With
   tecnativa's proxy and `CONTAINERS=1`, anyone on the machine could copy files out
   of any container.
 
