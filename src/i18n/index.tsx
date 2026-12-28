@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { importChunk } from '../lib/chunk'
+import { ChunkError, importChunk } from '../lib/chunk'
 import type { es } from './es'
 
 export type Lang = 'es' | 'en'
@@ -9,6 +9,11 @@ type Dict = Record<Key, string>
 const dicts: Record<Lang, () => Promise<Dict>> = {
   es: () => import('./es').then((m) => m.es),
   en: () => import('./en').then((m) => m.en),
+}
+// Here and not in the dictionaries, which are what failed to load.
+const broken: Record<Lang, [string, string]> = {
+  es: ['No se han podido cargar los textos de Farranest.', 'Recargar'],
+  en: ['Farranest’s texts couldn’t be loaded.', 'Reload'],
 }
 
 function initialLang(): Lang {
@@ -111,25 +116,40 @@ interface Ctx {
   setLang: (l: Lang) => void
   t: T
   fmt: Fmt
+  /** The language last asked for didn't load, so the page stays in the one it was in. */
+  failure?: ChunkError
 }
 const I18nCtx = createContext<Ctx | null>(null)
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [loaded, setLoaded] = useState<{ lang: Lang; dict: Dict }>()
+  const [failure, setFailure] = useState<ChunkError>()
   const wanted = useRef<Lang>(undefined)
+  const started = useRef(false)
   const show = useCallback((lang: Lang) => {
     wanted.current = lang
-    importChunk(dicts[lang]).then(
-      (dict) => wanted.current === lang && setLoaded({ lang, dict }),
-      () => {}, // no connection: it stays in the language it was in
+    return importChunk(`lang.${lang}`, dicts[lang], started.current).then(
+      (dict) => {
+        if (wanted.current !== lang) return
+        started.current = true
+        setLoaded({ lang, dict })
+      },
+      (err) => {
+        if (wanted.current === lang) throw err
+      },
     )
   }, [])
-  useEffect(() => show(initialLang()), [show])
+  useEffect(() => {
+    const lang = initialLang()
+    show(lang)
+      .catch(() => new Promise((r) => setTimeout(r, 1000)).then(() => show(lang)))
+      .catch(setFailure)
+  }, [show])
   const setLang = useCallback((l: Lang) => {
     localStorage.setItem('farranest.lang', l)
     setLangCookie(l)
     document.documentElement.lang = l
-    show(l)
+    show(l).catch(setFailure)
   }, [show])
   const value = useMemo<Ctx | null>(() => {
     if (!loaded) return null
@@ -147,8 +167,23 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll(`{${k}}`, String(v))
       return s
     }
-    return { lang, setLang, t, fmt: makeFmt(lang) }
-  }, [loaded, setLang])
+    return { lang, setLang, t, fmt: makeFmt(lang), failure }
+  }, [loaded, setLang, failure])
+  if (!value && failure) {
+    const [text, reload] = broken[wanted.current ?? 'en']
+    return (
+      <div className="auth">
+        <div className="auth__card">
+          <div className="state" role="alert">
+            <h3>{text}</h3>
+            <button className="btn" onClick={() => location.reload()}>
+              {reload}
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
   if (!value) return null
   return <I18nCtx.Provider value={value}>{children}</I18nCtx.Provider>
 }

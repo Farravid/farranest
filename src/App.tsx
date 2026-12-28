@@ -122,7 +122,7 @@ function Routes({ path }: { path: string }) {
 const SYSTEM_VIEW = new URLSearchParams('v=system')
 
 export function App() {
-  const { setLang } = useI18n()
+  const { lang, setLang } = useI18n()
   const path = usePath()
   const [boot, setBoot] = useState<Bootstrap | null>(null)
   const [failed, setFailed] = useState(false)
@@ -144,8 +144,8 @@ export function App() {
 
   const authed = !!boot?.authenticated && !!boot.user
   useEffect(() => {
-    if (authed) return startLiveUpdates()
-  }, [authed])
+    if (authed) return startLiveUpdates(lang)
+  }, [authed, lang])
 
   const onLogin = useCallback(
     (user: User) => {

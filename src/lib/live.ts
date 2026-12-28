@@ -8,9 +8,15 @@ export function mergeMonitor(list: Monitor[], { same: _, ...ev }: MonitorEvent):
   return list.map((m) => (m.id === ev.id ? { ...m, ...ev } : m))
 }
 
-/** The services the monitor watches, with its latest check. The list keeps the 30 latencies the API gives. */
+/**
+ * The services the monitor watches, with its latest check. The list keeps the 30 latencies the API gives. They come
+ * without a time, so one equal to the last is taken for the same check: a list just fetched may already have it.
+ */
 export function mergeServices(list: Service[], ev: MonitorEvent): Service[] {
-  return list.map((s) => (s.monitorId === ev.id ? { ...s, status: ev.status, uptime24h: ev.uptime24h, latency: [...s.latency, ev.latencyMs ?? 0].slice(-30) } : s))
+  const ms = ev.latencyMs ?? 0
+  return list.map((s) =>
+    s.monitorId === ev.id ? { ...s, status: ev.status, uptime24h: ev.uptime24h, latency: s.latency.at(-1) === ms ? s.latency : [...s.latency, ms].slice(-30) } : s,
+  )
 }
 
 const SOON = 400

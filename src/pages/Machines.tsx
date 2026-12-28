@@ -1,7 +1,7 @@
 import { AlertTriangle, ArrowLeft, ArrowUpCircle, Check, Copy, HardDrive, Info, MoreHorizontal, Pause, Play, Plus, RotateCw, ScrollText, Search, Server, Square, X } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { act, api, ApiError, stream } from '../api/client'
-import { invalidate, useQuery } from '../api/store'
+import { invalidate, setQueryData, useQuery } from '../api/store'
 import type { Container, Enrollment, Gpu, Incident, Machine, MetricSeries, Power, ProxmoxGuest, ProxmoxView, Range, SmartDisk, SmartView, Status, Threshold, Unit, UpdateItem } from '../api/types'
 import { SeriesChart } from '../components/charts'
 import { DiagnoseButton } from '../components/Diagnose'
@@ -1896,18 +1896,19 @@ function Thresholds({ m }: { m: Machine }) {
   const { isAdmin } = useSession()
   const { toast } = useFeedback()
   const q = useQuery<Threshold[]>(`/machines/${m.id}/thresholds`)
-  const [draft, setDraft] = useState<Threshold[] | null>(null)
+  // Only what is being edited: the rest follows the server, which is asked again on coming back to the tab.
+  const [edited, setDraft] = useState<Threshold[] | null>(null)
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
-    if (q.data) setDraft(q.data)
-  }, [q.data])
+  const draft = edited ?? q.data
   if (q.error) return <ErrorState error={q.error} onRetry={q.reload} />
   if (!draft) return <Skeleton h={200} r={14} />
-  const set = (i: number, patch: Partial<Threshold>) => setDraft((d) => d && d.map((x, k) => (k === i ? { ...x, ...patch } : x)))
+  const set = (i: number, patch: Partial<Threshold>) => setDraft(draft.map((x, k) => (k === i ? { ...x, ...patch } : x)))
   const save = async () => {
     setBusy(true)
     try {
       await api.put(`/machines/${m.id}/thresholds`, draft)
+      setQueryData(`/machines/${m.id}/thresholds`, draft)
+      setDraft(null)
       q.reload()
       toast({
         text: t('settings.saved'),

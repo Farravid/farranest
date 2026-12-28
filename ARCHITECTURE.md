@@ -127,14 +127,17 @@ message, never "down".
   the home page and the language in use; the other pages, the chat and the
   command palette are fetched when they open (`src/components/Lazy.tsx`). A tab
   open since before an update asks for files that are gone: the hub answers 404
-  and the page reloads itself once, on the same route (`src/lib/chunk.ts`). The
+  and the page reloads itself once when that happens on going to another page.
+  The chat, the palette and a change of language open over what may be half
+  written, so they only offer a "Reload" button (`src/lib/chunk.ts`). The
   build leaves a `.gz` next to each text file and the hub serves that one to a
   browser that accepts it.
 - **Real time**: Server-Sent Events (`/api/v1/events`). The flow is
   server→client only; actions are normal requests with CSRF. SSE needs no
   protocol upgrade and crosses reverse proxies without configuration. Only the
   visible tab keeps the stream open, because a browser allows six connections
-  per host without HTTPS; on coming back it connects and refetches. A
+  per host without HTTPS; on coming back it connects and refetches, and so it
+  does on a change of language, which the hub reads when the stream opens. A
   `heartbeat` or `monitor` event with `same: true` (the check changed nothing)
   updates that monitor in place, and the lists are refetched every 15 s at most;
   any other event refetches at once (`src/lib/live.ts`).

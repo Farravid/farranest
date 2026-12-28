@@ -14,8 +14,8 @@ import { useFeedback } from './feedback'
 import { Lazy, lazyNamed } from './Lazy'
 import { Menu, StatusDot } from './ui'
 
-const ChatDrawer = lazyNamed(() => import('./Chat'), 'ChatDrawer')
-const CommandPalette = lazyNamed(() => import('./CommandPalette'), 'CommandPalette')
+const ChatDrawer = lazyNamed(() => import('./Chat'), 'ChatDrawer', true)
+const CommandPalette = lazyNamed(() => import('./CommandPalette'), 'CommandPalette', true)
 
 const ICONS: Record<SectionId, LucideIcon> = {
   overview: LayoutGrid,
@@ -68,8 +68,7 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
   // Once opened it stays, closed, with what was being written.
   const drawer = useRef(false)
   drawer.current = useChatDrawer().open || drawer.current
-  const { toast } = useFeedback()
-  const failed = () => toast({ text: t('error.network.title'), tone: 'error' })
+  const { failed } = useFeedback()
   const [announce, setAnnounce] = useState('')
   const section = sectionOf(path)
   const view = viewOf(section, path)
@@ -261,10 +260,10 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
       </div>
       {chat.data?.enabled && drawer.current && (
         <Lazy
-          onError={() => {
+          onError={(err) => {
             drawer.current = false
             closeChat()
-            failed()
+            failed(err)
           }}
         >
           <ChatDrawer />
@@ -272,9 +271,9 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
       )}
       {palette && (
         <Lazy
-          onError={() => {
+          onError={(err) => {
             setPalette(false)
-            failed()
+            failed(err)
           }}
         >
           <CommandPalette onClose={() => setPalette(false)} onToggleTheme={toggleTheme} />

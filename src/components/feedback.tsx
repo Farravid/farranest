@@ -4,6 +4,7 @@ import { api, ApiError } from '../api/client'
 import { invalidate } from '../api/store'
 import type { AuditEntry } from '../api/types'
 import { useI18n } from '../i18n'
+import { ChunkError } from '../lib/chunk'
 import { writeClipboard } from '../lib/clipboard'
 import { Link } from '../lib/router'
 
@@ -20,10 +21,14 @@ interface ToastOpts {
   undo?: { action: string; target: string }
   /** A way to where it can be taken back, when there is no single entry to undo. */
   link?: { to: string; label: string }
+  /** Offer to reload the page, for the person to choose when: it loses what they were writing. */
+  reload?: boolean
 }
 interface Ctx {
   confirm: (o: ConfirmOpts) => Promise<boolean>
   toast: (o: ToastOpts) => void
+  /** Tells that something shown over the page, or its language, failed to load or to show. */
+  failed: (err: unknown) => void
 }
 const FeedbackCtx = createContext<Ctx | null>(null)
 
@@ -32,7 +37,7 @@ interface ToastItem extends ToastOpts {
 }
 
 export function FeedbackProvider({ children }: { children: ReactNode }) {
-  const { t } = useI18n()
+  const { t, failure } = useI18n()
   const dialog = useRef<HTMLDialogElement>(null)
   const [opts, setOpts] = useState<ConfirmOpts | null>(null)
   const resolver = useRef<(v: boolean) => void>(undefined)
@@ -59,8 +64,17 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   const toast = useCallback((o: ToastOpts) => {
     const id = ++seq.current
     setToasts((ts) => [...ts.slice(-2), { ...o, id }])
-    window.setTimeout(() => dismiss(id), o.undo || o.link ? 8000 : 5000)
+    window.setTimeout(() => dismiss(id), o.undo || o.link || o.reload ? 8000 : 5000)
   }, [])
+
+  const failed = (err: unknown) => {
+    if (!(err instanceof ChunkError)) toast({ text: t('error.generic.title'), tone: 'error' })
+    else if (err.offline) toast({ text: t('error.network.title'), tone: 'error' })
+    else toast({ text: t('error.part'), tone: 'error', reload: true })
+  }
+  useEffect(() => {
+    if (failure) failed(failure)
+  }, [failure])
 
   const undo = async (item: ToastItem) => {
     dismiss(item.id)
@@ -77,7 +91,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <FeedbackCtx.Provider value={{ confirm, toast }}>
+    <FeedbackCtx.Provider value={{ confirm, toast, failed }}>
       {children}
       <dialog ref={dialog} className="dialog" onCancel={(e) => (e.preventDefault(), close(false))} aria-labelledby="confirm-title">
         {opts && (
@@ -104,6 +118,11 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
             {item.undo && (
               <button className="btn btn--sm" onClick={() => undo(item)}>
                 {t('action.undo')}
+              </button>
+            )}
+            {item.reload && (
+              <button className="btn btn--sm" onClick={() => location.reload()}>
+                {t('action.reload')}
               </button>
             )}
             {item.link && (

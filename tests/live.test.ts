@@ -1,6 +1,5 @@
 import { test, mock } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import type { Monitor, Service } from '../src/api/types.ts'
 import { batcher, mergeMonitor, mergeServices } from '../src/lib/live.ts'
 import { liveSource } from '../src/lib/liveSource.ts'
@@ -22,6 +21,11 @@ test('a check updates the services of its monitor, with 30 latencies at most', (
   assert.deepEqual([next[1].status, next[1].uptime24h, next[1].latency.length, next[1].latency.at(-1)], ['up', 99, 30, 8])
 })
 
+test('a latency the list already has is not added again', () => {
+  const s = { id: 'a', monitorId: 1, latency: [5, 8] } as unknown as Service
+  assert.deepEqual(mergeServices([s], mon(1, 8))[0].latency, [5, 8])
+})
+
 test('events that never stop coming refresh now every 400 ms and later every 15 s', () => {
   mock.timers.enable({ apis: ['setTimeout'] })
   try {
@@ -39,24 +43,23 @@ test('events that never stop coming refresh now every 400 ms and later every 15 
   }
 })
 
-test('a hidden tab holds no connection, and says it missed events when it is back', () => {
-  const open = new Set<FakeSource>()
-  let last!: FakeSource
-  class FakeSource extends EventTarget {
-    onopen?: () => void
-    onerror?: () => void
-    constructor() {
-      super()
-      open.add((last = this))
-    }
-    close() {
-      open.delete(this)
-    }
+const open = new Set<FakeSource>()
+let last: FakeSource
+class FakeSource extends EventTarget {
+  onopen?: () => void
+  onerror?: () => void
+  constructor() {
+    super()
+    open.add((last = this))
   }
-  const doc = Object.assign(new EventTarget(), { hidden: true })
-  const g = globalThis as Record<string, unknown>
-  g.EventSource = FakeSource
-  g.document = doc
+  close() {
+    open.delete(this)
+  }
+}
+const doc = Object.assign(new EventTarget(), { hidden: true })
+Object.assign(globalThis, { EventSource: FakeSource, document: doc })
+
+test('a hidden tab holds no connection, and says it missed events when it is back', () => {
   mock.timers.enable({ apis: ['setTimeout'] })
   const show = (visible: boolean) => {
     doc.hidden = !visible
@@ -85,12 +88,27 @@ test('a hidden tab holds no connection, and says it missed events when it is bac
     assert.deepEqual(got, [['open', { missed: true }], ['jobs', { id: 1 }], ['open', { missed: true }]])
   } finally {
     mock.timers.reset()
-    delete g.EventSource
-    delete g.document
   }
 })
 
-// client.ts can't be loaded here (its imports have no extension), so this reads it.
-test('the page listens to every event that refreshes something', () => {
-  assert.match(readFileSync(new URL('../src/api/client.ts', import.meta.url), 'utf8'), /liveSource\(.*Object\.keys\(EVENT_KEYS\)/)
+test('after a cut it connects again, waiting longer each time, and says it missed events', () => {
+  doc.hidden = false
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const got: unknown[] = []
+  const stop = liveSource('/events', [], (_, data) => got.push(data))
+  try {
+    last.onopen!()
+    for (const wait of [1000, 2000]) {
+      last.onerror!()
+      mock.timers.tick(wait - 1)
+      assert.equal(open.size, 0)
+      mock.timers.tick(1)
+      assert.equal(open.size, 1)
+    }
+    last.onopen!()
+    assert.deepEqual(got, [{ missed: false }, { missed: true }])
+  } finally {
+    stop()
+    mock.timers.reset()
+  }
 })

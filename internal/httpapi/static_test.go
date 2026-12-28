@@ -49,6 +49,17 @@ func TestStaticCompressed(t *testing.T) {
 			t.Errorf("Accept-Encoding %q: Vary %q", accept, res.Header.Get("Vary"))
 		}
 	}
+	req, _ := http.NewRequest("GET", c.base+"/assets/app-1.css", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	req.Header.Set("Range", "bytes=0-3")
+	res, err := c.hc.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if b, _ := io.ReadAll(res.Body); string(b) != "body" || res.Header.Get("Content-Encoding") != "" {
+		t.Errorf("a part of a file has to be of the uncompressed one: %q", b)
+	}
 	if res, _ := get("/assets/app-0.js", "gzip"); res.StatusCode != http.StatusNotFound {
 		t.Errorf("a file of an old version answers %d", res.StatusCode)
 	}
