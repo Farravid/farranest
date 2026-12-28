@@ -34,12 +34,14 @@ type hostWorld struct {
 	forgets  int
 	restores int
 
-	// The app's data: the version that last wrote it (a new one migrates
-	// it). snaps are the copies; snapErr makes copying fail.
+	// The app's data: the newest version that ran on it, which migrated it (an
+	// older one does not undo that). snaps are the copies; snapErr makes
+	// copying fail; noData: it mounts no data folders.
 	data    string
 	snaps   map[string]string
 	snapLog []string
 	snapErr error
+	noData  bool
 	failTag string // this version starts unhealthy
 }
 
@@ -161,10 +163,10 @@ func (h *hostWorld) Up(_ context.Context, loc upd.HostLocation, from, to string)
 		} else if r.Tag == "latest" {
 			t.Digests = []string{r.Name() + "@sha256:fresh"}
 		}
-		if h.needsCache && r.Tag == "1.2.4" && !strings.Contains(c, "CACHE_DIR") || r.Tag == h.failTag {
+		if h.needsCache && r.Tag == "1.2.4" && !strings.Contains(c, "CACHE_DIR") || r.Tag == h.failTag && from == "" {
 			t.Health = "unhealthy"
 		}
-		if loc.Service == "app" {
+		if loc.Service == "app" && from == "" && r.Tag > h.data {
 			h.data = r.Tag
 		}
 		if h.breakLogs != nil && r.Tag == "1.2.4" {
@@ -179,6 +181,9 @@ func (h *hostWorld) Snapshot(_ context.Context, loc upd.HostLocation, id string,
 	defer h.mu.Unlock()
 	if h.snapErr != nil {
 		return upd.Snapshot{}, h.snapErr
+	}
+	if h.noData {
+		return upd.Snapshot{ID: id, MachineID: loc.MachineID}, nil
 	}
 	h.snaps[id] = h.data
 	h.snapLog = append(h.snapLog, "copy "+h.data)
@@ -254,11 +259,12 @@ func TestComposeUpdateChangesTheHostFile(t *testing.T) {
 	}
 }
 
-// A version change that fails stays on the new version (it may have migrated
-// its data). The AI's fix goes forward from there, but only when a person
+// A version change that fails without a copy of the data stays on the new
+// version (it may have migrated them). The AI's fix goes forward from there, but only when a person
 // applies it: it never runs alone.
 func TestComposeFailureKeepsNewThenAIFixWaitsForAPerson(t *testing.T) {
 	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
+	h.snapErr = errors.New("not enough room")
 	h.needsCache = true
 	m.Fixer = &fakeFixer{ans: hostAnswer}
 	ctx := context.Background()
@@ -370,6 +376,7 @@ func TestHostFixByKeyNeedsApproval(t *testing.T) {
 
 func TestComposeFixThatFailsIsRevertedOnce(t *testing.T) {
 	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
+	h.snapErr = errors.New("not enough room")
 	h.needsCache = true
 	bad := hostAnswer
 	bad.Edits = []upd.FixEdit{{File: hostCompose, Find: "      MODE: prod", Replace: "      MODE: debug"}}
@@ -697,6 +704,7 @@ func TestDefaultAutoNone(t *testing.T) {
 // doesn't change a working app.
 func TestComposeLogErrorsOnlyNoAutoFix(t *testing.T) {
 	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
+	h.snapErr = errors.New("not enough room")
 	for i := 0; i < 400; i++ {
 		h.breakLogs = append(h.breakLogs, LogLine{Line: "ERROR slow migration"})
 	}

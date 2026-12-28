@@ -9,11 +9,12 @@ import (
 	"github.com/farravid/farranest/internal/upd"
 )
 
-// The copy of an app's data before it changes version (compose mode, minor
-// or bigger): the folders its compose project mounts, copied by the agent
-// with the project stopped. It is put back when the update fails or the
-// agent finds it broken, and forgotten when the look a day later finds it
-// good; the agent drops any copy left after keepCopies (7 days).
+// The copy of an app's data before it changes version (compose mode, a patch
+// or a new image of the same tag too, because either can migrate a database):
+// the folders its compose project mounts, copied by the agent with the
+// project stopped. It is put back when the update fails or the agent finds it
+// broken, and forgotten when the look a day later finds it good; the agent
+// drops any copy left after keepCopies (7 days).
 
 const stepBackup = "backup"
 
@@ -23,16 +24,53 @@ const maxSnapshot = 20 << 30
 // keepSnapshot is how long the agent keeps a copy nobody forgot.
 const keepSnapshot = 7 * 24 * time.Hour
 
-// wantsSnapshot: the version changes by more than a patch.
+// wantsSnapshot: another image comes, forwards. from == to without a digest
+// change is a fix of the version that already runs.
 func wantsSnapshot(mode, change, from, to string, revertOf *int64) bool {
-	return mode == "compose" && from != to && revertOf == nil && change != "patch" && change != "digest"
+	return mode == "compose" && revertOf == nil && (from != to || change == "digest")
+}
+
+// copyFacts tells the agent whether the update to come will have a copy of
+// the app's data, as far as it is known before trying, and what a failure
+// costs with it and without it.
+func (m *Manager) copyFacts(ctx context.Context, it *Item) string {
+	const head = "Copy of its data before updating: "
+	if it.Source != "compose" {
+		return head + "none, updating this container this way does not make one. If the new version fails, the previous one starts again on the data as the new one left it.\n"
+	}
+	without := "If it can't be made, the update goes on all the same"
+	if bigChange(it.Available.Change) {
+		without = "If it can't be made, the update is not made and nothing is touched; it only goes on without a copy when the app mounts no data"
+	}
+	s := head + "it will be tried just before. Whether it can be made (the agent may copy, the app mounts data folders, they take under 20 GB, there is room) is only known then.\n"
+	if last := m.lastBackup(ctx, it.ContainerID); last != nil {
+		if last.Status == "ok" {
+			s += "In its last update the copy was made.\n"
+		} else {
+			s += "In its last update there was no copy:\n" + untrusted("agent", clip(last.Message, 300)) + "\n"
+		}
+	}
+	return s + "With the copy, if the new version fails, the previous one comes back with the data as they were: only what was written after the copy is lost. " + without + ". An update without a copy that fails stays on the new version, because the previous one may not read the data any more.\n"
+}
+
+// lastBackup is how the copy went in the container's last update that tried it.
+func (m *Manager) lastBackup(ctx context.Context, id string) *Step {
+	runs, _ := m.Runs(ctx, id, 20)
+	for _, r := range runs {
+		for _, s := range r.Steps {
+			if s.Name == stepBackup && (s.Status == "ok" || s.Status == "failed" || s.Status == "skipped") {
+				return &s
+			}
+		}
+	}
+	return nil
 }
 
 // bigChange: without a copy, it waits for a person.
 func bigChange(change string) bool { return change == "major" || change == "other" }
 
 // backup takes the copy, if this run planned one. A major without a copy
-// doesn't go ahead; a minor goes on as before copies existed.
+// doesn't go ahead; anything smaller goes on as before copies existed.
 func (x *exec) backup(ctx context.Context, h upd.HostCompose, loc upd.HostLocation) bool {
 	if !x.pending(stepBackup) {
 		return true

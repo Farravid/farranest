@@ -185,6 +185,7 @@ func (m *Manager) factsBefore(ctx context.Context, it *Item, t Target) string {
 	av := it.Available
 	fmt.Fprintf(&b, "Container: %s\nImage: %s\nCurrent version: %s\nNew version: %s (%s change, published %.1f days ago)\n",
 		it.Name, it.Image, it.CurrentTag, av.Tag, av.Change, av.AgeDays)
+	b.WriteString(m.copyFacts(ctx, it))
 	if a := it.Assessment; a != nil {
 		fmt.Fprintf(&b, "Earlier assessment (%s): %s. %s\n", a.By, riskWord(a), a.Summary)
 	}

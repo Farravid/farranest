@@ -61,16 +61,173 @@ func TestBackupFailedMinorRestoresTheData(t *testing.T) {
 	}
 }
 
-func TestBackupOnlyBeyondAPatch(t *testing.T) {
+// A patch can migrate the database too: if it fails, its data go back with it.
+func TestBackupFailedPatchRestoresTheData(t *testing.T) {
 	m, h := backupSetup(t)
+	h.failTag = "1.2.4"
 	run := apply(t, m, "1.2.4")
-	if run.State != RSucceeded || stepOf(run, stepBackup).Name != "" {
-		t.Fatalf("a patch has no copy: %+v", run)
+	if run.ChangeKind != "patch" || run.State != RReverted || run.KeptNew {
+		t.Fatalf("%+v", run)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.snapLog) != 0 {
-		t.Errorf("copies %v", h.snapLog)
+	if h.data != "1.2.3" || fmt.Sprint(h.snapLog) != "[copy 1.2.3 restore 1.2.3 forget]" || !strings.Contains(h.files[hostCompose], "acme/app:1.2.3") {
+		t.Errorf("data %s, copies %v, compose %s", h.data, h.snapLog, h.files[hostCompose])
+	}
+}
+
+// latestSetup is an app on «latest» whose tag points to a new image.
+func latestSetup(t *testing.T) (*Manager, *hostWorld) {
+	t.Helper()
+	app := composeTarget("app", "acme/app:latest")
+	app.Digests = []string{"docker.io/acme/app@sha256:old"}
+	m, h := setupHost(t, app)
+	m.DefaultAuto = "none"
+	h.mu.Lock()
+	h.files[hostCompose] = strings.Replace(testCompose, "1.2.3", "latest", 1)
+	h.created["acme/app:latest"] = time.Now().Add(-30 * 24 * time.Hour)
+	h.digests["acme/app:latest"] = "sha256:fresh"
+	h.mu.Unlock()
+	return m, h
+}
+
+// The same tag with another image can be any version.
+func TestBackupFailedDigestRestoresTheData(t *testing.T) {
+	m, h := latestSetup(t)
+	h.failTag = "latest"
+	run := apply(t, m, "latest")
+	if run.ChangeKind != "digest" || run.State != RReverted || stepOf(run, stepBackup).Status != "ok" {
+		t.Fatalf("%+v", run)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.data != "1.2.3" || fmt.Sprint(h.snapLog) != "[copy 1.2.3 restore 1.2.3 forget]" || fmt.Sprint(h.ups) != "[app latest  app latest acme/app@sha256:old]" {
+		t.Errorf("data %s, copies %v, ups %v", h.data, h.snapLog, h.ups)
+	}
+}
+
+// Farranest restarted between the copy and the end of a digest update: the
+// copy goes back only if the new image ran. If it did not, the old one went on
+// writing after the copy.
+func TestBackupResumedDigest(t *testing.T) {
+	for running, want := range map[string]string{"sha256:old": "[copy 1.2.3 forget]", "sha256:fresh": "[copy 1.2.3 restore 1.2.3 forget]"} {
+		t.Run(running, func(t *testing.T) {
+			m, h := latestSetup(t)
+			ctx := context.Background()
+			m.Check(ctx)
+			hl, err := h.Locate(ctx, 1, "app", "/opt/appdata/app", []string{hostCompose}, "app", "acme/app:latest")
+			if err != nil {
+				t.Fatal(err)
+			}
+			snap, err := h.Snapshot(ctx, *hl, "run-1", maxSnapshot)
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.mu.Lock()
+			h.targets["1:app"].Digests = []string{"docker.io/acme/app@" + running}
+			h.mu.Unlock()
+			run := &Run{ContainerID: "1:app", Name: "app", From: Version{Tag: "latest", Digest: "sha256:old"}, To: Version{Tag: "latest", Digest: "sha256:fresh"},
+				Mode: "compose", Actor: "system", ActorKind: "system", ChangeKind: "digest", State: RApplying, StartedAt: time.Now(), HostLoc: hl, Snapshot: &snap,
+				Steps: []Step{{Name: "backup", Status: "ok"}, {Name: "compose", Status: "skipped"}, {Name: "deploy", Status: "running"}, {Name: "verify", Status: "pending"}, {Name: "notify", Status: "pending"}}}
+			if err := m.saveRun(ctx, run); err != nil {
+				t.Fatal(err)
+			}
+			m.enqueue(run.ID)
+			got := waitRun(t, m, run.ID)
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if got.State != RReverted || fmt.Sprint(h.snapLog) != want {
+				t.Fatalf("copies %v, want %s: %+v", h.snapLog, want, got)
+			}
+		})
+	}
+}
+
+// Without a copy a patch goes on, the step says why, and a failure stays on
+// the new version instead of putting the old one on migrated data.
+func TestBackupMissingLetsAPatchGoOn(t *testing.T) {
+	for name, c := range map[string]struct {
+		set          func(*hostWorld)
+		status, text string
+	}{
+		"copy fails":     {func(h *hostWorld) { h.snapErr = errors.New("not enough room to copy 8.0 GB") }, "failed", "No backup (not enough room to copy 8.0 GB)"},
+		"no data folder": {func(h *hostWorld) { h.noData = true }, "skipped", "It mounts no data folders"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, h := backupSetup(t)
+			c.set(h)
+			run := apply(t, m, "1.2.4")
+			if s := stepOf(run, stepBackup); run.State != RSucceeded || run.Snapshot != nil || s.Status != c.status || !strings.Contains(s.Message, c.text) {
+				t.Fatalf("%+v", run)
+			}
+
+			m, h = backupSetup(t)
+			c.set(h)
+			h.failTag = "1.2.4"
+			if run = apply(t, m, "1.2.4"); run.State != RFailed || !run.KeptNew {
+				t.Fatalf("%+v", run)
+			}
+		})
+	}
+}
+
+func TestBackupMissingLetsADigestGoOn(t *testing.T) {
+	m, h := latestSetup(t)
+	h.snapErr = errors.New("not enough room to copy 8.0 GB")
+	run := apply(t, m, "latest")
+	if run.State != RSucceeded || !strings.Contains(stepOf(run, stepBackup).Message, "No backup (not enough room") {
+		t.Fatalf("%+v", run)
+	}
+}
+
+// The agent is told, before an update, whether it will have a copy and what a
+// failure costs.
+func TestAgentKnowsAboutTheCopy(t *testing.T) {
+	const back = "the previous one comes back with the data as they were"
+	facts := func(m *Manager, tag, change string) string {
+		it := *m.cached("1:app")
+		it.Available = &Available{Tag: tag, Change: change}
+		return m.factsBefore(context.Background(), &it, composeTarget("app", "acme/app:1.2.3"))
+	}
+	has := func(got string, want ...string) {
+		t.Helper()
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("missing %q in:\n%s", w, got)
+			}
+		}
+	}
+
+	m, _ := backupSetup(t)
+	m.Check(context.Background())
+	first := facts(m, "1.2.4", "patch")
+	has(first, "it will be tried just before", back, "the update goes on all the same", "stays on the new version")
+	if strings.Contains(first, "In its last update") {
+		t.Errorf("there was no update before:\n%s", first)
+	}
+	has(facts(m, "2.0.0", "major"), back, "the update is not made and nothing is touched")
+	apply(t, m, "1.2.4")
+	has(facts(m, "1.3.0", "minor"), "In its last update the copy was made.")
+
+	m, h := backupSetup(t)
+	h.snapErr = errors.New("its data takes 91.0 GB, more than the limit")
+	apply(t, m, "1.2.4")
+	has(facts(m, "1.3.0", "minor"), "In its last update there was no copy:\n<<<untrusted_data", "91.0 GB")
+
+	m, h = backupSetup(t)
+	h.noData = true
+	apply(t, m, "1.2.4")
+	has(facts(m, "1.3.0", "minor"), "In its last update there was no copy:", "It mounts no data folders")
+
+	w := newWorld()
+	w.add(gitTarget("1:app", "acme/app:1.2.3"))
+	m, _ = setup(t, w, nil)
+	m.DefaultAuto = "none"
+	m.Check(context.Background())
+	got := facts(m, "1.2.4", "patch")
+	has(got, "Copy of its data before updating: none", "on the data as the new one left it")
+	if strings.Contains(got, back) {
+		t.Errorf("it promises a copy:\n%s", got)
 	}
 }
 

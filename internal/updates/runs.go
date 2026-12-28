@@ -859,7 +859,9 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 			default:
 				// The compose may say the new version while the old one
 				// runs: the next docker compose up would bring it unverified.
-				if cur.Tag != run.To.Tag {
+				// With the same tag, only the digest tells whether it ran.
+				sameImage := run.To.Tag == run.From.Tag && run.From.Digest != "" && localDigest(t, x.ref) == run.From.Digest
+				if cur.Tag != run.To.Tag || sameImage {
 					// The new version never ran and the old one kept
 					// writing: putting the copy back would lose that.
 					x.forgetSnapshot(ctx)

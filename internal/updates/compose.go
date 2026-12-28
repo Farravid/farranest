@@ -221,7 +221,7 @@ func (x *exec) revertCompose(ctx context.Context, reason string) {
 		}
 	}
 	data := false
-	if s := x.run.Snapshot; s != nil && x.run.From.Tag != x.run.To.Tag {
+	if s := x.run.Snapshot; s != nil {
 		// The new version ran and may have migrated the data: the old one
 		// goes back onto the copy taken before.
 		if err := h.RestoreSnapshot(ctx, *x.run.HostLoc, *s); err != nil {

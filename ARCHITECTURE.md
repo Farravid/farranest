@@ -1075,11 +1075,12 @@ is a data snapshot**: the new version may have migrated its data, and the old
 image on migrated data can break the app for good. Without a snapshot it stays
 on the new version, alerts with high priority and, with AI on, asks for a
 forward fix. It goes back only if `docker compose` never brought the new
-version up, or the tag did not change (digest only).
+version up, or the tag did not change (digest only; without a snapshot, on the data as the new image left them).
 
 **Data snapshot before a version change** (`internal/updates/backup.go`,
-`internal/agent/snapshot.go`): for anything above a patch, the agent stops the
-service and what it needs through `depends_on` (never the rest of the project,
+`internal/agent/snapshot.go`): for every update through the host's compose
+file, a patch or a new digest of the same tag included, because either can
+migrate a database, the agent stops the service and what it needs through `depends_on` (never the rest of the project,
 never a container that lends its network unless it is the service itself),
 copies the folders they mount inside `compose.roots` and their named volumes
 as root in a transient unit, and starts again what was running (network
@@ -1100,8 +1101,11 @@ can't change (read-only, a read-only btrfs subvolume, immutable), or a volume
 Docker mounts from elsewhere (NFS), which is empty while its app is stopped. The
 restore checks the same again. It also refuses more than 20 GB or when free
 space is short. With a snapshot, a failed verification restores the compose
-file and the data and brings the previous version back. Without one, a minor proceeds
-as before and a **major does not start**. The snapshot is deleted when
+file and the data and brings the previous version back. Without one, a **major
+does not start**; anything smaller goes on, and the step says why there is no
+copy. The update agent is told before the update that a copy will be tried,
+how it went in the container's last update, and what a failure costs with it
+and without it. The snapshot is deleted when
 restored or when the 24 h review accepts the update; the agent deletes any
 older than 7 days.
 
