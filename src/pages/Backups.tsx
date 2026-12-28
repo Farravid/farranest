@@ -550,7 +550,8 @@ export function JobDetailPage({ id }: { id: number }) {
   const { confirm, toast } = useFeedback()
   const [range, setRange] = useState<JobRange>('30d')
   const [logs, setLogs] = useState(false)
-  const [all, setAll] = useState(false)
+  // In steps: a year of a job that runs every few minutes is some 100,000 rows.
+  const [limit, setLimit] = useState(14)
   const q = useQuery<Job>(`/jobs/${id}?range=${range}`)
   // While another period loads, keep showing this job: a skeleton would close the log and lose the scroll.
   const last = useRef<Job>(undefined)
@@ -604,7 +605,7 @@ export function JobDetailPage({ id }: { id: number }) {
   }
   const runs = j.runs
   const newest = [...runs].reverse()
-  const shown = all ? newest : newest.slice(0, 14)
+  const shown = newest.slice(0, limit)
   const restic = runs.some((r) => r.restic)
   const detail = runs.some((r) => r.message)
   const stored = runs.some((r) => (r.restic?.storedBytes ?? 0) > 0)
@@ -837,8 +838,8 @@ export function JobDetailPage({ id }: { id: number }) {
           </table>
           {newest.length > shown.length && (
             <div className="panel__foot">
-              <button className="btn btn--sm btn--ghost" onClick={() => setAll(true)}>
-                {t('bk.showAll', { n: newest.length })}
+              <button className="btn btn--sm btn--ghost" onClick={() => setLimit(limit + 500)}>
+                {newest.length <= limit + 500 ? t('bk.showAll', { n: newest.length }) : t('ax.loadMore')}
               </button>
             </div>
           )}
