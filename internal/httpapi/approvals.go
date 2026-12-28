@@ -117,6 +117,9 @@ func (s *Server) describe(ctx context.Context, rt Route, r *http.Request, body [
 	case "monitorsDelete":
 		if v, ok := s.Engine.View(id); ok {
 			who = fmt.Sprintf("delete the monitor “%s” and its history", v.Name)
+			if deps := s.Engine.Dependents(id); len(deps) > 0 {
+				who = fmt.Sprintf("delete the monitor “%s” and its history (these stop depending on it: %s)", v.Name, strings.Join(deps, ", "))
+			}
 		}
 	case "devicesDelete":
 		if s.Network != nil {

@@ -171,10 +171,12 @@ func (s *Server) monitorsDelete(w http.ResponseWriter, r *http.Request, c *req) 
 		monitorErr(w, sql.ErrNoRows)
 		return
 	}
-	if err := s.Engine.Delete(r.Context(), id); err != nil {
+	deps, err := s.Engine.DeleteDetaching(r.Context(), id)
+	if err != nil {
 		monitorErr(w, err)
 		return
 	}
+	prev.Dependents = deps
 	s.Store.DB.ExecContext(r.Context(), `UPDATE services SET monitor_id=NULL WHERE monitor_id=?`, id)
 	s.Audit.Record(r.Context(), c.actor(), "monitor.delete", fmt.Sprintf("monitor:%d", id), fmt.Sprintf("Monitor “%s” deleted", prev.Config.Name),
 		audit.NewUndo("monitor.restore", prev))

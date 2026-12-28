@@ -394,6 +394,8 @@ type monitorSnap struct {
 	Created int64 `json:"created,omitempty"`
 	// UsedBy are the services that had it when it was deleted.
 	UsedBy []usedBy `json:"usedBy,omitempty"`
+	// Dependents stopped depending on it when it was deleted.
+	Dependents []uptime.Dependent `json:"dependents,omitempty"`
 }
 
 type usedBy struct {

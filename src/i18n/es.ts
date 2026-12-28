@@ -329,6 +329,7 @@ export const es = {
   'monitor.delete': 'Borrar monitor',
   'monitor.deleteTitle': '¿Borrar el monitor {name}?',
   'monitor.deleteBody': "Se borra su historial de comprobaciones. El servicio sigue en el Resumen. Puedes deshacerlo desde la auditoría.",
+  'monitor.deleteDependents': 'Estos monitores dejarán de depender de él: {names}.',
   'monitor.deleted': 'Monitor {name} borrado',
   'monitor.lastCheck': 'Última comprobación {when}',
   'monitor.kpi.current': 'Respuesta ahora',

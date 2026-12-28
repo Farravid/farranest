@@ -1281,8 +1281,9 @@ The autopilot never relaxes these or restarts anything for them.
 `update` job runs (about 3 h ahead, with pending packages and the sensitive
 ones marked) and after each run (what apt installed and which monitors fell),
 the updates agent gives a verdict (`ok`, `review`, `problem`); without AI,
-equivalent rules. A verdict other than `ok` degrades the job's monitor. The
-reviewer never acts.
+equivalent rules. A run that finished well, with no package changed or
+pending and no monitor fallen, is `ok` without asking. A verdict other than `ok` degrades the
+job's monitor. The reviewer never acts.
 
 ### Tasks
 

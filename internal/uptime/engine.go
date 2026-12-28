@@ -1348,41 +1348,123 @@ func (e *Engine) Delete(ctx context.Context, id int64) error {
 // DeleteWith deletes a monitor and runs also in the same transaction, for an
 // owner that records the deletion: both are written or neither is.
 func (e *Engine) DeleteWith(ctx context.Context, id int64, also func(*sql.Tx) error) error {
+	_, err := e.delete(ctx, id, also, false)
+	return err
+}
+
+// Dependent is a monitor that depended on a deleted one, and where in its
+// parents that one was.
+type Dependent struct {
+	ID int64 `json:"id"`
+	At int   `json:"at"`
+}
+
+// DeleteDetaching is Delete, and takes the monitor out of the parents of those
+// that depend on it. The ones the configuration file manages keep theirs: the
+// file says what they are.
+func (e *Engine) DeleteDetaching(ctx context.Context, id int64) ([]Dependent, error) {
+	return e.delete(ctx, id, nil, true)
+}
+
+// Dependents names the monitors that DeleteDetaching would take id away from.
+func (e *Engine) Dependents(id int64) []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.mons[id] == nil {
-		return sql.ErrNoRows
+	var out []string
+	for _, k := range e.childrenLocked(id) {
+		if k.configKey == "" {
+			out = append(out, k.cfg.Name)
+		}
 	}
-	if e.mons[id].configKey != "" {
-		return ErrManaged
-	}
-	tx, err := e.DB.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `UPDATE monitors SET deleted_at=? WHERE id=?`, time.Now().UnixMilli(), id); err != nil {
-		return err
-	}
-	closed, err := endIncidents(ctx, tx, id, reasonDeleted)
-	if err != nil {
-		return err
-	}
-	if also != nil {
-		if err := also(tx); err != nil {
+	return out
+}
+
+// Reattach undoes the detaching of DeleteDetaching, for the dependents that are
+// still there. at is when they were detached: a monitor created later that has
+// the number of one of them is another one.
+func (e *Engine) Reattach(ctx context.Context, id int64, deps []Dependent, at time.Time) error {
+	for _, d := range deps {
+		if e.NewerThan(ctx, d.ID, at) != nil {
+			continue
+		}
+		e.mu.Lock()
+		r := e.mons[d.ID]
+		var err error
+		if r != nil && r.configKey == "" && !slices.Contains(r.cfg.ParentIDs, id) && e.cycleCheckLocked(d.ID, []int64{id}) == nil {
+			cfg := r.cfg
+			cfg.ParentIDs = slices.Insert(slices.Clone(cfg.ParentIDs), min(d.At, len(cfg.ParentIDs)), id)
+			_, err = e.insertLocked(ctx, cfg, r.pushToken, r.state, "")
+		}
+		e.mu.Unlock()
+		if err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+func (e *Engine) delete(ctx context.Context, id int64, also func(*sql.Tx) error, detach bool) ([]Dependent, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.mons[id] == nil {
+		return nil, sql.ErrNoRows
+	}
+	if e.mons[id].configKey != "" {
+		return nil, ErrManaged
+	}
+	tx, err := e.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `UPDATE monitors SET deleted_at=? WHERE id=?`, time.Now().UnixMilli(), id); err != nil {
+		return nil, err
+	}
+	closed, err := endIncidents(ctx, tx, id, reasonDeleted)
+	if err != nil {
+		return nil, err
+	}
+	var deps []Dependent
+	next := map[int64]*runner{}
+	if detach {
+		for _, k := range e.childrenLocked(id) {
+			if k.configKey != "" {
+				continue
+			}
+			// A new runner, as on any change of configuration.
+			n := *k
+			n.cancel, n.wake = nil, nil
+			at := slices.Index(k.cfg.ParentIDs, id)
+			n.cfg.ParentIDs = slices.DeleteFunc(slices.Clone(k.cfg.ParentIDs), func(p int64) bool { return p == id })
+			cfgJSON, _ := json.Marshal(n.cfg)
+			if _, err := tx.ExecContext(ctx, `UPDATE monitors SET config=? WHERE id=?`, string(cfgJSON), n.cfg.ID); err != nil {
+				return nil, err
+			}
+			deps = append(deps, Dependent{ID: n.cfg.ID, At: at})
+			next[n.cfg.ID] = &n
+		}
+	}
+	if also != nil {
+		if err := also(tx); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
-		return err
+		return nil, err
 	}
 	e.stopLocked(id)
 	delete(e.mons, id)
+	for kid, n := range next {
+		e.stopLocked(kid)
+		e.mons[kid] = n
+		e.startLocked(kid)
+		e.Hub.Publish("monitor", e.viewLocked(n, nil))
+	}
 	if closed {
 		e.Hub.Publish("incident", map[string]any{"monitorId": id})
 	}
 	e.Hub.Publish("monitor", map[string]any{"id": id, "deleted": true})
-	return nil
+	return deps, nil
 }
 
 func (e *Engine) SetPaused(ctx context.Context, id int64, paused bool) (View, error) {
