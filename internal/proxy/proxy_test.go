@@ -189,3 +189,24 @@ func TestCaddyUpstreamInTo(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// Caddy lets one site take several lines of addresses.
+func TestCaddyAddressesOverSeveralLines(t *testing.T) {
+	got := ParseCaddyfile("a.example.com,\nb.example.com {\n\tforward_auth authelia:9091 {\n\t\turi /api/authz/forward-auth\n\t}\n\treverse_proxy app:80\n}\n")
+	if len(got) != 2 {
+		t.Fatalf("%+v", got)
+	}
+	for _, r := range got {
+		if r.Upstream != "app:80" || !r.Protected {
+			t.Errorf("%+v", r)
+		}
+	}
+}
+
+// With a single site, Caddy lets the braces be left out.
+func TestCaddyOneSiteWithoutBraces(t *testing.T) {
+	got := ParseCaddyfile("example.com\nreverse_proxy app:80\n")
+	if len(got) != 1 || got[0].Host != "example.com" || got[0].Upstream != "app:80" {
+		t.Fatalf("%+v", got)
+	}
+}

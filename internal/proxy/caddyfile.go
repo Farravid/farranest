@@ -14,6 +14,7 @@ import (
 type cfNode struct {
 	tokens   []string
 	children []*cfNode
+	block    bool // its line had a "{"
 }
 
 // tokenizeCaddyfile splits comment-free source into lines of tokens, honouring
@@ -83,7 +84,14 @@ func parseCaddyTree(src string) []*cfNode {
 	lines := tokenizeCaddyfile(b.String())
 	root := &cfNode{}
 	stack := []*cfNode{root}
+	var pending []string // addresses that go on in the next line
 	for _, toks := range lines {
+		toks = append(pending, toks...)
+		pending = nil
+		if len(stack) == 1 && strings.HasSuffix(toks[len(toks)-1], ",") {
+			pending = toks
+			continue
+		}
 		// A line may close blocks first ("}") and/or open one at its end ("... {").
 		for len(toks) > 0 && toks[0] == "}" {
 			if len(stack) > 1 {
@@ -94,6 +102,7 @@ func parseCaddyTree(src string) []*cfNode {
 		if len(toks) == 0 {
 			continue
 		}
+		block := slices.Contains(toks, "{")
 		opens := toks[len(toks)-1] == "{"
 		if opens {
 			toks = toks[:len(toks)-1]
@@ -102,7 +111,7 @@ func parseCaddyTree(src string) []*cfNode {
 		if closes {
 			toks = toks[:len(toks)-1]
 		}
-		n := &cfNode{tokens: toks}
+		n := &cfNode{tokens: toks, block: block}
 		parent := stack[len(stack)-1]
 		parent.children = append(parent.children, n)
 		if opens && !closes {
@@ -467,6 +476,10 @@ func caddySites(addrs []string, body []*cfNode, container string) []hostRoute {
 // other files are skipped; imports of local snippets are followed.
 func ParseCaddyfile(src string) []Route {
 	top := parseCaddyTree(src)
+	// A single site may leave its braces out: the other lines are its body.
+	if len(top) > 0 && !top[0].block && top[0].tokens[0] != "import" {
+		top[0].children, top = top[1:], top[:1]
+	}
 	snippets := cfSnippets{}
 	for _, n := range top {
 		if name, ok := snippetName(n.tokens); ok {
