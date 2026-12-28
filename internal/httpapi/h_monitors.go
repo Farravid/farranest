@@ -328,7 +328,7 @@ func (s *Server) incidentsList(w http.ResponseWriter, r *http.Request, c *req) {
 	}
 	out := make([]incidentView, len(list))
 	for i, in := range list {
-		out[i] = incidentView{Incident: in, Remediations: s.remediations(r.Context(), in.ID), Escalated: s.escalated(r.Context(), in.ID),
+		out[i] = incidentView{Incident: in, Remediations: s.remediationsFor(r.Context(), in.ID, c), Escalated: s.escalated(r.Context(), in.ID),
 			Diagnoses: vigilante.For(r.Context(), s.Store.DB, in.ID)}
 	}
 	writeJSON(w, 200, out)

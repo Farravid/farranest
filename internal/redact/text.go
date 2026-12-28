@@ -258,6 +258,9 @@ func Text(s string) string {
 	if has("-u") {
 		s = userFlag.hide(s)
 	}
+	if has("passwd") {
+		s = hideStdin(s)
+	}
 	return s
 }
 

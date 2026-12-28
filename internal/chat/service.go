@@ -69,6 +69,8 @@ type Service struct {
 	Publish  func(typ string, data any)
 	// PublishTo sends an event only to the pages of one person.
 	PublishTo func(userID int64, typ string, data any)
+	// StopCommand stops the approved command of a card; false: it is not running.
+	StopCommand func(ctx context.Context, by string, action int64) (bool, error)
 	// Ctx ends with Farranest and ends its turns; nil: never.
 	Ctx context.Context
 	// Notify sends a notice (Click is a page of the web); nil: none.
@@ -143,6 +145,9 @@ type Action struct {
 	// Command is what Farranest checked of a command. What the model says of it
 	// stays in the arguments.
 	Command *mcp.CommandCard `json:"command,omitempty"`
+	// End is how that command ended. It is read from what the model received:
+	// the output is not written a second time.
+	End *agentproto.CommandEnd `json:"end,omitempty"`
 }
 
 // ActionUndo is the audit entry that undoes an action.
@@ -359,6 +364,9 @@ func (s *Service) Get(ctx context.Context, userID, id int64) (Conversation, []Me
 		return c, nil, err
 	}
 	rows.Close()
+	if err := s.commandEnds(ctx, id, msgs); err != nil {
+		return c, nil, err
+	}
 	for _, m := range msgs {
 		for _, v := range m.Tools {
 			if v.Action != nil && v.Action.Undo != nil {
@@ -474,7 +482,7 @@ func (s *Service) Begin(ctx context.Context, c caller.Caller, conv int64) (*Turn
 	if err != nil {
 		return nil, err
 	}
-	c.Via = "chat"
+	c.Via, c.Conv = "chat", conv
 	return &Turn{s: s, c: c, conv: conv, l: l, prov: p, info: info}, nil
 }
 
@@ -551,7 +559,7 @@ func (s *Service) BeginDecision(ctx context.Context, c caller.Caller, actionID i
 		return nil, ErrExpired
 	}
 	t.prov, t.info = s.provider()
-	t.c.Via = "chat"
+	t.c.Via, t.c.Conv = "chat", conv
 	return t, nil
 }
 
@@ -584,6 +592,9 @@ func (t *Turn) Decide(ctx context.Context, confirm bool, emit Emit) {
 			state, summary, text = "rejected", notConfirmed, notConfirmedText
 		} else if state == "ran" {
 			state = "confirmed"
+			if ran, _ := res.Structured["state"].(string); tool == "run_command" && (ran == "stopped" || ran == "timeout") {
+				state = "stopped"
+			}
 		}
 		t.outside = len(res.Untrusted) > 0
 		s.resolve(ctx, t.action, state, summary, text, t.outside, undoOf(t.c, state, undo), emit)
@@ -1152,10 +1163,62 @@ func (s *Service) resolve(ctx context.Context, actionID int64, state, summary, t
 		v.Untrusted, v.Action.Undo = outside, undo
 		s.saveCalls(ctx, msgID, m.Tools)
 		if emit != nil {
+			if tool == "run_command" {
+				v.Action.End = endOf(state, toolText)
+			}
 			emit("tool", map[string]any{"messageId": msgID, "call": *v})
 		}
 	}
 	s.insertTool(ctx, conv, callID, tool, toolText)
+}
+
+// endOf reads how a command ended in what the model received of it.
+func endOf(state, toolText string) *agentproto.CommandEnd {
+	if state != "confirmed" && state != "stopped" {
+		return nil
+	}
+	_, body, _ := strings.Cut(toolText, "\n")
+	dec := json.NewDecoder(strings.NewReader(body))
+	var end agentproto.CommandEnd
+	if dec.Decode(&end) != nil || end.State == "" {
+		return nil
+	}
+	// A long one goes with a note of what was left out.
+	end.Cut = strings.HasPrefix(body[dec.InputOffset():], "\n(Cut to fit")
+	return &end
+}
+
+// commandEnds puts on each card how its command ended.
+func (s *Service) commandEnds(ctx context.Context, conv int64, msgs []Message) error {
+	type said struct {
+		msg        int64
+		call, text string
+	}
+	var all []said
+	rows, err := s.DB.QueryContext(ctx, `SELECT id,call_id,text FROM chat_messages WHERE conversation_id=? AND role='tool' AND tool_name='run_command' ORDER BY id`, conv)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r said
+		if err := rows.Scan(&r.msg, &r.call, &r.text); err != nil {
+			return err
+		}
+		all = append(all, r)
+	}
+	for _, m := range msgs {
+		for _, v := range m.Tools {
+			if v.Name != "run_command" || v.Action == nil {
+				continue
+			}
+			// Some servers use the same call ids again: the first answer after it is its own.
+			if i := slices.IndexFunc(all, func(r said) bool { return r.msg > m.ID && r.call == v.ID }); i >= 0 {
+				v.Action.End = endOf(v.State, all[i].text)
+			}
+		}
+	}
+	return rows.Err()
 }
 
 // ttl is how long a card waits for an answer.
@@ -1435,7 +1498,7 @@ func commandEnd(sc map[string]any) string {
 	case "timeout":
 		return "Stopped: it took too long"
 	case "stopped":
-		return "Stopped by a person"
+		return fmt.Sprintf("A person stopped it after %v seconds", sc["seconds"])
 	case "done":
 		// The exit code is a number in the answer, whichever type it was read into.
 		return fmt.Sprintf("Exit code %v", sc["exitCode"])

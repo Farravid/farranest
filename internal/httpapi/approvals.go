@@ -214,9 +214,9 @@ func (s *Server) notifyApproval(a Approval, okTok, noTok string) {
 		u := fmt.Sprintf("%s/api/v1/approvals/%d", base, a.ID)
 		n.Click = base + "/#/settings/approvals"
 		n.Actions = []notify.Action{
-			{Action: "http", Label: "Aprobar", URL: u + "/approve?t=" + okTok, Method: "POST", Clear: true},
-			{Action: "http", Label: "Rechazar", URL: u + "/reject?t=" + noTok, Method: "POST", Clear: true},
-			{Action: "view", Label: "Ver en Farranest", URL: n.Click},
+			{Action: "http", Label: "Approve", URL: u + "/approve?t=" + okTok, Method: "POST", Clear: true},
+			{Action: "http", Label: "Reject", URL: u + "/reject?t=" + noTok, Method: "POST", Clear: true},
+			{Action: "view", Label: "See it in Farranest", URL: n.Click},
 		}
 		// A detail (a script, an AI fix as a diff) has to be read before
 		// deciding, and a notice can't show it: only the link to the web.

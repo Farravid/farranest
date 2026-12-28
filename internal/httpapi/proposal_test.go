@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/auth"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/pilot"
@@ -137,8 +138,9 @@ func newPilotHouse(t *testing.T) *pilotHouse {
 			s.AddRoutes(Route{Method: r.Method, Path: r.Path, Scopes: []string{r.Scope}, PersonOnly: r.PersonOnly, OperationID: r.OperationID, Handle: r.Handler})
 		}
 	})
-	h.exec(`INSERT INTO monitors(id,config,created_at) VALUES(70,'{}',0)`)
+	h.exec(`INSERT INTO monitors(id,config,created_at) VALUES(70,'{"name":"Notes"}',0)`)
 	h.exec(`INSERT INTO incidents(id,monitor_id,status,started_at,cause) VALUES(8,70,'down',0,'x')`)
+	p.HandsOff = h.srv.HandsOff
 	return &pilotHouse{h, p}
 }
 
@@ -211,7 +213,7 @@ func TestProposedCommandWithThePermissionOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, approve, open := h.propose(off)
-	if _, out := h.do("POST", open, nil, true); out["card"] != nil || out["refused"] == "" || out["state"] != "awaiting" {
+	if _, out := h.do("POST", open, nil, true); out["card"] != nil || out["refused"] == "" || out["refusedCode"] != "commands_off" || out["command"] != h.cmd || out["state"] != "awaiting" {
 		t.Errorf("%v", out)
 	}
 	if r, out := h.do("POST", approve, h.seenCard(), true); r.StatusCode != 409 || out["error"] != "not_now" {
@@ -219,6 +221,74 @@ func TestProposedCommandWithThePermissionOff(t *testing.T) {
 	}
 	if s := h.state(id); s != "awaiting" {
 		t.Error(s)
+	}
+	h.nothingRan()
+}
+
+// What was run for an incident is told in it: who approved it, how it ended and
+// whether the problem went away. Only an administrator reads the command.
+func TestApprovedCommandIsToldInTheIncident(t *testing.T) {
+	h := newPilotHouse(t)
+	h.pa.answer = agentproto.CommandResult{Exit: 3, Printed: "only for whoever approved it"}
+	_, approve, open := h.propose(h.a)
+	reader := h.newKey("reader", []string{"read"}, false)
+	if r, out := h.do("POST", approve, h.seenCard(), true); r.StatusCode != 200 {
+		t.Fatalf("%d %v", r.StatusCode, out)
+	}
+	tried := func(raw any) map[string]any {
+		t.Helper()
+		b, _ := json.Marshal(raw)
+		var in struct{ Remediations []map[string]any }
+		json.Unmarshal(b, &in)
+		if len(in.Remediations) != 1 {
+			t.Fatalf("remediations: %s", b)
+		}
+		return in.Remediations[0]
+	}
+	_, out := h.do("GET", "/api/v1/incidents/8", nil, true)
+	r := tried(out)
+	c, _ := r["command"].(map[string]any)
+	if r["actor"] != "sam" || r["outcome"] != "pending" || c["text"] != h.cmd || c["machine"] != "nas-0" || c["state"] != "done" || c["exitCode"] != 3.0 {
+		t.Errorf("to an administrator: %v", r)
+	}
+	_, out = h.bearer(reader, "GET", "/api/v1/incidents/8", nil)
+	if b, _ := json.Marshal(tried(out)); strings.Contains(string(b), h.cmd) || !strings.Contains(string(b), `"exitCode":3`) {
+		t.Errorf("to a reader: %s", b)
+	}
+	if b, _ := json.Marshal(h.srv.remediations(t.Context(), 8)); strings.Contains(string(b), h.cmd) {
+		t.Errorf("in a notice: %s", b)
+	}
+
+	// Whoever approved it reads the output, which is written nowhere.
+	_, out = h.do("POST", open, nil, true)
+	end, _ := out["end"].(map[string]any)
+	if end["output"] != "only for whoever approved it" || end["exitCode"] != 3.0 || end["state"] != "done" {
+		t.Errorf("how it ended: %v", out)
+	}
+	var n int
+	h.srv.Store.DB.QueryRow(`SELECT (SELECT count(*) FROM pilot_actions WHERE coalesce(result,'')||coalesce(note,'')||params LIKE '%only for whoever%')
+		+ (SELECT count(*) FROM audit WHERE summary LIKE '%only for whoever%')`).Scan(&n)
+	if n != 0 {
+		t.Error("the output is kept")
+	}
+}
+
+func TestProposedCommandAfterHandsOff(t *testing.T) {
+	h := newPilotHouse(t)
+	_, approve, open := h.propose(h.a)
+	time.Sleep(2 * time.Millisecond) // the mark is later than the proposal
+	if err := h.srv.HandsOff.Set(t.Context(), "machine", fmt.Sprint(h.a), "alex"); err != nil {
+		t.Fatal(err)
+	}
+	want := "nas-0 was marked as hands off after the command was proposed, so it was not run"
+	if r, out := h.do("POST", approve, h.seenCard(), true); r.StatusCode != 409 || out["message"] != want {
+		t.Errorf("%d %v", r.StatusCode, out)
+	}
+	if _, out := h.do("POST", open, nil, true); out["state"] != "skipped" || out["result"] != want {
+		t.Errorf("opened: %v", out)
+	}
+	if r, out := h.do("POST", approve, h.seenCard(), true); r.StatusCode != 409 || out["message"] != want {
+		t.Errorf("again: %d %v", r.StatusCode, out)
 	}
 	h.nothingRan()
 }
@@ -321,5 +391,79 @@ func TestCommandSaysWhatItIsFor(t *testing.T) {
 		if st, b := h.as(h.sam, h.path+"/preview", map[string]any{"command": h.cmd, "why": c.why}, nil); st != c.want {
 			t.Errorf("%s: %d %.200s", name, st, b)
 		}
+	}
+}
+
+// tried reads what the incident says of its command, or nil without one.
+func (h *pilotHouse) tried() *Remediation {
+	h.t.Helper()
+	list := h.srv.remediationsFor(h.t.Context(), 8, &req{User: &auth.User{Role: "admin"}})
+	if len(list) == 0 {
+		return nil
+	}
+	return &list[0]
+}
+
+func TestProposedCommandThatDidNotRun(t *testing.T) {
+	h := newPilotHouse(t)
+	h.pa.err = &fleet.RemoteError{Msg: "this machine no longer allows it"}
+	_, approve, open := h.propose(h.a)
+	h.do("POST", approve, h.seenCard(), true)
+	_, out := h.do("POST", open, nil, true)
+	if out["state"] != "failed" || out["end"] != nil || !strings.Contains(fmt.Sprint(out["result"]), "no longer allows it") {
+		t.Errorf("told as if it had run: %v", out)
+	}
+	if r := h.tried(); h.pa.count() != 1 || r != nil {
+		t.Errorf("an attempt in the incident: %+v", r)
+	}
+}
+
+// Farranest restarted while it ran: it did run, and nobody knows how it ended.
+func TestProposedCommandAfterARestart(t *testing.T) {
+	h := newPilotHouse(t)
+	id, _, open := h.propose(h.a)
+	cmd := h.exec(`INSERT INTO commands(ref,approval,machine_id,machine,command,sha256,why,asked_by,approved_by,started_at) VALUES('r',?,?,'nas-0',?,'x','x','agent:watchdog','sam',?)`,
+		fmt.Sprintf("pilot:%d", id), h.a, "echo a\u202eb", time.Now().UnixMilli())
+	h.exec(`INSERT INTO incident_remediations(incident_id,actor,action,at,check_at,command_id) VALUES(8,'sam','x',0,0,?)`, cmd)
+	end := func(state string) any {
+		h.exec(`UPDATE pilot_actions SET state=? WHERE id=?`, state, id)
+		_, out := h.do("POST", open, nil, true)
+		if out["state"] != state {
+			t.Fatal(out)
+		}
+		return out["end"]
+	}
+	if e := end("applying"); e != nil {
+		t.Errorf("while it runs: %v", e)
+	}
+	if e, _ := end("failed").(map[string]any); e["state"] != "unknown" {
+		t.Errorf("after the restart: %v", e)
+	}
+	if r := h.tried(); r.Command.State != "running" || strings.Contains(r.Command.Text, "\u202e") || !strings.Contains(r.Command.Text, "U+202E") {
+		t.Errorf("in the incident: %+v", r.Command)
+	}
+	h.exec(`UPDATE commands SET started_at=?`, time.Now().Add(-commandStale-time.Second).UnixMilli())
+	if r := h.tried(); r.Command.State != "unknown" {
+		t.Errorf("long after: %+v", r.Command)
+	}
+}
+
+func TestApprovedCommandIsCheckedLater(t *testing.T) {
+	h := newPilotHouse(t)
+	var later []func()
+	h.srv.after = func(d time.Duration, fn func()) {
+		if d == defaultVerify {
+			later = append(later, fn)
+		}
+	}
+	_, approve, _ := h.propose(h.a)
+	h.do("POST", approve, h.seenCard(), true)
+	if r := h.tried(); r == nil || r.Outcome != "pending" || len(later) != 1 {
+		t.Fatalf("%+v, %d checks", r, len(later))
+	}
+	h.exec(`UPDATE incidents SET ended_at=1 WHERE id=8`)
+	later[0]()
+	if r := h.tried(); r.Outcome != "resolved" {
+		t.Errorf("%+v", r)
 	}
 }

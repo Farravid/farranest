@@ -1655,6 +1655,11 @@ mark {
   align-items: baseline;
   gap: var(--s-2);
 }
+.remediations__command {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 /* The vigilante's diagnosis under an incident */
 .diag {
   margin-top: var(--s-2);
@@ -2194,6 +2199,37 @@ mark {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.chat-command__end {
+  display: grid;
+  gap: var(--s-2);
+  border-top: 1px solid var(--line);
+  padding-top: var(--s-2);
+  font-size: var(--text-sm);
+}
+.chat-command__how {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+}
+.chat-command__how svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--warn);
+}
+.chat-command__how[data-ok='true'] svg {
+  color: var(--ok);
+}
+.chat-command__end summary {
+  cursor: pointer;
+}
+.chat-command__out {
+  max-height: 320px;
+  overflow: auto;
+}
+.chat-command__end details .chat-command__out {
+  margin-top: var(--s-2);
+}
 .chat-confirm__actions {
   display: flex;
   justify-content: flex-end;
@@ -2209,6 +2245,7 @@ mark {
 }
 .chat-confirm__result[data-state='rejected'],
 .chat-confirm__result[data-state='expired'],
+.chat-confirm__result[data-state='stopped'],
 .chat-confirm__result[data-state='approval'],
 .chat-confirm__result[data-state='running'] {
   color: var(--text-2);

@@ -14,6 +14,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -373,6 +374,10 @@ func (d *Dispatcher) Send(n Notification) {
 	}
 	lang := d.Settings.Get().General.Lang()
 	n.Title, n.Message = l10n.Translate(lang, n.Title), l10n.Translate(lang, n.Message)
+	n.Actions = slices.Clone(n.Actions)
+	for i := range n.Actions {
+		n.Actions[i].Label = l10n.Translate(lang, n.Actions[i].Label)
+	}
 	select {
 	case d.queue <- n:
 	default:

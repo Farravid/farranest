@@ -22,10 +22,10 @@ import { useQuery } from '../api/store'
 import type { AiServerStats, ChatConversation, ChatMessage, ChatStatus, ChatToolCall } from '../api/types'
 import { useI18n, type Key } from '../i18n'
 import { closeChat, setDrawerConversation, useChat, useChatDrawer, useChatStatus, type Chat } from '../lib/chat'
-import { BLOCK_ARGS, cardArgs, stoppable, whatToLookAt } from '../lib/chatCard'
+import { BLOCK_ARGS, cardArgs, howItEnded, stoppable, whatToLookAt } from '../lib/chatCard'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
-import { CommandText, StopCommand } from './CommandCard'
+import { CommandResult, CommandText, StopCommand } from './CommandCard'
 import { useFeedback } from './feedback'
 import { EmptyState, ErrorState, Skeleton } from './ui'
 
@@ -174,6 +174,7 @@ const FINAL_ICON: Partial<Record<ChatToolCall['state'], ReactNode>> = {
   rejected: <CircleSlash />,
   expired: <Clock />,
   approval: <Clock />,
+  stopped: <Square />,
   failed: <AlertTriangle />,
   interrupted: <AlertTriangle />,
 }
@@ -184,6 +185,7 @@ const STATE_KEY: Partial<Record<ChatToolCall['state'], Key>> = {
   rejected: 'chat.card.rejected',
   expired: 'chat.card.expired',
   approval: 'chat.card.approval',
+  stopped: 'chat.card.stopped',
   failed: 'chat.card.failed',
   running: 'chat.card.running',
   interrupted: 'chat.card.interrupted',
@@ -209,15 +211,16 @@ function CardArgs({ call }: { call: ChatToolCall }) {
 /** How a change ended, or that it is under way. */
 function Outcome({ call }: { call: ChatToolCall }) {
   const { t } = useI18n()
-  const key = STATE_KEY[call.state]
+  const end = call.action?.end
+  const key = end && call.state === 'confirmed' ? 'chat.card.ran' : STATE_KEY[call.state]
   if (!key) return null
   const text = t(key)
-  const said = call.action?.result || call.summary
+  const said = end ? '' : call.action?.result || call.summary // the card says how the command ended
   const result = said === 'Done' || said === text ? '' : said // the plain result repeats the state
   const look = call.state === 'interrupted' ? whatToLookAt(call) : null
   return (
     <div className="chat-confirm__result" data-state={call.state}>
-      {call.state === 'running' ? <Loader2 className="spin" /> : FINAL_ICON[call.state]}
+      {call.state === 'running' ? <Loader2 className="spin" /> : end && call.state === 'confirmed' && !howItEnded(end).ok ? <AlertTriangle /> : FINAL_ICON[call.state]}
       <span>
         {text}
         {look ? (
@@ -261,6 +264,7 @@ function Command({ call }: { call: ChatToolCall }) {
   return (
     <CommandText card={c} label={t('chat.command.says')} why={String(call.args?.why ?? '')}>
       {call.state === 'pending' && <p className="chat-confirm__desc">{t('chat.command.once', { minutes: c.minutes })}</p>}
+      {call.action?.end && <CommandResult end={call.action.end} />}
     </CommandText>
   )
 }

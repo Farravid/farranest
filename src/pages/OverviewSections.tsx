@@ -1,12 +1,12 @@
 // The sections Overview can show. Which ones and in what order is each person's choice (GET /account/overview);
 // the catalog itself is fixed and lives in internal/overview.
 import { Check, ChevronDown, Loader2, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudOff, CloudRain, CloudSnow, CloudSun, Pause, Play, ShieldAlert, Sun, X, type LucideIcon } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Approval, BackupsView, Container, Incident, Job, Machine, MapMachine, MapSummary as MapSummaryData, Monitor, PilotAction, PilotCommand, PilotStatus, ReviewItem, Service, Status, UpdatesWidget, UptimeSummary, WeatherWidget } from '../api/types'
 import { ChangeBadge, shortDigest } from '../components/ChangeBadge'
-import { ProposedCommand } from '../components/CommandCard'
+import { FollowedCommand, ProposedCommand } from '../components/CommandCard'
 import { useAttention } from '../components/Shell'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, Skeleton, StatusDot } from '../components/ui'
@@ -309,6 +309,13 @@ export function WaitingForYou({ focus }: { focus?: number }) {
     }
   }, [askedId, gone])
   const shown = all ? cards : cards.slice(0, 3)
+  // The review drops a command as soon as it is over: whoever sees it here still learns how it ended.
+  const [followed, setFollowed] = useState<{ id: number; title: string }[]>([])
+  const follow = useCallback((r: ReviewItem) => setFollowed((l) => (l.some((f) => f.id === r.resourceId) ? l : [...l, { id: Number(r.resourceId), title: r.title }])), [])
+  const unfollow = useCallback((id: number) => setFollowed((l) => l.filter((f) => f.id !== id)), [])
+  useEffect(() => {
+    if (isAdmin) decisions.filter((r) => r.command && r.deciding).forEach(follow)
+  }, [review.data])
 
   const decide = async (r: ReviewItem, verb: 'ack' | 'undo' | 'approve' | 'reject', card?: CardProof) => {
     const body = verb === 'approve' ? approvalBody(r, card) : undefined
@@ -328,13 +335,24 @@ export function WaitingForYou({ focus }: { focus?: number }) {
         const to = removedLink(r.resource)
         toast({ text: t('review.removed', { name: r.title }), link: to ? { to, label: t('review.seeIgnored') } : undefined })
       }
-      if (verb === 'approve' && command) {
-        const p = await api.post<PilotCommand>(`/pilot/actions/${r.resourceId}/command`).catch(() => null)
-        toast(p?.state === 'failed' ? { text: p.result ?? t('error.generic.title'), tone: 'error' } : { text: t('pcmd.ran') })
-      } else if (verb === 'approve') toast({ text: t('review.approved', { name: r.title }) })
+      if (verb === 'approve' && command) follow(r)
+      else if (verb === 'approve') toast({ text: t('review.approved', { name: r.title }) })
     } catch (e) {
       // It takes minutes, and a proxy may give up before: the list says how it goes.
-      if (command && !(e instanceof ApiError && e.status >= 400 && e.status < 500)) return REVIEW_KEYS.forEach((k) => invalidate(k))
+      if (command && !(e instanceof ApiError && e.status >= 400 && e.status < 500)) {
+        if (verb === 'approve') follow(r)
+        return REVIEW_KEYS.forEach((k) => invalidate(k))
+      }
+      if (command && (e as ApiError).status === 409) {
+        // One message: what the proposal says of itself when it no longer waits.
+        const p = await api.post<PilotCommand>(`/pilot/actions/${r.resourceId}/command`).catch(() => null)
+        const waits = !p || p.state === 'awaiting'
+        toast({ text: (!waits && p.result) || (e as ApiError).message, tone: 'error' })
+        if (waits) setReread((n) => n + 1)
+        else if (focus !== undefined) navigate('/', true)
+        invalidate('/review')
+        return
+      }
       if ((e as ApiError).status === 409) {
         invalidate('/review')
         setReread((n) => n + 1)
@@ -365,6 +383,13 @@ export function WaitingForYou({ focus }: { focus?: number }) {
               <p ref={goneNote} className="muted" role="status" style={{ marginBottom: 'var(--s-3)' }}>
                 {t('review.gone')}
               </p>
+            )}
+            {followed.length > 0 && (
+              <ul className="ov-dec" style={{ marginBottom: 'var(--s-2)' }}>
+                {followed.map((f) => (
+                  <FollowedCommand key={f.id} id={f.id} title={f.title} onClose={unfollow} />
+                ))}
+              </ul>
             )}
             {decisions.length === 0 ? (
               <Quiet>{t('ov.waitingEmpty')}</Quiet>

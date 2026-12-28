@@ -257,6 +257,8 @@ export interface Remediation {
   action: string
   runId: number | null
   outcome: 'pending' | 'resolved' | 'unresolved'
+  /** What was tried is a command a person approved. Only an administrator gets its text. */
+  command?: { machine: string; text?: string; state: string; exitCode: number | null }
 }
 
 export interface Maintenance {
@@ -1252,6 +1254,19 @@ export interface ChatCommand {
   minutes: number
 }
 
+/** How an approved command ended. */
+export interface CommandEnd {
+  state: string
+  exitCode: number | null
+  seconds: number
+  /** null when it is no longer kept. */
+  output: string | null
+  /** Bytes left out of the output. */
+  dropped: number
+  /** The output lacks a part that was left out for the AI. */
+  cut?: boolean
+}
+
 export interface ChatAction {
   /** 0 when it was done without a card. */
   id: number
@@ -1267,13 +1282,15 @@ export interface ChatAction {
   why?: string
   /** What Farranest itself knows of a command that waits for a person. */
   command?: ChatCommand
+  /** How that command ended. */
+  end?: CommandEnd
   decidedAt: string | null
   result: string | null
   /** Only when what was done can be undone. */
   undo?: { auditId: number; undoneAt: string | null }
 }
 
-export type ChatToolState = 'running' | 'ran' | 'failed' | 'pending' | 'confirmed' | 'rejected' | 'expired' | 'approval' | 'interrupted'
+export type ChatToolState = 'running' | 'ran' | 'failed' | 'pending' | 'confirmed' | 'stopped' | 'rejected' | 'expired' | 'approval' | 'interrupted'
 
 export interface ChatToolCall {
   id: string
@@ -1548,6 +1565,10 @@ export interface PilotCommand {
   /** null when it can't be run now: refused says why. */
   card: (ChatCommand & { seen: string }) | null
   refused: string
+  /** Error code of refused. */
+  refusedCode: string
+  /** Set once it ran. */
+  end: CommandEnd | null
 }
 
 export interface PilotDigest {

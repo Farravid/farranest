@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"runtime/debug"
 	"strings"
@@ -265,7 +266,7 @@ func (s *Service) unqueue(ctx context.Context, conv int64) (out [][2]int64) {
 }
 
 // Stop cuts the turn under way, the request to the model included. A change
-// already begun finishes and is kept.
+// already begun finishes and is kept; for a command, see stopAll.
 func (s *Service) Stop(ctx context.Context, userID, conv int64) error {
 	if _, err := s.conv(ctx, userID, conv); err != nil {
 		return err
@@ -282,6 +283,38 @@ func (s *Service) Stop(ctx context.Context, userID, conv int64) error {
 	}
 	return nil
 }
+
+// stopAll is the person's Stop: the answer and the command that it waits for.
+func (s *Service) stopAll(ctx context.Context, c caller.Caller, conv int64) error {
+	if err := s.Stop(ctx, c.UserID, conv); err != nil || s.StopCommand == nil {
+		return err
+	}
+	for range stopTries {
+		var action int64
+		err := s.DB.QueryRowContext(ctx, `SELECT id FROM chat_actions WHERE conversation_id=? AND tool='run_command' AND state='running' ORDER BY id LIMIT 1`, conv).Scan(&action)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if stopped, err := s.StopCommand(ctx, c.Actor, action); stopped || err != nil {
+			return err
+		}
+		// Pressed between the yes and the start: it is about to run.
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(stopWait):
+		}
+	}
+	return nil
+}
+
+const (
+	stopTries = 20
+	stopWait  = 100 * time.Millisecond
+)
 
 // Wait gives the turns that end with Farranest a moment to keep what they did.
 func (s *Service) Wait(ctx context.Context) {

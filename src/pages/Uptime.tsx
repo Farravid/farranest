@@ -21,7 +21,7 @@ import {
 import { useMemo, useState } from 'react'
 import { ApiError, api } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
-import type { Heartbeat, History, Incident, IncidentDiagnosis, Machine, Monitor, Range, Service } from '../api/types'
+import type { Heartbeat, History, Incident, IncidentDiagnosis, Machine, Monitor, Range, Remediation, Service } from '../api/types'
 import { HeartbeatBar, LatencyChart } from '../components/charts'
 import { DiagnoseButton } from '../components/Diagnose'
 import { useCopy, useFeedback } from '../components/feedback'
@@ -669,13 +669,22 @@ function caseText(i: Incident, t: T, at: string) {
         ...line(t('incidents.diagAction'), d.action),
         ...line(t('incidents.diagRecommendation'), d.recommendation),
       ]),
-    ...(i.remediations?.length ? ['', ...list(t('incidents.caseTried'), i.remediations.map((r) => `${r.action} · ${t(`remediation.${r.outcome}`)}`))] : []),
+    ...(i.remediations?.length ? ['', ...list(t('incidents.caseTried'), i.remediations.map((r) => `${triedWhat(r, t)} · ${r.command ? `${r.command.text ? `${r.command.text} · ` : ''}${commandEnd(r.command, t)} · ` : ''}${t(`remediation.${r.outcome}`)}`))] : []),
   ].join('\n')
 }
 
 /** Incident kinds the server knows; an unknown one shows nothing rather than its key. */
 function duration(i: Incident) {
   return (i.endedAt ? new Date(i.endedAt).getTime() : Date.now()) - new Date(i.startedAt).getTime()
+}
+
+function triedWhat(r: Remediation, t: T): string {
+  return r.command ? t('remediation.command.what', { machine: r.command.machine }) : r.action
+}
+
+function commandEnd(c: NonNullable<Remediation['command']>, t: T) {
+  if (c.state === 'done' && c.exitCode != null) return t('remediation.command.done', { code: c.exitCode })
+  return t(c.state === 'stopped' || c.state === 'timeout' || c.state === 'running' ? `remediation.command.${c.state}` : 'remediation.command.unknown')
 }
 
 /** What the incident left behind: the vigilante's diagnosis and the fixes tried. */
@@ -696,7 +705,7 @@ function IncidentTrail({ i }: { i: Incident }) {
               <span>
                 {t('remediation.line', {
                   who: actorName(r, t),
-                  what: r.action,
+                  what: triedWhat(r, t),
                 })}
                 {r.runId != null && (
                   <>
@@ -704,7 +713,9 @@ function IncidentTrail({ i }: { i: Incident }) {
                     <Link to={`/automation/activity/runs/${r.runId}`}>{t('remediation.run')}</Link>
                   </>
                 )}
+                {r.command?.text && <code className="remediations__command mono">{r.command.text}</code>}
                 <span className="faint">
+                  {r.command && ` · ${commandEnd(r.command, t)}`}
                   {' '}
                   · {t(`remediation.${r.outcome}`)} · {fmt.rel(r.at)}
                 </span>

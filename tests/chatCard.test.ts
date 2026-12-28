@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cardArgs, stoppable, whatToLookAt } from '../src/lib/chatCard.ts'
+import { cardArgs, endTitle, howItEnded, keepsRefusing, longOutput, stoppable, whatToLookAt } from '../src/lib/chatCard.ts'
 import { en } from '../src/i18n/en.ts'
 import { es } from '../src/i18n/es.ts'
 
@@ -87,4 +87,30 @@ test('a command can be stopped from its card only while it runs', () => {
   assert.equal(at('pending'), null)
   assert.equal(at('confirmed'), null)
   assert.equal(at('running', 'restart_unit'), null)
+})
+
+test('the card of a command says why it ended', () => {
+  const said = (state: string, exitCode: number | null) => howItEnded({ state, exitCode, seconds: 7 })
+  assert.equal(en[said('stopped', null).key as 'cmd.end.stopped'], 'A person stopped it after {seconds} s')
+  assert.equal(said('timeout', null).key, 'cmd.end.timeout')
+  assert.equal(said('unknown', null).key, 'cmd.end.unknown')
+  assert.deepEqual(said('done', 3), { key: 'cmd.end.done', vars: { seconds: 7, code: 3 }, ok: false })
+  assert.equal(said('done', 0).ok, true)
+  assert.equal(said('stopped', 0).ok, false)
+})
+
+test('a command that never ran is not told as ended', () => {
+  assert.equal(en[endTitle(undefined)], 'The command did not run')
+  assert.equal(en[endTitle({ state: 'done', exitCode: 1, seconds: 2, output: null, dropped: 0 })], 'The command ended')
+})
+
+test('a long output starts folded', () => {
+  assert.equal(longOutput('one\ntwo'), false)
+  assert.equal(longOutput('line\n'.repeat(20)), true)
+  assert.equal(longOutput('x'.repeat(900)), true)
+})
+
+test('trying again is not offered where the machine does not allow commands', () => {
+  assert.equal(keepsRefusing('commands_off'), true)
+  assert.equal(keepsRefusing('busy'), false)
 })

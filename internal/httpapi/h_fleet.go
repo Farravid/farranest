@@ -201,9 +201,12 @@ func (s *Server) thresholdsPut(w http.ResponseWriter, r *http.Request, c *req) {
 // decided is the answer to a decision on an item somebody or something else
 // closed first: a person, the end of its alert, or a change in its resource.
 func (s *Server) decided(ctx context.Context, reviewID int64) string {
-	var result string
-	if s.Store.DB.QueryRowContext(ctx, `SELECT coalesce(result,'') FROM pilot_actions WHERE review_id=? AND state='skipped'`, reviewID).Scan(&result) != nil {
+	var action, result string
+	if s.Store.DB.QueryRowContext(ctx, `SELECT action, coalesce(result,'') FROM pilot_actions WHERE review_id=? AND state='skipped'`, reviewID).Scan(&action, &result) != nil {
 		return "This was already decided"
+	}
+	if action == pilotgate.CommandRun && result != "" {
+		return result
 	}
 	if result == pilot.ErrChanged.Error() {
 		return "It changed since this was prepared, so the approval expired and nothing was done"

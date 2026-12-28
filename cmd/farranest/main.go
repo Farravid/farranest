@@ -516,6 +516,7 @@ func serve() error {
 	// Phase 6: the in-panel chat uses the same MCP tools as the person chatting.
 	cd := chatDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, doer: srv, tools: outsideSvc, hub: hub, disp: disp, audit: auditLog, rev: rev, log: log}
 	chatSvc, chatStart := newChat(ctx, cd)
+	chatSvc.StopCommand = srv.StopChatCommand
 	srv.TestAI = aiTester(cd)
 	// Phase 7: the homelab map.
 	hl := newHomelab(homelabDeps{cfg: cfg, st: st, set: set, agents: agents, out: out, fl: fl, disc: disc, doer: srv, hub: hub, audit: auditLog, rev: rev, marks: marks, log: log})
