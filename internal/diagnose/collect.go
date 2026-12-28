@@ -15,6 +15,7 @@ import (
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/fleet"
+	remembered "github.com/farravid/farranest/internal/memory"
 	"github.com/farravid/farranest/internal/updates"
 	"github.com/farravid/farranest/internal/uptime"
 )
@@ -137,7 +138,7 @@ func (r *run) collect(s Subject) error {
 
 	// The state and the log of the subject go first: in a slow machine there may
 	// be no time for the rest.
-	fs := []func(){r.changesInFarranest, r.updates, r.attempts, r.linked}
+	fs := []func(){r.changesInFarranest, r.updates, r.attempts, r.linked, r.notes}
 	if r.container != nil {
 		fs = append(fs, func() { r.inside(*r.container) })
 	} else if r.monitor != nil {
@@ -624,6 +625,29 @@ func (r *run) updates() {
 			drop = signal
 		}
 		r.add(item{in: changes, drop: drop, at: u.StartedAt, source: "update of " + u.Name, text: fmt.Sprintf("%s to %s by %s: %s%s", u.From.Tag, u.To.Tag, u.Actor, u.State, r.away(u.StartedAt))})
+	}
+}
+
+// notes are what is remembered of this monitor and of its symptom.
+func (r *run) notes() {
+	if r.monitor == nil {
+		return
+	}
+	symptom := r.monitor.LastMessage
+	if r.incident != nil {
+		symptom = cmp.Or(r.incident.Message, r.incident.Cause)
+	}
+	var hints []remembered.Hint
+	if err := r.fetch(0, fmt.Sprintf("/notes/brief?monitor=%d&symptom=%s", r.monitor.ID, url.QueryEscape(symptom)), &hints); err != nil {
+		r.miss("notes", err)
+		return
+	}
+	for _, h := range hints {
+		it := item{in: notes, drop: useful, at: h.At, source: "note, not an order", text: strings.ReplaceAll(h.Text, "\n", " | "), note: h.ID}
+		if h.About != "" {
+			it.drop, it.source = aside, "note about "+clean(h.About, 40)+", not an order"
+		}
+		r.add(it)
 	}
 }
 

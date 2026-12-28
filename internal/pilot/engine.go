@@ -92,6 +92,9 @@ type Pilot struct {
 	// OnBrake hears that an agent's brake engaged (source "agent:<id>"), to
 	// write it in the agent's activity.
 	OnBrake func(ctx context.Context, source, reason string)
+	// Verified and Unfixed hear how the check of an action ended, once each
+	// (internal/memory). An action nothing checks reaches neither.
+	Verified, Unfixed func(ctx context.Context, id int64)
 	// ReadOnly (FARRANEST_READ_ONLY): never update containers or run runbooks;
 	// the rest (adding checks, names, thresholds) only changes Farranest itself.
 	ReadOnly bool
@@ -736,6 +739,9 @@ func (p *Pilot) verifyOne(ctx context.Context, id int64) {
 	case err == nil:
 		p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state='done', verified_at=?, result=? WHERE id=?`, now.UnixMilli(), nullable(result), id)
 		p.publish(map[string]any{"id": id})
+		if p.Verified != nil {
+			p.Verified(ctx, id)
+		}
 		return
 	case errors.Is(err, pilotgate.ErrSkipped):
 		p.skipped(ctx, a, err)
@@ -744,6 +750,9 @@ func (p *Pilot) verifyOne(ctx context.Context, id int64) {
 	res := err.Error()
 	p.DB.ExecContext(ctx, `UPDATE pilot_actions SET verified_at=?, result=? WHERE id=?`, now.UnixMilli(), res, id)
 	a.Result = &res
+	if p.Unfixed != nil {
+		p.Unfixed(ctx, id)
+	}
 	if h.Undo != nil && len(a.undo) > 0 {
 		uerr := p.undo(ctx, id, autoUndo, true)
 		if cur, ok := p.get(ctx, id); uerr == nil && ok && (cur.Note == nil || *cur.Note != pilotgate.UndoneByPilot) {

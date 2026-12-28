@@ -36,6 +36,7 @@ import (
 	"github.com/farravid/farranest/internal/httpapi"
 	"github.com/farravid/farranest/internal/knowledge"
 	"github.com/farravid/farranest/internal/mcp"
+	"github.com/farravid/farranest/internal/memory"
 	"github.com/farravid/farranest/internal/network"
 	"github.com/farravid/farranest/internal/newversion"
 	"github.com/farravid/farranest/internal/notify"
@@ -451,6 +452,8 @@ func serve() error {
 		}
 	}
 	srv.Knowledge = know
+	mem := &memory.Memory{DB: st.DB, Agents: agents, Publish: hub.Publish, Log: log}
+	srv.Memory = mem
 	disp.Payloads = srv.AlertPayloads
 	srv.Backup = &backup.Auto{DB: st.DB, DataDir: cfg.DataDir, Version: version, Box: box, Log: log,
 		Conf: func() settings.SelfBackup { return set.Get().SelfBackup }}
@@ -515,11 +518,12 @@ func serve() error {
 	srv.Pilot = pl
 	upds.Gate = pl
 	pl.Running = upds.PilotRunActive
-	vig := newVigilante(st, srv, agents, prof, mcpSrv, pl, fl, hub, log)
+	vig := newVigilante(st, srv, agents, prof, mcpSrv, pl, mem, fl, hub, log)
 	house := newReview(reviewDeps{st: st, set: set, agents: agents, doer: srv, fl: fl, engine: engine, px: px, homelab: hl, netw: netw, disp: disp, log: log})
 	srv.HouseReview = house
 	if cfg.Demo {
 		demo.SeedHouseReview(ctx, st, time.Now())
+		demo.SeedNotes(ctx, st.DB, time.Now())
 	}
 	fixDocker := disc.After
 	disc.After = func(ctx context.Context) {
@@ -541,6 +545,7 @@ func serve() error {
 	// After the pilot closed its interrupted items (it needs who decided).
 	rev.Reopen(ctx)
 	vig.Start(ctx)
+	go mem.Start(ctx)
 	go house.Start(ctx)
 
 	go disp.Run(ctx)

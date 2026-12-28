@@ -78,6 +78,11 @@ func TestStateSeesChanges(t *testing.T) {
 			t["kv"] = append(t["kv"], map[string]any{"key": "house-review", "value": `{}`})
 			t["house_findings"] = []map[string]any{{"id": int64(1), "name": "App"}}
 		}},
+		{name: "a note of what fixed it", rows: func(t table) {
+			t["notes"] = []map[string]any{{"id": int64(1)}}
+			t["note_uses"] = []map[string]any{{"note_id": int64(1)}}
+		}},
+		{name: "a learned skill approved", rows: func(t table) { t["note_skills"] = []map[string]any{{"name": "learned-x"}} }, want: "note_skills/learned-x: new"},
 		{name: "another setting", rows: func(t table) { t["kv"] = append(t["kv"], map[string]any{"key": "x", "value": "1"}) }, want: "kv/x: new"},
 		{name: "maintenance", rows: func(t table) { t["maintenance"] = []map[string]any{{"id": int64(1), "name": "M", "quiet": int64(0)}} }, want: "maintenance/M: new"},
 		{name: "Farranest's own maintenance", rows: func(t table) { t["maintenance"] = []map[string]any{{"id": int64(1), "name": "M", "quiet": int64(1)}} }},

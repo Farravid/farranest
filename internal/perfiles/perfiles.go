@@ -248,6 +248,11 @@ var All = []Profile{
 				MaxTokens: 900, Timeout: 4 * time.Minute,
 				Tools:   investigateTools,
 				Effects: []string{"run_runbook", "restart_unit", "run_task", "start_guest", "revert_update", "edit_monitor", "edit_app_config"}},
+			{ID: "note", Title: "Note",
+				When:      "When Farranest has checked that an action fixed an incident.",
+				Output:    "The cause and the log line that proves it, for the note that the next diagnosis will carry. Farranest writes the rest of the note and drops a quote it can't find in what was read.",
+				Schema:    noteSchema,
+				MaxTokens: 400, Timeout: 2 * time.Minute},
 		}}),
 	profile(Profile{ID: "review", Title: "House review", Decides: DecidesRestarts,
 		// Before the default update window (settings.go): a night's updates are

@@ -73,6 +73,9 @@ func (s *Server) Routes() []Route {
 	if s.Knowledge != nil {
 		rs = append(rs, s.knowledgeRoutes()...)
 	}
+	if s.Memory != nil {
+		rs = append(rs, s.memoryRoutes()...)
+	}
 	if s.Network != nil {
 		rs = append(rs, s.networkRoutes()...)
 	}

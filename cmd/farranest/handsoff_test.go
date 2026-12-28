@@ -204,6 +204,7 @@ var touchesNothing = set(
 	"aiConnsCreate aiConnsUpdate aiConnsDelete aiConnsTest skillsCreate skillsUpdate skillsDelete skillsEnable agentsUpdate",
 	"agentsRestore pilotPut pilotRun pilotDigestSend mcpPost mcpDelete chatCreate chatDeleteAll chatRename chatDelete chatSend",
 	"chatDecide chatStop chatContinue chatSeen houseReviewRun houseReviewKnow houseReviewUnknow",
+	"notesCreate notesUpdate notesAccept notesDelete learnedSkillDecide",
 	// A person's decision: what it decides on said what it touches when it was asked for.
 	"approvalsApprove approvalsReject",
 	// Something new, or something nobody can mark.

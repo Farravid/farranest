@@ -36,6 +36,7 @@ import (
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/knowledge"
 	"github.com/farravid/farranest/internal/l10n"
+	"github.com/farravid/farranest/internal/memory"
 	"github.com/farravid/farranest/internal/network"
 	"github.com/farravid/farranest/internal/newversion"
 	"github.com/farravid/farranest/internal/notify"
@@ -107,6 +108,8 @@ type Server struct {
 	Proxmox *proxmox.Service
 	// Knowledge is the docs and skills the assistants look up; nil hides its routes.
 	Knowledge *knowledge.Store
+	// Memory is the notes of what fixed each problem; nil hides its routes.
+	Memory *memory.Memory
 	// StatusPage is the public status page and its own port; nil hides its settings.
 	StatusPage *statuspage.Server
 	// ConfigFile applies the YAML configuration file; nil hides its routes.

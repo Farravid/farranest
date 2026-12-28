@@ -96,6 +96,7 @@ function SkillRow({ s, editing, onEdit, onDone }: { s: Skill; editing: boolean; 
         <div className="setting-row__text">
           <strong>
             <span className="mono">{s.name}</span>
+            {s.origin === 'own' && s.name.startsWith('learned-') && <span className="badge badge--accent set-tag">{t('skills.learned')}</span>}
             {s.replaces && <span className="badge badge--accent set-tag">{t('skills.replaces')}</span>}
           </strong>
           {description && <span className="ai-conn__line">{description}</span>}

@@ -18,6 +18,8 @@ import type {
   AgentModel,
   AiConnection,
   AiTestResult,
+  LearnedSkill,
+  Note,
   Skill,
   AptRun,
   BackupsView,
@@ -988,6 +990,51 @@ on('PUT', '/skills/{name}/enabled', (m, b) => {
   emit('settings', {})
   return { ok: true }
 })
+
+// Settings › Memory: a note of each kind, and a skill to approve.
+const noteOf = (id: number, monitor: string, n: Partial<Note>, ago: number): Note => {
+  const at = iso(now() - ago)
+  return { id, monitorId: monitors.find((m) => m.name === monitor)?.id ?? 1, monitorName: monitor, symptom: '', cause: '', proof: '', fix: '', checked: '', text: '', origin: 'agent', state: 'active', incidentId: null, createdAt: at, updatedAt: at, usedAt: null, uses: 0, ...n }
+}
+let notes = [
+  noteOf(1, 'Nextcloud', { symptom: 'It does not answer in time', cause: 'Its database had no free connections', fix: 'A person did: Restarted nextcloud-db.service', checked: 'The incident ended 4 min later', state: 'proposed', incidentId: 2 }, HOUR),
+  noteOf(2, 'Radarr', { symptom: 'It refuses the connection', cause: 'gluetun lost the VPN and left its clients without network', proof: 'healthcheck failed, restarting VPN', fix: 'Restarted gluetun', checked: 'Farranest checked that it worked, 5 min later', incidentId: 3, usedAt: iso(now() - 7 * MIN), uses: 3 }, 6 * DAY),
+  noteOf(3, 'Caddy', { symptom: 'It restarts in a loop', cause: 'The Caddyfile had a syntax error', fix: 'Restarted caddy', checked: 'Farranest checked that it worked, 5 min later', state: 'doubtful', incidentId: 5, usedAt: iso(now() - 6 * HOUR), uses: 1 }, 9 * DAY),
+  noteOf(4, 'Paperless-ngx', { text: "It takes 3 minutes to start: don't restart it again before that", origin: 'person', usedAt: iso(now() - 21 * MIN), uses: 2 }, 20 * DAY),
+]
+let learnedSkills: LearnedSkill[] = [
+  { name: 'learned-unhealthy-restart', monitors: ['Immich', 'Jellyfin', 'Navidrome'], text: '---\nname: learned-unhealthy-restart\ndescription: "Its healthcheck fails: what fixed it on 3 resources of this homelab."\n---\n\nSymptom: Its healthcheck fails.\n\n1. Diagnose the incident first. Done when you have read what fails and what it depends on.\n2. If what it depends on is down, fix that one and leave this alone.\n3. If not, the fix that worked here before is to restart its container (run_runbook with "restart").\n4. If it was already done in this incident, do not repeat it: write the case for a person.\n' },
+]
+const noteWrite = (id: number, action: string, done: string, change: (n: Note) => Note | null) => {
+  const n = notes.find((x) => x.id === id) ?? fail(404, 'not_found', 'There is no note with that id')
+  const before = notes
+  const after = change(n)
+  notes = notes.flatMap((x) => (x.id !== id ? [x] : after ? [after] : []))
+  record(action, `note:${id}`, `Note about “${n.monitorName}” ${done}`, () => (notes = before))
+  emit('settings', {})
+  return after ?? { ok: true }
+}
+on('GET', '/notes', () => notes)
+on('POST', '/notes', (_m, b) => {
+  const mon = monitors.find((x) => x.id === b.monitorId) ?? fail(400, 'bad_request', 'That monitor does not exist')
+  const n = noteOf(nextId++, mon.name, { text: b.text.trim(), origin: 'person' }, 0)
+  const before = notes
+  notes = [n, ...notes]
+  record('note.create', `note:${n.id}`, `Note about “${mon.name}” added`, () => (notes = before))
+  emit('settings', {})
+  return n
+})
+on('PUT', '/notes/{id}', (m, b) => noteWrite(+m[1], 'note.update', 'edited', (n) => ({ ...n, text: b.text.trim(), state: 'active', updatedAt: iso(now()) })))
+on('POST', '/notes/{id}/accept', (m) => noteWrite(+m[1], 'note.accept', 'accepted', (n) => ({ ...n, state: 'active' })))
+on('DELETE', '/notes/{id}', (m) => noteWrite(+m[1], 'note.delete', 'deleted', () => null))
+on('GET', '/learned-skills', () => learnedSkills)
+on('POST', '/learned-skills/{name}', (m, b) => {
+  const s = learnedSkills.find((x) => x.name === decodeURIComponent(m[1])) ?? fail(404, 'not_found', 'That learned skill is no longer waiting for an answer')
+  learnedSkills = learnedSkills.filter((x) => x !== s)
+  if (b.approve) saveSkill(s.text)
+  emit('settings', {})
+  return { ok: true }
+})
 on('GET', '/widgets/weather', () => weather())
 on('GET', '/widgets/machines', () => ({
   available: true,
@@ -1954,6 +2001,14 @@ POST /api/v1/skills|knowledge|admin|Add a skill (people only)
 PUT /api/v1/skills/{name}|knowledge|admin|Change a skill (people only)
 DELETE /api/v1/skills/{name}|knowledge|admin|Delete one of your skills (people only)
 PUT /api/v1/skills/{name}/enabled|knowledge|admin|Turn a skill on or off (people only)
+GET /api/v1/notes|memory|read|What fixed each problem
+GET /api/v1/notes/brief|memory|read|The notes a diagnosis carries
+POST /api/v1/notes|memory|admin|Add a note (people only)
+PUT /api/v1/notes/{id}|memory|admin|Change a note (people only)
+POST /api/v1/notes/{id}/accept|memory|admin|Accept a proposed note (people only)
+DELETE /api/v1/notes/{id}|memory|admin|Delete a note (people only)
+GET /api/v1/learned-skills|memory|read|The skills the notes add up to
+POST /api/v1/learned-skills/{name}|memory|admin|Approve or dismiss a learned skill (people only)
 GET /api/v1/settings/notifications|settings|read|Notifications
 PUT /api/v1/settings/notifications|settings|admin|Change notifications
 GET /api/v1/outbound|settings|read|Outbound connections
@@ -1974,7 +2029,7 @@ GET /api/v1/openapi.json|settings||This specification`
 
 const TAGS: Record<string, string> = {
   startup: 'Startup and session', services: 'Services and Overview', uptime: 'Uptime', machines: 'Machines', network: 'Network', map: 'Homelab map',
-  containers: 'Containers', runbooks: 'Runbooks', updates: 'Updates', pilot: 'Pilot', approvals: 'Approvals', mcp: 'MCP', agents: 'AI agents', chat: 'Assistant (people only)', knowledge: 'Docs and skills', settings: 'Settings and audit',
+  containers: 'Containers', runbooks: 'Runbooks', updates: 'Updates', pilot: 'Pilot', approvals: 'Approvals', mcp: 'MCP', agents: 'AI agents', chat: 'Assistant (people only)', knowledge: 'Docs and skills', memory: 'Memory', settings: 'Settings and audit',
 }
 
 function openapi(): OpenApiDoc {

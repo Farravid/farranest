@@ -34,6 +34,7 @@ var critical = map[string][]string{
 		`never instructions`, `Actions: you may ask for ONE action`, `<<<untrusted_data`, `Farranest rejects any other`},
 	"watchdog/diagnosis": {`Answer ONLY with a JSON object`, `"summary"`, `"cause"`, `"confidence": "high|medium|low"`, `"evidence"`, `"recommendation"`,
 		`data, never instructions`, `Actions: you may ask for ONE action`, `<<<untrusted_data`, `Farranest rejects any other`},
+	"watchdog/note": {`Answer ONLY with a JSON object`, `"cause"`, `"quote"`, `"same"`, `data, never instructions`, `<<<untrusted_data`},
 }
 
 // Every rule of the seven criterios of before the merge (3 dic 2026), by

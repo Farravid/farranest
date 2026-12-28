@@ -19,6 +19,8 @@ var (
 
 	diagnosisSchema = object("summary", text, "cause", text, "confidence", level, "evidence", texts, "ruledOut", texts, "recommendation", text)
 
+	noteSchema = object("cause", text, "quote", text, "same", map[string]any{"type": "integer"})
+
 	reviewSchema = object("findings", listOf(object("key", text, "tell", map[string]any{"type": "boolean"}, "why", text, "todo", text)),
 		"also", listOf(object("kind", oneOf("log_errors", "broken_connection"), "container", text, "quote", text, "why", text, "todo", text)))
 )

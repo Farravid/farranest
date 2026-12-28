@@ -19,7 +19,7 @@ import (
 var free = []string{
 	"account/**", "ai/**", "agents/**", "apikeys/**", "approvals/**", "auth/**", "chat/**", "devices/*", "discovery/**",
 	"hands-off/**", "homelab/**", "house-review/**", "ignored/stop", "import/**", "map/**", "mcp", "monitors/*/check",
-	"network/scan", "notifications/**", "proxmox/settings", "proxmox/test", "push/**", "setup", "setup/**", "skills/**",
+	"learned-skills/**", "network/scan", "notes", "notes/**", "notifications/**", "proxmox/settings", "proxmox/test", "push/**", "setup", "setup/**", "skills/**",
 	"status-page", "users/**", "discovered/**", "settings", "settings/**",
 	"backups/repos/*/refresh", "backups/repos/*/check", "containers/*/files/preview", "machines/*/check", "updates/check",
 	"pilot", "pilot/run", "pilot/digest/send", "review/*/ack",
