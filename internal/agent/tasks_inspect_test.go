@@ -161,7 +161,8 @@ func TestInspectWrapsWhatTheTaskCantHold(t *testing.T) {
 # the timer also had: Sat 12:00 (the task uses only 'daily')
 export MODE='fast and good'
 export LEVEL=2
-if [ -r /etc/backup.env ]; then set -a; . /etc/backup.env; set +a; fi
+` + envFunc + `
+if [ -r /etc/backup.env ]; then farranest_env /etc/backup.env || exit 1; fi
 cd /srv/backups || exit 1
 renice -n 10 -p $$ >/dev/null
 runuser -u alex -- /bin/bash -c '` + readBody + `' 3<<'FARRANEST_TASK_END'
@@ -202,6 +203,7 @@ func TestInspectRefuses(t *testing.T) {
 		"etc/systemd/system/cond.service":    "[Unit]\nConditionACPower=true\n[Service]\nExecStart=/bin/true\n",
 		"etc/systemd/system/cond.timer":      "[Timer]\nOnCalendar=daily\n",
 		"usr/lib/systemd/system/pkg.service": "[Service]\nExecStart=/bin/true\n",
+		"etc/systemd/system/envs.service":    "[Service]\nType=oneshot\nEnvironmentFile=/etc/conf.d/*.env\nExecStart=/bin/true\n",
 	})
 	for unit, why := range map[string]string{
 		"quota.service":            "CPUQuota",
@@ -209,6 +211,7 @@ func TestInspectRefuses(t *testing.T) {
 		"esp.service":              "specifiers",
 		"cond.service":             "ConditionACPower",
 		"pkg.service":              "hand-written",
+		"envs.service":             "one file",
 		"upgrade@201.service":      "non-template",
 		"farranest-task-x.service": "already belongs to Farranest",
 	} {
@@ -336,5 +339,54 @@ func TestAdoptedScriptRunsWhole(t *testing.T) {
 	}
 	if ee := (*exec.ExitError)(nil); !errors.As(err, &ee) || ee.ExitCode() != 7 {
 		t.Errorf("exit: %v", err)
+	}
+}
+
+func TestAdoptedEnvironmentFileIsData(t *testing.T) {
+	dir := t.TempDir()
+	env := filepath.Join(dir, "x.env")
+	unit := map[string]string{
+		"etc/systemd/system/x.service": "[Service]\nType=oneshot\nEnvironmentFile=" + env + "\nExecStart=/usr/bin/env\n",
+	}
+	write := func(s string) {
+		if err := os.WriteFile(env, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("# a comment; $(touch " + dir + "/ran)\n\n  ; another\nA=foo bar  \nB=a$b\nC=`touch " + dir + "/ran`$(touch " + dir + "/ran)\n" +
+		"D=\"in quotes \"\r\nE='$x'\nF=\n l = spaces\nG=a=b;c#d&e\nH=last")
+	out, err := runTask(t, unit)
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	for _, want := range []string{"A=foo bar", "B=a$b", "C=`touch " + dir + "/ran`$(touch " + dir + "/ran)", "D=in quotes ", "E=$x", "F=", "l=spaces", "G=a=b;c#d&e", "H=last"} {
+		if !strings.Contains("\n"+out, "\n"+want+"\n") {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ran")); err == nil {
+		t.Error("the file was executed")
+	}
+
+	// What it would read differently is refused, and stops a task adopted
+	// before the file changed; neither shows the value.
+	for _, bad := range []string{`P=hidden\n`, `P=hid"den`, `P='hid'den`, `P="hidden`, `export P=hidden`, `hidden`, `# hidden \`} {
+		write("OK=1\n" + bad + "\n")
+		if out, err := runTask(t, unit); err == nil || !strings.Contains(out, "line 2") || strings.Contains(out, "hid") {
+			t.Errorf("run %q: %v %q", bad, err, out)
+		}
+		in := map[string]string{"etc/x.env": "OK=1\n" + bad + "\n",
+			"etc/systemd/system/x.service": "[Service]\nType=oneshot\nEnvironmentFile=/etc/x.env\nExecStart=/bin/true\n"}
+		if _, err := Inspect(&Config{}, writeUnits(t, in), "x.service"); err == nil || !strings.Contains(err.Error(), "line 2 of /etc/x.env") || strings.Contains(err.Error(), "hid") {
+			t.Errorf("adopt %q: %v", bad, err)
+		}
+	}
+	os.Remove(env)
+	if out, err := runTask(t, unit); err == nil || strings.Contains(out, "PATH=") {
+		t.Errorf("systemd does not start a unit whose file is missing: %q", out)
+	}
+	unit["etc/systemd/system/x.service"] = strings.Replace(unit["etc/systemd/system/x.service"], "File=", "File=-", 1)
+	if out, err := runTask(t, unit); err != nil || !strings.Contains(out, "PATH=") {
+		t.Errorf("an optional file may be missing: %v %q", err, out)
 	}
 }

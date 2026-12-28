@@ -126,8 +126,36 @@ var (
 		regexp.MustCompile(`(?i)authorization:\s*(bearer|basic|token)\s+[A-Za-z0-9+/_.~=-]{8,}`),
 		regexp.MustCompile(`\s-u\s+["']?[^\s"'$:]+:[^\s"'$]{4,}`),
 	}
+	// A line of an EnvironmentFile= that envFunc reads the way systemd does.
+	// Escapes, and quotes in the middle of a value, it does not.
+	envLine  = regexp.MustCompile(`^\s*([#;][^\\]*|[A-Za-z_][A-Za-z0-9_]*\s*=\s*("[^"\\]*"|'[^'\\]*'|[^"'\\]*))?\s*$`)
 	safeWord = regexp.MustCompile(`^[A-Za-z0-9@%+=:,./_-]+$`)
 )
+
+// envFunc loads an EnvironmentFile= in the script without running any of it:
+// the file is data, and it may change after the unit is adopted. A line that
+// envLine refuses stops the task, without printing it.
+const envFunc = `farranest_env() { # NAME=value lines, as systemd reads them: nothing in them runs
+  local l n=0 re=$'^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*("[^"]*"|\'[^\']*\'|[^"\']*)[[:space:]]*$'
+  [ -r "$1" ] || { echo "cannot read $1" >&2; return 1; }
+  while IFS= read -r l || [ -n "$l" ]; do
+    n=$((n + 1))
+    if [[ $l != *\\* ]]; then
+      [[ $l =~ ^[[:space:]]*([#\;].*)?$ ]] && continue
+      if [[ $l =~ $re ]]; then
+        set -- "$1" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+        case $3 in
+          [\"\']*) set -- "$1" "$2" "${3:1:${#3}-2}" ;;
+          *) set -- "$1" "$2" "${3%"${3##*[![:space:]]}"}" ;;
+        esac
+        declare -gx "$2=$3"
+        continue
+      fi
+    fi
+    echo "$1: line $n is not a plain NAME=value" >&2
+    return 1
+  done <"$1"
+}`
 
 // readBody runs the script that comes in descriptor 3, closed first so its
 // commands don't inherit it.
@@ -428,14 +456,29 @@ func Inspect(cfg *Config, root, unit string) (agentproto.TaskDef, error) {
 			prelude = append(prelude, "export "+k+"="+shellQuote(v))
 		}
 	}
-	for _, f := range svc.get("Service", "EnvironmentFile") {
+	envFiles := svc.get("Service", "EnvironmentFile")
+	if len(envFiles) > 0 {
+		prelude = append(prelude, envFunc)
+	}
+	for _, f := range envFiles {
 		optional := strings.HasPrefix(f, "-")
 		f = strings.TrimPrefix(f, "-")
-		if optional {
-			prelude = append(prelude, fmt.Sprintf("if [ -r %s ]; then set -a; . %s; set +a; fi", shellQuote(f), shellQuote(f)))
-		} else {
-			prelude = append(prelude, fmt.Sprintf("set -a; . %s; set +a", shellQuote(f)))
+		if !filepath.IsAbs(f) || strings.ContainsAny(f, "*?[%\\\"'") {
+			return d, fmt.Errorf("EnvironmentFile=%s is not the plain path of one file: adapt it by hand", f)
 		}
+		if b, err := os.ReadFile(filepath.Join(root, f)); err == nil {
+			for i, l := range strings.Split(string(b), "\n") {
+				if !envLine.MatchString(l) {
+					// Not a word of it: it may be part of a password.
+					return d, fmt.Errorf("EnvironmentFile: line %d of %s is not a plain NAME=value: adapt it by hand", i+1, f)
+				}
+			}
+		}
+		line := "farranest_env " + shellQuote(f) + " || exit 1"
+		if optional {
+			line = "if [ -r " + shellQuote(f) + " ]; then " + line + "; fi"
+		}
+		prelude = append(prelude, line)
 	}
 	user := svc.last("Service", "User")
 	if w := svc.last("Service", "WorkingDirectory"); w != "" {

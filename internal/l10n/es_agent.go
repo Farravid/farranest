@@ -99,6 +99,8 @@ func init() {
 		"Forgot the device '%s'":                                                                                                                                    "Olvidó el dispositivo «%s»",
 		"Garbage collection of %s":                                                                                                                                  "Limpieza (GC) de %s",
 		"Group= without User=: adapt it by hand":                                                                                                                    "Group= sin User=: hay que adaptarlo a mano",
+		"EnvironmentFile=%s is not the plain path of one file: adapt it by hand":                                                                                    "EnvironmentFile=%s no es la ruta simple de un solo fichero: hay que adaptarlo a mano",
+		"EnvironmentFile: line %d of %s is not a plain NAME=value: adapt it by hand":                                                                                "EnvironmentFile: la línea %d de %s no es un NOMBRE=valor simple: hay que adaptarla a mano",
 		"IOSchedulingClass=%s cannot be passed to ionice":                                                                                                           "IOSchedulingClass=%s no se puede pasar a ionice",
 		"Invalid subnet: %s":                                                                                                                                        "Subred no válida: %s",
 		"Is this yours? %s":                                                                                                                                         "¿Es tuyo? %s",
