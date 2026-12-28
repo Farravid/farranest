@@ -392,17 +392,7 @@ func (s *Server) containerLogs(w http.ResponseWriter, r *http.Request, c *req) {
 	id := r.PathValue("id")
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
-	var lines []agentproto.LogLine
-	var err error
-	if s.Fleet != nil {
-		lines, err = s.Fleet.ContainerLogs(ctx, id, linesParam(r, 200))
-	} else {
-		var raw []string
-		raw, err = s.Docker.Logs(ctx, id, linesParam(r, 200))
-		for _, l := range raw {
-			lines = append(lines, agentproto.LogLine{Line: l})
-		}
-	}
+	lines, err := s.Fleet.ContainerLogs(ctx, id, linesParam(r, 200))
 	if err != nil {
 		if strings.Contains(err.Error(), ": 404") {
 			err = fleet.ErrNotFound

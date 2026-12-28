@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -240,31 +239,9 @@ func (s *Server) incidentGet(w http.ResponseWriter, r *http.Request, c *req) {
 	writeJSON(w, 200, out)
 }
 
-var containerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
-
-func demoLogs(name string, n int) []string {
-	base := []string{
-		"[INFO] Starting " + name,
-		"[INFO] Connected to the database",
-		"[WARN] Retrying connection to redis (attempt 2)",
-		"[ERROR] panic: runtime error: invalid memory address",
-		"[INFO] Process exited with code 2",
-	}
-	if n < len(base) {
-		return base[len(base)-n:]
-	}
-	return base
-}
-
-// tailFor reads a container's last lines: through the fleet (host or remote
-// agent) when phase 2 runs, else straight from the socket proxy.
+// tailFor reads a container's last lines through the fleet (host or remote
+// agent).
 func (s *Server) tailFor(ctx context.Context, container string, n int) ([]string, error) {
-	if s.Cfg.Demo && s.Fleet == nil {
-		return demoLogs(container, n), nil
-	}
-	if s.Fleet == nil {
-		return s.Docker.Logs(ctx, container, n)
-	}
 	ls, err := s.Fleet.ContainerLogs(ctx, container, n)
 	out := make([]string, len(ls))
 	for i, l := range ls {

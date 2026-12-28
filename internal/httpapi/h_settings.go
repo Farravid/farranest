@@ -653,10 +653,6 @@ func (s *Server) widgetWeather(w http.ResponseWriter, r *http.Request, c *req) {
 }
 
 func (s *Server) widgetMachines(w http.ResponseWriter, r *http.Request, c *req) {
-	if s.Fleet == nil {
-		writeJSON(w, 200, s.Machines.Get())
-		return
-	}
 	out := widgets.MachinesData{Available: true, Machines: []widgets.Machine{}}
 	for _, m := range s.Fleet.Machines() {
 		if m.Status == "pending" {

@@ -75,9 +75,7 @@ type Server struct {
 	Notify    *notify.Dispatcher
 	Out       *outbound.Registry
 	Weather   *widgets.Weather
-	Machines  *widgets.Machines
 	diagnoser diagnoser
-	Docker    *dockerapi.Client
 	// Prune is the prune-only socket proxy (nil: prune unavailable).
 	Prune *dockerapi.Client
 	Fleet *fleet.Fleet
