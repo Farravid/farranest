@@ -53,6 +53,11 @@ func PrettyName(host string) string {
 
 var vendorNoise = regexp.MustCompile(`(?i)[,.]?\s+(inc|incorporated|ltd|limited|llc|gmbh|co|corp|corporation|b\.?v|eood|s\.?a|ag|oy|kk|trading|technologies|technology|electronics|international|computer|computersysteme|audiovisuelles)\b.*$`)
 
+// virtualCard matches the makers whose network cards are those of a virtual
+// machine or container (Proxmox, VMware, VirtualBox, Xen): they say what runs
+// it, not what it is.
+var virtualCard = regexp.MustCompile(`(?i)^(proxmox server|vmware|pcs systemtechnik|xensource)\b`)
+
 // VendorName is a device name from its maker and the last part of its IP,
 // for devices that don't say their own name: "Espressif Inc.", 192.168.1.48 →
 // "Espressif 48".

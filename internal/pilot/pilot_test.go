@@ -288,6 +288,11 @@ func TestRules(t *testing.T) {
 	if got := VendorName("Espressif Inc.", "192.168.1.48"); got != "Espressif 48" {
 		t.Errorf("VendorName = %q", got)
 	}
+	for vendor, want := range map[string]bool{"Proxmox Server Solutions GmbH": true, "VMware, Inc.": true, "PCS Systemtechnik GmbH": true, "Espressif Inc.": false} {
+		if got := virtualCard.MatchString(vendor); got != want {
+			t.Errorf("virtualCard(%q) = %v, want %v", vendor, got, want)
+		}
+	}
 	if icon, group, ok := Classify("Jellyfin", "media/jellyfin"); !ok || icon != "jellyfin" || group != "Media" {
 		t.Errorf("Classify jellyfin: %s %s %v", icon, group, ok)
 	}

@@ -800,6 +800,7 @@ kbd {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
   color: var(--text-3);
+  overflow-wrap: anywhere;
 }
 .sidebar__foot a {
   color: var(--text-2);

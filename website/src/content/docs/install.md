@@ -14,13 +14,15 @@ This page is about the hub. To go from the installation to a first alert, backup
 ## Run the hub
 
 ```sh
-git clone https://github.com/Farravid/farranest.git
+git clone -b main https://github.com/Farravid/farranest.git
 cd farranest
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
 chmod 600 secrets/farranest_secret_key.txt
 sudo chown 65532:65532 secrets/farranest_secret_key.txt
 docker compose up -d
 ```
+
+The `main` branch is the last release, the same version as the published images; `dev`, the default branch on GitHub, is ahead of them.
 
 `docker compose up -d` pulls the published images (`ghcr.io/farravid/farranest` and `ghcr.io/farravid/farranest-scanner`). To build them from the checkout instead, for example to run a branch, use `docker compose up -d --build`.
 
@@ -70,6 +72,8 @@ docker compose pull
 docker compose up -d
 ```
 
+If you cloned the repository before version 1.0, run `git switch main` once before `git pull`: your copy follows `dev`, which is ahead of the published images.
+
 If you build from source, run `git pull` and `docker compose up -d --build` instead.
 
 `git pull` also brings the compose file's changes. If you keep your own copy of `docker-compose.yml`, compare it with the new one. Since 1.0 the `socket-proxy-prune` service runs `deploy/socket-proxy/prune.cfg`, which allows only pruning: copy that file next to your compose file, in the same `deploy/socket-proxy/` folder, before `docker compose up -d`. Without it Docker creates an empty directory in its place and the prune proxy does not start. The *Docker proxy permissions* monitor fails while that proxy still allows more.
@@ -78,7 +82,7 @@ The database is migrated on start. Back up the `farranest-data` volume and `secr
 
 Version 1.0 also reseals every stored secret in a new format that older versions cannot read. To go back to a version before 1.0, restore the copy made before the update, with the same secret key; starting the old version on the migrated database does not work. If you do start it, it makes a new agent identity, and 1.0 then refuses to start with a message that says so. Restore the copy at that point.
 
-To update an agent, copy a new command from *Add machine*, delete `--token` and its value, and run the rest on the agent's machine. An agent that is already installed needs no token, and one that nobody uses would stay valid for 24 hours in the shell history. It replaces the binary, keeps `/etc/farranest/agent.yml`, `--smart` and `--tasks`, and restarts the service; the machine stays the same one. The command you used the first time names the agent of that day, so it would install the old version again, or stop if it takes the binary from the hub. On Windows, delete `-Token` and its value instead.
+To update the agent of the host that runs Farranest, run `sudo sh deploy/agent/install.sh --local` again from the `farranest` folder, after `git pull`. To update an agent on another machine, copy a new command from *Add machine*, delete `--token` and its value, and run the rest on the agent's machine. An agent that is already installed needs no token, and one that nobody uses would stay valid for 24 hours in the shell history. It replaces the binary, keeps `/etc/farranest/agent.yml`, `--smart` and `--tasks`, and restarts the service; the machine stays the same one. The command you used the first time names the agent of that day, so it would install the old version again, or stop if it takes the binary from the hub. On Windows, delete `-Token` and its value instead.
 
 ## Moved to other pages
 

@@ -395,7 +395,7 @@ func (p *Pilot) detectNames(ctx context.Context, ai *aiRound) []pilotgate.Reques
 			out = append(out, nameRequest(d, n, "rule", why))
 			continue
 		}
-		if d.Vendor != "" && !d.Random {
+		if d.Vendor != "" && !d.Random && !virtualCard.MatchString(d.Vendor) {
 			unknown = append(unknown, d)
 		}
 	}
