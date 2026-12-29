@@ -487,3 +487,15 @@ func TestParentsSkipOnlyTheLoop(t *testing.T) {
 		t.Fatalf("asked again: %v", d.calls)
 	}
 }
+
+func TestCardWithoutAddressLinksNoDevice(t *testing.T) {
+	g := Build(Facts{Now: t0, Services: []InicioService{{ID: 1, Name: "Worker"}}, Devices: []Device{
+		{MAC: "02:00:00:00:00:01", IP: "192.0.2.10", Online: true, LastSeen: t0},
+		{MAC: "02:00:00:00:00:02", IP: "192.0.2.11", Online: true, LastSeen: t0},
+	}})
+	for _, e := range g.Edges {
+		if e.From == "svc:1" {
+			t.Errorf("edge %s -> %s", e.From, e.To)
+		}
+	}
+}
