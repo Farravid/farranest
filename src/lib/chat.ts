@@ -10,7 +10,7 @@ export function useChatStatus() {
   return useQuery<ChatStatus>('/chat/status')
 }
 
-export { closeChat, openChat, setDrawerConversation, takeRequest } from './chatDrawer'
+export { closeChat, openChat, setDrawerConversation, showChatList, takeRequest } from './chatDrawer'
 
 export const useChatDrawer = () => useSyncExternalStore(onDrawer, drawerState)
 
@@ -35,8 +35,9 @@ interface Turn extends Place {
 /**
  * One conversation. The answer goes on in the hub whether or not anybody looks:
  * this reads how it stands and follows its events. open: the person has it in view.
+ * onRefused: a message was not taken; its conversation may not be the one on screen.
  */
-export function useChat(initialId: number | null, open: boolean, onCreated?: (id: number) => void) {
+export function useChat(initialId: number | null, open: boolean, onCreated: (id: number) => void, onRefused: (id: number | null, text: string) => void) {
   const [convId, setConvId] = useState<number | null>(initialId)
   const idRef = useRef<number | null>(initialId)
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -59,6 +60,8 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
   const [finished, setFinished] = useState<{ text: string; n: number }>({ text: '', n: 0 })
   const created = useRef(onCreated)
   created.current = onCreated
+  const refused = useRef(onRefused)
+  refused.current = onRefused
   const openRef = useRef(open)
   openRef.current = open
   const streaming = turn != null || posting
@@ -143,7 +146,11 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
   useEffect(() => {
     mounted.current = true
     const off = onLiveEvent((type, data) => {
-      if (type === 'chat-turn' && data) follow.current(data as ChatTurnEvent)
+      if (type === 'chat-turn' && data) {
+        follow.current(data as ChatTurnEvent)
+        // Its first message gives a conversation its title; the end of a turn has its own event.
+        if ((data as ChatTurnEvent).seq === 1) invalidate('/chat/conversations', true)
+      }
       if (type === 'open' && idRef.current != null) void load(idRef.current, true)
     })
     return () => {
@@ -170,6 +177,8 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
       setError(null)
       setLoadError(null)
       setLoading(false)
+      setPosting(false)
+      setFinished({ text: '', n: 0 })
       if (id != null) void load(id)
     },
     [load, setTurn],
@@ -183,23 +192,25 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
 
   /** Asks the hub for something and lets the events tell the rest; false when it refused. */
   const ask = useCallback(
-    async (path: string, body: unknown = {}) => {
-      const id = idRef.current
+    async (path: string, body: unknown = {}, id = idRef.current) => {
       const before = turnRef.current
-      setPosting(true)
-      setError(null)
+      const shown = () => idRef.current === id // they may open another one meanwhile
+      if (shown()) {
+        setPosting(true)
+        setError(null)
+      }
       try {
         await api.post(path, body)
         // Without events (the connection is down) what happened is read.
         window.setTimeout(() => {
-          if (id != null && idRef.current === id && turnRef.current === before) void load(id, true)
+          if (id != null && shown() && turnRef.current === before) void load(id, true)
         }, 1500)
         return true
       } catch (err) {
-        setError(toErr(err))
+        if (shown()) setError(toErr(err))
         return false
       } finally {
-        setPosting(false)
+        if (shown()) setPosting(false)
       }
     },
     [load],
@@ -209,14 +220,15 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
   const send = useCallback(
     async (raw: string) => {
       const text = raw.trim()
-      if (!text) return false
+      if (!text) return
       const tmp: ChatMessage = { id: -Date.now(), role: turnRef.current ? 'queued' : 'user', text, createdAt: new Date().toISOString(), tools: [], error: null, stopped: false }
       setMessages((l) => [...l, tmp])
       let id = idRef.current
+      let mine: Promise<number> | null = null
       try {
         if (id == null) {
           setPosting(true)
-          const mine = (creating.current ??= api.post<ChatConversation>('/chat/conversations', {}).then((c) => c.id))
+          mine = creating.current ??= api.post<ChatConversation>('/chat/conversations', {}).then((c) => c.id)
           id = await mine
           if (creating.current === mine) {
             creating.current = null
@@ -226,15 +238,18 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
           }
         }
       } catch (err) {
-        creating.current = null
         setMessages((l) => l.filter((m) => m.id !== tmp.id))
-        setError(toErr(err))
-        setPosting(false)
-        return false
+        refused.current(null, text)
+        if (creating.current === mine) {
+          creating.current = null
+          setError(toErr(err))
+          setPosting(false)
+        }
+        return
       }
-      const ok = await ask(`/chat/conversations/${id}/messages`, { text, page: current() })
-      if (!ok) setMessages((l) => l.filter((m) => m.id !== tmp.id))
-      return ok
+      if (await ask(`/chat/conversations/${id}/messages`, { text, page: current() }, id)) return
+      setMessages((l) => l.filter((m) => m.id !== tmp.id))
+      refused.current(id, text)
     },
     [ask],
   )
@@ -262,17 +277,19 @@ export function useChat(initialId: number | null, open: boolean, onCreated?: (id
 
   /** Stops the answer, not only reading it; a change already begun finishes. */
   const stop = useCallback(async () => {
+    const id = idRef.current
     try {
-      await api.post(`/chat/conversations/${idRef.current}/stop`)
+      await api.post(`/chat/conversations/${id}/stop`)
     } catch (err) {
-      setError(toErr(err))
+      if (idRef.current === id) setError(toErr(err))
     }
   }, [])
 
   const resume = useCallback(() => ask(`/chat/conversations/${idRef.current}/continue`), [ask])
   const reset = useCallback(() => show(null), [show])
 
-  return { convId, messages, loading, loadError, turn, streaming, error, deciding, finished, send, decide, undo, stop, resume, reset, reload: () => convId != null && load(convId) }
+  // Asked for another one: what is still here is of the one before.
+  return { convId, messages, loading: loading || convId !== initialId, loadError, turn, streaming, error, deciding, finished, send, decide, undo, stop, resume, reset, reload: () => convId != null && load(convId) }
 }
 
 export type Chat = ReturnType<typeof useChat>

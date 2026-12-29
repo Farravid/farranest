@@ -1504,6 +1504,8 @@ export const es = {
   'chat.menu': "Opciones de «{title}»",
   'chat.deleteTitle': "¿Borrar esta conversación?",
   'chat.deleteBody': "«{title}» se borra de Farranest y no se puede recuperar",
+  'chat.deleteRunning': "La respuesta en marcha se corta; un cambio que ya ha empezado se termina.",
+  'chat.deleteOne': "Borrar «{title}»",
   'chat.deleteAll': "Borrar todas",
   'chat.deleteAllTitle': "¿Borrar todas tus conversaciones?",
   'chat.deleteAllBody': "Se borra tu historial del asistente. No afecta a nada de lo que hizo.",

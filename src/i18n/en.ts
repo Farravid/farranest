@@ -1506,6 +1506,8 @@ export const en: Record<keyof typeof es, string> = {
   'chat.menu': "Options for “{title}”",
   'chat.deleteTitle': "Delete this conversation?",
   'chat.deleteBody': "“{title}” is deleted from Farranest and cannot be recovered",
+  'chat.deleteRunning': "The answer under way is cut; a change that has already begun is finished.",
+  'chat.deleteOne': "Delete “{title}”",
   'chat.deleteAll': "Delete all",
   'chat.deleteAllTitle': "Delete all your conversations?",
   'chat.deleteAllBody': "Your assistant history is deleted. Nothing it did is affected.",
