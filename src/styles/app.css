@@ -2235,6 +2235,8 @@ mark {
 
 /* ── Service logos and sortable table headers ── */
 .svc-icon--logo {
+  /* An auto row grows with a tall logo, and the tile cuts it. */
+  grid-template: 100% / 100%;
   padding: 6px;
 }
 .svc-icon--sm.svc-icon--logo {
