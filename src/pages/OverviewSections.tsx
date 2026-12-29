@@ -265,7 +265,7 @@ function Countdown({ until }: { until: string }) {
 export function WaitingForYou({ focus }: { focus?: number }) {
   const { t, fmt } = useI18n()
   const { isAdmin } = useSession()
-  const { toast, confirm } = useFeedback()
+  const { toast, confirm, failed } = useFeedback()
   const review = useQuery<ReviewItem[]>('/review', 30000)
   const decisions = (review.data ?? []).filter((r) => r.kind === 'approval')
   const added = (review.data ?? []).filter((r) => r.kind === 'added')
@@ -368,8 +368,10 @@ export function WaitingForYou({ focus }: { focus?: number }) {
     setBusy(true)
     try {
       await Promise.all(added.map((r) => api.post(`/review/${r.id}/ack`)))
-      invalidate('/review')
+    } catch (err) {
+      failed(err)
     } finally {
+      invalidate('/review')
       setBusy(false)
     }
   }
@@ -471,7 +473,7 @@ export function WaitingForYou({ focus }: { focus?: number }) {
                 })}
               </ul>
             )}
-            <More limit={4} n={cards.length} shown={shown.length} open={all} onToggle={() => setAll((v) => !v)} />
+            <More limit={3} n={cards.length} shown={shown.length} open={all} onToggle={() => setAll((v) => !v)} />
             {added.length > 0 && (
               <div className="ov-added">
                 <div className="ov-added__head">

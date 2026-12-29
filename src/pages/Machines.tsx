@@ -1,4 +1,5 @@
 import { AlertTriangle, ArrowLeft, ArrowUpCircle, Check, Copy, HardDrive, Info, MoreHorizontal, Pause, Play, Plus, RotateCw, ScrollText, Search, Server, Square, X } from 'lucide-react'
+import { containerStatus } from '../lib/containerStatus'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { act, api, ApiError, stream } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
@@ -655,7 +656,7 @@ type Tab = 'overview' | 'units' | 'disks' | 'thresholds'
 export function MachineDetail({ id, query }: { id: number; query: URLSearchParams }) {
   const { t, fmt } = useI18n()
   const { isAdmin } = useSession()
-  const { toast } = useFeedback()
+  const { toast, failed } = useFeedback()
   const q = useQuery<Machine>(`/machines/${id}`)
   const containers = useQuery<Container[]>(`/containers?machine=${id}`)
   const asked = query.get('tab') as Tab | null
@@ -687,7 +688,11 @@ export function MachineDetail({ id, query }: { id: number; query: URLSearchParam
     )
 
   const setPower = async (power: Power) => {
-    await api.patch(`/machines/${m.id}`, { power })
+    try {
+      await api.patch(`/machines/${m.id}`, { power })
+    } catch (err) {
+      return failed(err)
+    }
     q.reload()
     toast({
       text: t('settings.saved'),
@@ -1230,20 +1235,6 @@ export function Kpi({ label, value, sub }: { label: string; value: string; sub?:
 
 // ---------------- Containers ----------------
 
-const STATE_STATUS: Record<Container['state'], Status> = {
-  running: 'up',
-  exited: 'down',
-  dead: 'down',
-  restarting: 'degraded',
-  paused: 'paused',
-  created: 'unknown',
-}
-export function containerStatus(c: Container): Status {
-  if (c.state === 'running' && c.health === 'unhealthy') return 'down'
-  if (c.state === 'running' && c.health === 'starting') return 'degraded'
-  return STATE_STATUS[c.state]
-}
-
 export function useContainerActions() {
   const { t } = useI18n()
   const { confirm, toast } = useFeedback()
@@ -1326,7 +1317,7 @@ export function ContainerDetail({ id }: { id: string }) {
                     <Square /> {t('container.stop')}
                   </button>
                 </>
-              ) : (
+              ) : c.state !== 'paused' && (
                 <button className="btn btn--primary" onClick={() => run(c, 'start')} {...lock}>
                   <Play /> {t('container.start')}
                 </button>
@@ -1430,6 +1421,15 @@ export function LogViewer({ path, live }: { path: string; live?: boolean }) {
   const stick = useRef(true)
   const pausedRef = useRef(paused)
   pausedRef.current = paused
+  // Lines that arrive while paused, shown on resume.
+  const held = useRef<LogLine[]>([])
+  const togglePause = () => {
+    if (paused) {
+      const late = held.current.splice(0)
+      setLines((ls) => [...ls, ...late].slice(-2000))
+    }
+    setPaused(!paused)
+  }
 
   useEffect(() => {
     const id = window.setTimeout(() => setApplied(q), 300)
@@ -1440,6 +1440,7 @@ export function LogViewer({ path, live }: { path: string; live?: boolean }) {
     let closed = false
     let close = () => {}
     setState('loading')
+    held.current = []
     api
       .get<{ lines: unknown[] }>(`${path}?lines=300${applied ? `&q=${encodeURIComponent(applied)}` : ''}`)
       .then((r) => {
@@ -1448,8 +1449,8 @@ export function LogViewer({ path, live }: { path: string; live?: boolean }) {
         setState('ok')
         if (!live) return
         close = stream(`${path}/stream${applied ? `?q=${encodeURIComponent(applied)}` : ''}`, (d) => {
-          if (pausedRef.current) return
-          setLines((ls) => [...ls.slice(-1999), asLine(d)])
+          if (pausedRef.current) held.current = [...held.current.slice(-1999), asLine(d)]
+          else setLines((ls) => [...ls.slice(-1999), asLine(d)])
         })
       })
       .catch(() => !closed && setState('error'))
@@ -1503,7 +1504,7 @@ export function LogViewer({ path, live }: { path: string; live?: boolean }) {
           />
         </div>
         {live && (
-          <button className="btn" onClick={() => setPaused((p) => !p)} aria-pressed={paused}>
+          <button className="btn" onClick={togglePause} aria-pressed={paused}>
             {paused ? <Play /> : <Pause />} {paused ? t('logs.resume') : t('logs.pause')}
           </button>
         )}

@@ -76,7 +76,7 @@ function Ico({ I }: { I: LucideIcon }) {
 export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void; onToggleTheme: () => void }) {
   const { t, lang, setLang } = useI18n()
   const { logout, isAdmin } = useSession()
-  const { toast } = useFeedback()
+  const { toast, failed } = useFeedback()
   const { data: services } = useQuery<Service[]>('/services')
   const { data: monitors } = useQuery<Monitor[]>('/monitors')
   const { data: machines } = useQuery<Machine[]>('/machines')
@@ -168,6 +168,9 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
       ['/settings/update-policy', Settings, t('settings.updates'), 'git forgejo ventana window'],
       ['/settings/skills', Settings, t('settings.skills'), 'skill habilidad guide guía asistente assistant ia ai'],
       ['/settings/memory', Settings, t('settings.memory'), 'memoria memory nota note aprendido learned asistente assistant ia ai'],
+      ['/settings/ai', Bot, t('settings.ai'), 'ia ai modelo model llm conexión connection asistente assistant'],
+      ['/settings/config-file', Settings, t('settings.configFile'), 'yaml fichero archivo file configuración configuration'],
+      ['/settings/weather', Globe, t('widget.weather'), 'tiempo clima weather widgets'],
       ['/settings/import', Settings, t('settings.import'), 'uptime kuma importar import migrar migrate'],
       ['/settings/users', Settings, t('settings.access'), 'oidc usuarios users proxy'],
       ['/settings/outbound', Globe, t('settings.outbound'), 'airgap aislado'],
@@ -189,7 +192,11 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
           label: t('discovery.scanNow'),
           icon: <Ico I={Radar} />,
           run: async () => {
-            await api.post('/discovery/scan')
+            try {
+              await api.post('/discovery/scan')
+            } catch (err) {
+              return failed(err)
+            }
             invalidate('/discovered')
             toast({ text: t('discovery.scanStarted') })
           },

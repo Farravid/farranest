@@ -563,7 +563,7 @@ export function AgentDetailPage({ id }: { id: string }) {
             </p>
             <Field label={t('ag.budget')} className="span-2" hint={t('ag.budgetHint')}>
               {(fid, h) => (
-                <input id={fid} aria-describedby={h} className="input num" type="number" min={0} max={1e9} step={1000} value={bu} onChange={(e) => setBudget(e.target.value)} aria-invalid={!budgetOk} readOnly={readOnly} style={{ maxWidth: 200 }} />
+                <input id={fid} aria-describedby={h} className="input num" type="number" min={0} max={1e9} step={1} value={bu} onChange={(e) => setBudget(e.target.value)} aria-invalid={!budgetOk} readOnly={readOnly} style={{ maxWidth: 200 }} />
               )}
             </Field>
             <p className="faint span-2" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>

@@ -4,8 +4,10 @@ import { api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { Machine, Monitor, MonitorInput, MonitorType, Service } from '../api/types'
 import { useFeedback } from '../components/feedback'
-import { ErrorState, Field, Forbidden, PageHeader, Skeleton, Switch } from '../components/ui'
+import { DraftInput, ErrorState, Field, Forbidden, PageHeader, Skeleton, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
+import { alertDelay } from '../lib/alertDelay'
+import { parseCodes } from '../lib/lists'
 import { Link, navigate } from '../lib/router'
 import { checkableFrom, checkFromChoices } from '../lib/checkFrom'
 import { methodHasBody, requestPayload, savedSecretHeaders } from '../lib/request'
@@ -91,7 +93,7 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
       ...form,
       type,
       target: form.type === type ? form.target : type === 'http' ? 'https://' : '',
-      retries: type === 'push' ? 1 : form.retries,
+      retries: type === 'push' ? 1 : form.type === 'push' ? blank.retries : form.retries,
       // The registry is asked at most every 12 h, so a shorter interval only repeats the same answer.
       interval: type === 'domain' ? 43200 : form.type === 'domain' ? 60 : form.interval,
     })
@@ -245,12 +247,12 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
                 </Field>
                 <Field label={t('monitor.f.degraded')} hint={t('monitor.f.degradedHint')}>
                   {(fid, d) => (
-                    <input
+                    <DraftInput
                       id={fid}
                       aria-describedby={d}
                       className="input num"
                       value={form.degradedCodes.join(', ')}
-                      onChange={(e) => set('degradedCodes', e.target.value.split(/[,\s]+/).map(Number).filter((n) => n >= 100 && n < 600))}
+                      onText={(v) => set('degradedCodes', parseCodes(v))}
                     />
                   )}
                 </Field>
@@ -368,7 +370,11 @@ export function MonitorEditor({ id, query }: { id?: number; query: URLSearchPara
             </div>
             <div className="callout">
               <Info />
-              <span>{t('monitor.confirmSummary', { n: form.retries, s: form.retryInterval, total: form.retryInterval * (2 ** Math.max(0, form.retries - 1) - 1) || form.retryInterval })}</span>
+              <span>
+                {form.retries > 1
+                  ? t('monitor.confirmSummary', { n: form.retries, s: Math.min(form.retryInterval, form.interval), total: alertDelay(form.retries, form.retryInterval, form.interval) })
+                  : t('monitor.confirmFirst')}
+              </span>
             </div>
           </div>
         </section>

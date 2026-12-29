@@ -148,3 +148,12 @@ export function canonical(path: string): string {
 
 /** A backup opens under the Backups tab, every other job under Tasks. */
 export const jobPath = (j: { id: number; kind: string }) => `/automation/${j.kind === 'backup' ? 'backups' : 'tasks'}/${j.id}`
+
+/**
+ * Where to scroll after a navigation: back where the person was in a history entry they return to,
+ * to the top of a new page, and nowhere (null) when only the query changed.
+ */
+export function scrollOnNav(from: string, to: string, saved?: number): number | null {
+  if (saved !== undefined) return saved
+  return from.split('?')[0] === to.split('?')[0] ? null : 0
+}

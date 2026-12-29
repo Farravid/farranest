@@ -280,7 +280,7 @@ export function Shell({ path, children }: { path: string; children: ReactNode })
       {more && (
         <>
           <div className="sheet-scrim" onClick={() => setMore(false)} />
-          <nav className="sheet" aria-label={t('nav.more')}>
+          <nav className="sheet" aria-label={t('nav.more')} onClick={() => setMore(false)}>
             {SECTIONS.slice(4).map((s) => navItem(s, 'nav__item'))}
           </nav>
         </>

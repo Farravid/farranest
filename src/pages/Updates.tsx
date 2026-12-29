@@ -19,6 +19,8 @@ import {
   Trash2,
   Wrench,
 } from 'lucide-react'
+import { containerStatus } from '../lib/containerStatus'
+import { imageBase, imageTag } from '../lib/image'
 import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { act, api, ApiError } from '../api/client'
 import { invalidate, onLiveEvent, setQueryData, useQuery } from '../api/store'
@@ -87,7 +89,6 @@ const FINAL_RUN: UpdateRunState[] = ['succeeded', 'failed', 'reverted', 'revert_
 const STEP_DOT = { pending: 'unknown', running: 'pending', ok: 'up', failed: 'down', skipped: 'paused' } as const
 const KNOWN_STEPS = ['review', 'hook', 'maintenance', 'backup', 'pull', 'compose', 'commit', 'pr', 'merge', 'deploy', 'recreate', 'verify', 'review_after', 'revert', 'notify', 'review_day']
 
-const imageBase = (image: string) => image.replace(/@sha256:[0-9a-f]+$/, '').replace(/:[^/:]+$/, '')
 const registryOf = (image: string) => {
   const first = image.split('/')[0]
   return image.includes('/') && /[.:]/.test(first) ? first : 'Docker Hub'
@@ -336,14 +337,6 @@ interface Row {
   u?: UpdateItem
 }
 
-function runStatus(c?: Container): Status {
-  if (!c) return 'unknown'
-  if (c.state === 'running') return c.health === 'unhealthy' ? 'degraded' : 'up'
-  if (c.state === 'restarting') return 'degraded'
-  if (c.state === 'paused' || c.state === 'created') return 'paused'
-  return 'down'
-}
-
 function inFilter(r: Row, f: Filter) {
   const s = r.u?.state
   switch (f) {
@@ -375,6 +368,7 @@ function SystemUpdatesView() {
 }
 
 function ContainerUpdates({ query }: { query: URLSearchParams }) {
+  const { failed } = useFeedback()
   const { t, fmt } = useI18n()
   const { can } = useSession()
   const { lock } = useReadOnly()
@@ -453,7 +447,7 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
 
   const check = async () => {
     setChecking(true)
-    await api.post('/updates/check').catch(() => {})
+    await api.post('/updates/check').catch(failed)
     invalidate('/updates')
     setChecking(false)
   }
@@ -622,7 +616,7 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
                   </tr>
                   {g.rows.map((r) => {
                     const it = r.u
-                    const st = runStatus(r.c)
+                    const st = r.c ? containerStatus(r.c) : 'unknown'
                     const app = it?.service && !sameName(it.service.name, r.name) ? it.service.name : null
                     return (
                       <tr key={r.id} data-state={it?.state}>
@@ -638,7 +632,7 @@ function ContainerUpdates({ query }: { query: URLSearchParams }) {
                         </td>
                         <td className="ctr-hide-sm">
                           <span className="ctr-version mono">
-                            <span className="truncate">{it ? it.currentTag || shortDigest(it.currentDigest) : (r.c?.image.split(':')[1] ?? '—')}</span>
+                            <span className="truncate">{it ? it.currentTag || shortDigest(it.currentDigest) : ((r.c && imageTag(r.c.image)) || '—')}</span>
                             {it?.available && (
                               <>
                                 <ArrowRight size={12} aria-label={t('upd.to')} />

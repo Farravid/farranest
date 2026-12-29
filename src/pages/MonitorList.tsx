@@ -479,11 +479,8 @@ function MonitorRow({ r, beats }: { r: MonitorRowData; beats?: Heartbeat[] }) {
             label={t('monitor.menu', { name: m.name })}
             trigger={<MoreHorizontal />}
             items={[
-              {
-                label: t('monitor.checkNow'),
-                icon: <RefreshCw />,
-                onSelect: actions.check,
-              },
+              // A push monitor waits for its client; the hub refuses to check it.
+              ...(m.type === 'push' ? [] : [{ label: t('monitor.checkNow'), icon: <RefreshCw />, onSelect: actions.check }]),
               {
                 label: m.configKey ? t('monitor.viewSettings') : t('action.edit'),
                 icon: m.configKey ? <Eye /> : <Pencil />,

@@ -91,7 +91,11 @@ export function useMonitorActions(m: Monitor) {
         })
         if (!ok) return
       }
-      await api.post(`/monitors/${m.id}/pause`, { paused })
+      try {
+        await api.post(`/monitors/${m.id}/pause`, { paused })
+      } catch (e) {
+        return fail(e)
+      }
       invalidate('/monitors')
       invalidate('/uptime')
       toast({
@@ -100,10 +104,14 @@ export function useMonitorActions(m: Monitor) {
       })
     },
     async remove() {
+      let all: Monitor[]
+      try {
+        all = await api.get<Monitor[]>('/monitors?all=1&archived=1')
+      } catch (e) {
+        return fail(e)
+      }
       // Those the configuration file manages keep their parent.
-      const dependents = (await api.get<Monitor[]>('/monitors?all=1&archived=1'))
-        .filter((d) => d.parentIds?.includes(m.id) && !d.configKey)
-        .map((d) => d.name)
+      const dependents = all.filter((d) => d.parentIds?.includes(m.id) && !d.configKey).map((d) => d.name)
       const ok = await confirm({
         title: t('monitor.deleteTitle', { name: m.name }),
         body: dependents.length
@@ -113,7 +121,11 @@ export function useMonitorActions(m: Monitor) {
         danger: true,
       })
       if (!ok) return
-      await api.del(`/monitors/${m.id}`)
+      try {
+        await api.del(`/monitors/${m.id}`)
+      } catch (e) {
+        return fail(e)
+      }
       invalidate('/monitors')
       invalidate('/services')
       navigate('/monitors')
@@ -123,7 +135,11 @@ export function useMonitorActions(m: Monitor) {
       })
     },
     async check() {
-      await api.post(`/monitors/${m.id}/check`)
+      try {
+        await api.post(`/monitors/${m.id}/check`)
+      } catch (e) {
+        return fail(e)
+      }
       invalidate(`/monitors/${m.id}`)
       invalidate('/monitors')
       toast({ text: t('monitor.checked', { name: m.name }) })
@@ -869,7 +885,8 @@ type IncidentFilter = 'open' | 'resolved' | 'all'
 export function Incidents() {
   const { t } = useI18n()
   const { data, error, reload } = useQuery<Incident[]>('/incidents')
-  const monitors = useQuery<Monitor[]>('/monitors')
+  // Archived monitors keep their incidents, which must still link to them.
+  const monitors = useQuery<Monitor[]>('/monitors?archived=1')
   const attention = useAttention()
   const open = (data ?? []).filter((i) => !i.endedAt)
   const [filter, setFilter] = useState<IncidentFilter | null>(null)
@@ -893,7 +910,8 @@ export function Incidents() {
                   {attention.total > 0 ? t('monitors.fig.attention', { n: attention.total }) : t('incidents.noneOpen')}
                 </span>
               )}
-              <span>{t('incidents.fig.total', { n: data.length })}</span>
+              {/* The hub sends at most 200, so a full list may not be all of them. */}
+              <span>{t(data.length >= 200 ? 'incidents.fig.latest' : 'incidents.fig.total', { n: data.length })}</span>
             </span>
           )
         }

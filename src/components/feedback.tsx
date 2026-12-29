@@ -69,7 +69,8 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const failed = (err: unknown) => {
-    if (!(err instanceof ChunkError)) toast({ text: t('error.generic.title'), tone: 'error' })
+    if (err instanceof ApiError && err.message && err.message !== err.code) toast({ text: err.message, tone: 'error' })
+    else if (!(err instanceof ChunkError)) toast({ text: t('error.generic.title'), tone: 'error' })
     else if (err.offline) toast({ text: t('error.network.title'), tone: 'error' })
     else toast({ text: t('error.part'), tone: 'error', reload: true })
   }

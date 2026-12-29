@@ -24,6 +24,7 @@ import { useI18n, type Key } from '../i18n'
 import { closeChat, setDrawerConversation, takeRequest, useChat, useChatDrawer, useChatStatus, type Chat } from '../lib/chat'
 import { BLOCK_ARGS, cardArgs, howItEnded, stoppable, whatToLookAt } from '../lib/chatCard'
 import { Link, navigate } from '../lib/router'
+import { listItem } from '../lib/rich'
 import { useSession } from '../session'
 import { CommandResult, CommandText, StopCommand } from './CommandCard'
 import { useFeedback } from './feedback'
@@ -43,7 +44,7 @@ export function ChatText({ text }: { text: string }) {
   const blocks: ReactNode[] = []
   const lines = text.split('\n')
   let para: string[] = []
-  let list: { ordered: boolean; items: string[] } | null = null
+  let list: { ordered: boolean; start: number; items: string[] } | null = null
   let code: string[] | null = null
   const flushPara = () => {
     if (para.length) blocks.push(<p key={blocks.length}>{inline(para.join(' '))}</p>)
@@ -52,7 +53,7 @@ export function ChatText({ text }: { text: string }) {
   const flushList = () => {
     if (!list) return
     const items = list.items.map((it, i) => <li key={i}>{inline(it)}</li>)
-    blocks.push(list.ordered ? <ol key={blocks.length}>{items}</ol> : <ul key={blocks.length}>{items}</ul>)
+    blocks.push(list.ordered ? <ol key={blocks.length} start={list.start}>{items}</ol> : <ul key={blocks.length}>{items}</ul>)
     list = null
   }
   for (const line of lines) {
@@ -69,13 +70,12 @@ export function ChatText({ text }: { text: string }) {
       code = []
       continue
     }
-    const li = line.match(/^\s*([-*•]|\d+[.)])\s+(.*)$/)
+    const li = listItem(line)
     if (li) {
       flushPara()
-      const ordered = /\d/.test(li[1])
-      if (list && list.ordered !== ordered) flushList()
-      if (!list) list = { ordered, items: [] }
-      list.items.push(li[2])
+      if (list && list.ordered !== li.ordered) flushList()
+      if (!list) list = { ordered: li.ordered, start: li.start, items: [] }
+      list.items.push(li.text)
       continue
     }
     if (!line.trim()) {

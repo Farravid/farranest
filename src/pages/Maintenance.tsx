@@ -6,6 +6,7 @@ import type { Maintenance as Window, Monitor } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Skeleton, StatusDot } from '../components/ui'
 import { MonitorPicker } from './MonitorEditor'
+import { notEnded, sameDay, windowErrors } from '../lib/dates'
 import { useI18n } from '../i18n'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
@@ -20,7 +21,7 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
   const { isAdmin, can } = useSession()
   // Opening a window is how an agent with `restart` silences a service it is about to restart.
   const canManage = isAdmin || can('restart')
-  const { confirm, toast } = useFeedback()
+  const { confirm, toast, failed } = useFeedback()
   const windows = useQuery<Window[]>('/maintenance')
   const monitors = useQuery<Monitor[]>('/monitors')
   const creating = query.get('new') === '1'
@@ -35,7 +36,11 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
       danger: true,
     })
     if (!ok) return
-    await api.del(`/maintenance/${w.id}`)
+    try {
+      await api.del(`/maintenance/${w.id}`)
+    } catch (err) {
+      return failed(err)
+    }
     invalidate('/maintenance')
     invalidate('/monitors')
     toast({
@@ -45,7 +50,7 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
   }
 
   const startOf = (w: Window) => new Date(w.nextStartsAt ?? w.startsAt).getTime()
-  const sorted = [...(windows.data ?? [])].sort((a, b) => Number(!!b.active) - Number(!!a.active) || startOf(a) - startOf(b))
+  const sorted = (windows.data ?? []).filter((w) => notEnded(w, Date.now())).sort((a, b) => Number(!!b.active) - Number(!!a.active) || startOf(a) - startOf(b))
 
   const active = sorted.filter((w) => w.active).length
   return (
@@ -53,9 +58,9 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
       <PageHeader
         title={t('uptime.maintenance')}
         sub={
-          windows.data && windows.data.length > 0 ? (
+          sorted.length > 0 ? (
             <span className="figures">
-              <span>{t('maint.fig.windows', { n: windows.data.length })}</span>
+              <span>{t('maint.fig.windows', { n: sorted.length })}</span>
               {active > 0 && <span>{t('maint.fig.active', { n: active })}</span>}
             </span>
           ) : (
@@ -110,7 +115,7 @@ export function Maintenance({ query }: { query: URLSearchParams }) {
                       {w.reason && <span className="cell-reason">{w.reason}</span>}
                     </td>
                     <td className="mono cell-when">
-                      {fmt.dateTime(w.nextStartsAt ?? w.startsAt)} → {fmt.time(w.nextEndsAt ?? w.endsAt)}
+                      {fmt.dateTime(w.nextStartsAt ?? w.startsAt)} → {(sameDay(w.nextStartsAt ?? w.startsAt, w.nextEndsAt ?? w.endsAt) ? fmt.time : fmt.dateTime)(w.nextEndsAt ?? w.endsAt)}
                       {w.recurrence !== 'none' && <span className="faint"> · {t(`maint.rec.${w.recurrence}`)}</span>}
                     </td>
                     <td className="hide-sm">
@@ -162,7 +167,9 @@ function MaintenanceForm({ monitors, preselect }: { monitors: Monitor[]; presele
     const errors: Record<string, string> = {}
     if (!form.name.trim()) errors.name = t('form.required')
     if (!form.monitorIds.length) errors.monitors = t('maint.err.monitors')
-    if (new Date(form.endsAt) <= new Date(form.startsAt)) errors.endsAt = t('maint.err.end')
+    const dates = windowErrors(form.startsAt, form.endsAt)
+    if (dates.startsAt) errors.startsAt = t('form.required')
+    if (dates.endsAt) errors.endsAt = t(dates.endsAt === 'end' ? 'maint.err.end' : 'form.required')
     setErr(errors)
     if (Object.keys(errors).length) return
     setBusy(true)
@@ -225,10 +232,12 @@ function MaintenanceForm({ monitors, preselect }: { monitors: Monitor[]; presele
               </select>
             )}
           </Field>
-          <Field label={t('maint.start')}>
-            {(id) => (
+          <Field label={t('maint.start')} error={err.startsAt}>
+            {(id, d) => (
               <input
                 id={id}
+                aria-describedby={d}
+                aria-invalid={!!err.startsAt}
                 type="datetime-local"
                 className="input num"
                 value={form.startsAt}

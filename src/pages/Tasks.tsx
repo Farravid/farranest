@@ -4,10 +4,12 @@ import { act, api, ApiError } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { BackupPlan, BackupsView, Job, Machine, Repo, Task, TaskDef, TaskDetail, TaskKind, TaskVersion } from '../api/types'
 import { useFeedback } from '../components/feedback'
-import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton, StatusDot, Switch } from '../components/ui'
+import { DraftInput, EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
+import { parseList } from '../lib/lists'
 import { Link, navigate } from '../lib/router'
 import { jobPath } from '../lib/routes'
+import { scheduleDays } from '../lib/scheduleDays'
 import { useReadOnly, useSession } from '../session'
 import { ADOPT_KEY, BackupsErrors, BackupsFoot, jobTitle, periodLabel, RunStrip } from './Backups'
 
@@ -33,8 +35,8 @@ export function scheduleLabel(t: T, fmt: Fmt, s?: string) {
   if (cal) {
     const time = `${cal[2].padStart(2, '0')}:${cal[3]}`
     if (!cal[1]) return t('tk.daily', { time })
-    const days = cal[1].split(/[,.]+/).map((d) => DAYS[d.toLowerCase()])
-    if (days.every(Boolean)) return t('tk.weekly', { days: days.map((k) => t(k)).join(', '), time })
+    const days = scheduleDays(cal[1])
+    if (days) return t('tk.weekly', { days: days.map((d) => t(DAYS[d])).join(', '), time })
   }
   return s
 }
@@ -537,7 +539,7 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
   const { t, fmt } = useI18n()
   const { can } = useSession()
   const { lock } = useReadOnly()
-  const { confirm, toast } = useFeedback()
+  const { confirm, toast, failed } = useFeedback()
   const q = useQuery<TaskDetail>(id ? `/tasks/${id}` : null)
   const machines = useQuery<Machine[]>(id ? null : '/machines')
   const repos = useQuery<Repo[]>('/backups/repos')
@@ -643,7 +645,11 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
   }
   const show = async (v: number) => {
     if (!loaded) return
-    setShown(shown?.version === v ? null : await api.get<TaskVersion>(`/tasks/${loaded.id}/versions/${v}`))
+    try {
+      setShown(shown?.version === v ? null : await api.get<TaskVersion>(`/tasks/${loaded.id}/versions/${v}`))
+    } catch (err) {
+      failed(err)
+    }
   }
 
   return (
@@ -826,26 +832,26 @@ export function TaskEditorPage({ id, plan: asPlan }: { id?: number; plan?: boole
           </Field>
           <Field label={t('tk.requires')} hint={t('tk.requiresHint')}>
             {(fid, d) => (
-              <input
+              <DraftInput
                 id={fid}
                 aria-describedby={d}
                 className="input mono"
                 value={(f.requires ?? []).join(', ')}
                 placeholder="docker.service"
-                onChange={(e) => set({ requires: e.target.value.split(',').map((x) => x.trim()) })}
+                onText={(v) => set({ requires: parseList(v) })}
                 readOnly={readOnly}
               />
             )}
           </Field>
           <Field label={t('tk.mounts')} hint={t('tk.mountsHint')}>
             {(fid, d) => (
-              <input
+              <DraftInput
                 id={fid}
                 aria-describedby={d}
                 className="input mono"
                 value={(f.requiresMounts ?? []).join(', ')}
                 placeholder="/mnt/storage"
-                onChange={(e) => set({ requiresMounts: e.target.value.split(',').map((x) => x.trim()) })}
+                onText={(v) => set({ requiresMounts: parseList(v) })}
                 readOnly={readOnly}
               />
             )}

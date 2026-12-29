@@ -576,6 +576,7 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
     const newMark = handsOff !== undefined && handsOff !== marked
     const edited = Object.keys(changed).length > 0 || !(newImage || newMark)
     let fieldsSaved = false
+    let imageStep = false
     try {
       let id = saved.current?.id
       if (id === undefined) id = (await api.post<Service>('/services', values)).id
@@ -586,6 +587,7 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
       invalidate('/monitors')
       if (newMark && id !== undefined) await setHandsOff('service', id, handsOff)
       if (newImage) {
+        imageStep = true
         if (picked) {
           const body = new FormData()
           body.append('file', picked.file)
@@ -606,9 +608,9 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
     } catch (e) {
       const code = e instanceof ApiError ? e.code : ''
       const reason = code === 'too_large' ? t('form.imageTooLarge') : code === 'bad_image' ? t('form.imageBad') : ''
-      if (fieldsSaved) setErr({ image: [t('form.imageNotSaved'), reason].filter(Boolean).join(' ') })
+      if (imageStep && fieldsSaved) setErr({ image: [t('form.imageNotSaved'), reason].filter(Boolean).join(' ') })
       else if (reason) setErr({ image: reason })
-      else setErr({ form: t('error.generic.title') })
+      else setErr({ form: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title') })
     } finally {
       setBusy(false)
     }
