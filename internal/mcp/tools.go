@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,6 +26,8 @@ type param struct {
 	Min, Max int // integers (and array length for integer[]); 0 = unbounded
 	// MaxLen: longest string (0 = 512); scripts and plans are longer.
 	MaxLen int
+	// Paths: the text is one path per line (see splitLines).
+	Paths bool
 	// Internal: Farranest fills it in (Verdict.Pins); not in the schema.
 	Internal bool
 }
@@ -447,7 +450,7 @@ var baseTools = []tool{
 			{Name: "enabled", Type: "boolean", Desc: "Enabled (default yes)."},
 			{Name: "timeout", Type: "string", Desc: "Time limit: \"4h\", \"30min\", \"infinity\" (default 6h)."},
 			{Name: "requires", Type: "string", Desc: "Units it needs, comma-separated (docker.service)."},
-			{Name: "requiresMounts", Type: "string", Desc: "Paths whose mounts it needs (RequiresMountsFor), comma-separated (/mnt/storage)."},
+			{Name: "requiresMounts", Type: "string", Desc: "Absolute paths whose mounts it needs (RequiresMountsFor), like /mnt/storage: one per line, not separated by commas.", Paths: true},
 			{Name: "script", Type: "string", Desc: "Bash script (without a plan). It runs without arguments or a terminal.", MaxLen: 256 << 10},
 			{Name: "plan", Type: "string", Desc: planDesc, MaxLen: 64 << 10},
 			{Name: "replaces", Type: "string", Desc: "Hand-made .service unit it replaces (from adopt_job): what started it (timer, .path or boot) is stopped when this is applied."}},
@@ -459,7 +462,7 @@ var baseTools = []tool{
 				b["requires"] = splitComma(r)
 			}
 			if r := a.str("requiresMounts"); r != "" {
-				b["requiresMounts"] = splitComma(r)
+				b["requiresMounts"] = splitLines(r)
 			}
 			if a.has("plan") {
 				b["plan"] = planArg(a.str("plan"))
@@ -482,7 +485,7 @@ var baseTools = []tool{
 			{Name: "enabled", Type: "boolean", Desc: "Enabled or not."},
 			{Name: "timeout", Type: "string", Desc: "Time limit."},
 			{Name: "requires", Type: "string", Desc: "Units it needs, comma-separated."},
-			{Name: "requiresMounts", Type: "string", Desc: "Paths whose mounts it needs, comma-separated (empty: none)."}},
+			{Name: "requiresMounts", Type: "string", Desc: "Absolute paths whose mounts it needs: one per line, not separated by commas (empty: none).", Paths: true}},
 		Untrusted: []string{"$.applyError"},
 		Build: func(a args) call {
 			b := map[string]any{}
@@ -500,7 +503,7 @@ var baseTools = []tool{
 				b["requires"] = splitComma(a.str("requires"))
 			}
 			if a.has("requiresMounts") {
-				b["requiresMounts"] = splitComma(a.str("requiresMounts"))
+				b["requiresMounts"] = splitLines(a.str("requiresMounts"))
 			}
 			return call{Method: "PUT", Path: "/api/v1/tasks/" + id(a, "taskId"), Body: b}
 		}},
@@ -639,9 +642,9 @@ var baseTools = []tool{
 		Description: "Restores paths of a snapshot into a new folder in /var/restores on the repository's machine, never over the originals. In the background: the result (folder, files, bytes) appears in list_repos (restores).",
 		Params: []param{{Name: "repoId", Type: "integer", Desc: "Repository id.", Required: true, Min: 1},
 			{Name: "snapshot", Type: "string", Desc: "Snapshot id.", Required: true},
-			{Name: "include", Type: "string", Desc: "Absolute paths to restore, comma-separated.", Required: true}},
+			{Name: "include", Type: "string", Desc: "Absolute paths to restore: one per line, not separated by commas.", Required: true, Paths: true}},
 		Build: func(a args) call {
-			return call{Method: "POST", Path: "/api/v1/backups/repos/" + id(a, "repoId") + "/restore", Body: map[string]any{"snapshot": a.str("snapshot"), "include": splitComma(a.str("include"))}}
+			return call{Method: "POST", Path: "/api/v1/backups/repos/" + id(a, "repoId") + "/restore", Body: map[string]any{"snapshot": a.str("snapshot"), "include": splitLines(a.str("include"))}}
 		}},
 	{Name: "list_runbooks", Title: "Runbooks", Scopes: read, Class: Look, Idempotent: true,
 		Description: "Available runbooks: \"" + restartRunbook + "\" (any container, with target; it also restarts those that use its network, such as gluetun's), with the permission it needs.",
@@ -905,6 +908,13 @@ func (t *tool) validate(raw map[string]any) (args, error) {
 			if p.Required && !p.Empty && s == "" {
 				return nil, fmt.Errorf("%s cannot be empty: %s", p.Name, p.Desc)
 			}
+			if p.Paths {
+				for _, l := range splitLines(s) {
+					if commaPaths.MatchString(l) {
+						return nil, fmt.Errorf("%s takes one path per line, and this line has several separated by commas: %q", p.Name, l)
+					}
+				}
+			}
 		case "boolean":
 			if _, ok := v.(bool); !ok {
 				return nil, fmt.Errorf("%s must be true or false, not %s", p.Name, kind(v))
@@ -999,12 +1009,22 @@ func planArg(s string) any {
 	return v
 }
 
-// splitComma: "a, b" → ["a" "b"], without empties.
 const scheduleDesc = "systemd calendar (\"*-*-* 05:00:00\", \"Sun 05:10\"), \"every 5m\" (from each start), \"after 30m\" (from each end), \"boot\" (once when the machine starts; applying it does not run it), \"path /folder\" (whenever the folder has something) or \"manual\" (only when launched: run_task)."
 
-func splitComma(s string) []string {
+// splitComma: "a, b" → ["a" "b"], without empties.
+func splitComma(s string) []string { return splitList(s, ",") }
+
+// splitLines: one per line, without empties. Paths come like this because a
+// path may have a comma.
+func splitLines(s string) []string { return splitList(s, "\n") }
+
+// commaPaths is a list of paths in one line. Taken as a single path, a restore
+// would only fail later, in the background.
+var commaPaths = regexp.MustCompile(`,\s*/`)
+
+func splitList(s, sep string) []string {
 	out := []string{}
-	for _, p := range strings.Split(s, ",") {
+	for _, p := range strings.Split(s, sep) {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
 		}

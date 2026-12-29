@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -318,6 +319,34 @@ func TestLongScriptAndPlan(t *testing.T) {
 				if _, err := tl.validate(task); err == nil {
 					t.Error("a 4000-character title")
 				}
+			}
+		}
+	}
+}
+
+// A path may have a comma, so a list of paths goes one per line.
+func TestPathsGoOnePerLine(t *testing.T) {
+	for tool, p := range map[string]struct {
+		name string
+		args map[string]any
+	}{
+		"restore_from_repo": {"include", map[string]any{"repoId": 1.0, "snapshot": "a1b2c3d4"}},
+		"update_task":       {"requiresMounts", map[string]any{"taskId": 1.0}},
+		"create_task":       {"requiresMounts", map[string]any{"machineId": 1.0, "name": "c", "title": "t", "kind": "task", "schedule": "manual"}},
+	} {
+		tl := find(tool)
+		p.args[p.name] = "/srv/films,old\n\n /mnt/storage \n"
+		a, err := tl.validate(p.args)
+		if err != nil {
+			t.Fatal(tool, err)
+		}
+		if got := tl.Build(a).Body.(map[string]any)[p.name]; !reflect.DeepEqual(got, []string{"/srv/films,old", "/mnt/storage"}) {
+			t.Errorf("%s: %q", tool, got)
+		}
+		for _, old := range []string{"/etc, /srv", "/etc,/srv"} {
+			p.args[p.name] = old
+			if _, err := tl.validate(p.args); err == nil || !strings.Contains(err.Error(), "one path per line") {
+				t.Errorf("%s with %q: %v", tool, old, err)
 			}
 		}
 	}

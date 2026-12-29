@@ -86,6 +86,8 @@ func TestValidateTask(t *testing.T) {
 		{"path root", func(d *agentproto.TaskDef) { d.Schedule = "path /" }, false},
 		{"path space", func(d *agentproto.TaskDef) { d.Schedule = "path /a b" }, false},
 		{"mounts", func(d *agentproto.TaskDef) { d.RequiresMounts = []string{"/mnt/storage"} }, true},
+		{"mount with a space", func(d *agentproto.TaskDef) { d.RequiresMounts = []string{"/mnt/films, old"} }, false},
+		{"mount with a comma", func(d *agentproto.TaskDef) { d.RequiresMounts = []string{"/mnt/films,old"} }, true},
 		{"mount relative", func(d *agentproto.TaskDef) { d.RequiresMounts = []string{"mnt"} }, false},
 		{"mount specifier", func(d *agentproto.TaskDef) { d.RequiresMounts = []string{"/mnt/%i"} }, false},
 	} {
