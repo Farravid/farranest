@@ -55,6 +55,14 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     if (opts && !dialog.current?.open) dialog.current?.showModal()
   }, [opts])
 
+  // The browser's Back changes the page under the dialog: its question is gone.
+  useEffect(() => {
+    if (!opts) return
+    const leave = () => close(false)
+    window.addEventListener('hashchange', leave)
+    return () => window.removeEventListener('hashchange', leave)
+  }, [opts])
+
   const close = (v: boolean) => {
     dialog.current?.close()
     resolver.current?.(v)
