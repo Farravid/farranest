@@ -1405,7 +1405,9 @@ diagnosis and the notes, and answers strict JSON (`edits` of exact,
 unique `find` strings and new `env` keys; a `.env` can only get new keys). The
 fix is **never applied alone**: it waits for a person, and for an API key the
 apply is an approval with the diff. If the fix also fails, it is reverted and
-left to a person; fixes are never chained.
+left to a person; fixes are never chained. A fix that changes the version again
+(the failed update had gone back) follows the rule above: without a snapshot of
+its own it stays on the new version.
 
 ## Backups, tasks and system updates
 

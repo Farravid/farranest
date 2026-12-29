@@ -1404,7 +1404,7 @@ func (x *exec) rollback(ctx context.Context, reason string) {
 		return // Farranest is stopping: the next start decides
 	}
 	if x.run.Mode == "compose" {
-		if x.staleCopy() || x.run.From.Tag != x.run.To.Tag && x.run.RevertOf == nil && x.run.FixID == 0 && x.run.Snapshot == nil {
+		if x.staleCopy() || x.run.From.Tag != x.run.To.Tag && x.run.RevertOf == nil && x.run.Snapshot == nil {
 			x.keepNew(ctx, reason)
 			return
 		}
