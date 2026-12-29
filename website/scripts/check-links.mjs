@@ -30,8 +30,8 @@ function markdownIds(f) {
   const text = prose(read(f));
   const seen = new Map();
   const ids = all(text, /^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*$/gm).map((h) => {
-    const slug = h.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').toLowerCase()
-      .replace(/<[^>]+>|[^\p{L}\p{N}\p{M}_\- ]/gu, '').replaceAll(' ', '-');
+    const slug = h.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').split(/<[^>]+>/).join('').toLowerCase()
+      .replace(/[^\p{L}\p{N}\p{M}_\- ]/gu, '').replaceAll(' ', '-');
     const n = seen.get(slug) ?? 0;
     seen.set(slug, n + 1);
     return n ? `${slug}-${n}` : slug;
