@@ -953,7 +953,7 @@ func TestStatsAsksOnceAServerWithoutThem(t *testing.T) {
 	r := &StatsReader{Client: srv.Client()}
 	get := func(base, key string) int {
 		before := asked
-		r.at = time.Time{} // past the seconds an answer is kept
+		r.at = time.Now().Add(-5 * time.Second) // past the seconds an answer is kept
 		r.Get(context.Background(), base, key)
 		return asked - before
 	}
@@ -962,6 +962,11 @@ func TestStatsAsksOnceAServerWithoutThem(t *testing.T) {
 	}
 	if get(srv.URL+"/v1", "k2") != 1 || get(srv.URL+"/other/v1", "k2") != 1 {
 		t.Error("not asked after the connection changed")
+	}
+	r.at = time.Now().Add(-time.Hour) // the 404 was of a proxy
+	before := asked
+	if r.Get(context.Background(), srv.URL+"/other/v1", "k2"); asked != before+1 {
+		t.Error("an hour after a 404, not asked again")
 	}
 	code = http.StatusServiceUnavailable // starting up
 	if get(srv.URL+"/v1", "k") != 1 || get(srv.URL+"/v1", "k") != 1 {

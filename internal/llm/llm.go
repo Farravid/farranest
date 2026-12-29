@@ -19,6 +19,8 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+
+	"github.com/farravid/farranest/internal/redact"
 )
 
 // ToolCall is one tool the model asked for.
@@ -340,6 +342,12 @@ func postStream(ctx context.Context, c *http.Client, url string, headers map[str
 		defer resp.Body.Close()
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 		snippet := strings.TrimSpace(string(raw))
+		// Some repeat the key they refuse, and this goes to the page and the log.
+		for _, h := range []string{"Authorization", "X-Api-Key"} {
+			if key := strings.TrimPrefix(req.Header.Get(h), "Bearer "); len(key) >= 4 { // a local server takes any, as «x»
+				snippet = strings.ReplaceAll(snippet, key, redact.Masked)
+			}
+		}
 		if len(snippet) > 300 {
 			snippet = snippet[:300]
 		}
