@@ -2,12 +2,16 @@ package httpapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/farravid/farranest/internal/l10n"
 )
 
 // keyCall is an API key's request with extra headers; it returns the status.
@@ -80,6 +84,50 @@ func TestRunbookRunIsOneAttempt(t *testing.T) {
 	}
 	if m, _ := run(); m != 429 {
 		t.Fatalf("a 4th run must be refused at its first step, got %d", m)
+	}
+}
+
+// What was tried reads as a person would say it, on the incident and in the
+// notice: not the first step of a runbook, not the address of the API.
+func TestAttemptsAreNamedForPeople(t *testing.T) {
+	c, _, local := newFleetServer(t)
+	c.setup()
+	c.srv.after = func(time.Duration, func()) {}
+	_, inc := containerIncident(t, c, local)
+	res, err := c.srv.Store.DB.Exec(`INSERT INTO runbook_runs(runbook_id,runbook_name,actor,actor_kind,status,started_at,steps) VALUES('restart','Restart a container','system','system','running',1,?)`,
+		`[{"index":0,"type":"maintenance","summary":"Open a 3 min maintenance window for web"},{"index":1,"type":"container","summary":"Restart container web on atlas"}]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, _ := res.LastInsertId()
+	machine := c.srv.Fleet.Machines()[0].Name
+	for _, x := range []struct {
+		op, body string
+		run      any
+		path     map[string]string
+		want     string
+	}{
+		{"maintenanceCreate", "", run, nil, "Restart container web on atlas"},
+		{"containerAction", "", nil, map[string]string{"action": "restart"}, "Restart container web on " + machine},
+		{"containerFileEdit", `{"path":"/srv/web/compose.yaml"}`, nil, nil, "Change the file /srv/web/compose.yaml of web on " + machine},
+		{"unitRestart", "", nil, map[string]string{"unit": "nginx.service"}, "Restart the unit nginx.service"},
+	} {
+		r, _ := http.NewRequest("POST", "/api/v1/x", strings.NewReader(x.body))
+		r.SetPathValue("id", fmt.Sprintf("%d:web", local))
+		for k, v := range x.path {
+			r.SetPathValue(k, v)
+		}
+		got := c.srv.actionName(context.Background(), Route{Method: "POST", OperationID: x.op}, r, x.run)
+		if got != x.want || l10n.Translate("es", got) == got {
+			t.Errorf("%s: %q, in Spanish %q", x.op, got, l10n.Translate("es", got))
+		}
+	}
+	c.srv.Store.DB.Exec(`INSERT INTO incident_remediations(id,incident_id,actor,action,at,check_at) VALUES(99,?,'system','Restart container web on atlas',1,2)`, inc)
+	c.srv.verifyRemediation(context.Background(), 99)
+	var reason string
+	c.srv.Store.DB.QueryRow(`SELECT reason FROM incident_escalations WHERE incident_id=?`, inc).Scan(&reason)
+	if reason != "“Restart container web on atlas” by Farranest did not resolve it" {
+		t.Errorf("%q", reason)
 	}
 }
 

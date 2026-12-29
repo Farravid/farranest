@@ -13,6 +13,7 @@ import (
 
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/runbooks"
 	"github.com/farravid/farranest/internal/uptime"
 	"github.com/farravid/farranest/internal/vigilante"
 )
@@ -138,14 +139,14 @@ func (s *Server) withRemediation(w http.ResponseWriter, r *http.Request, c *req,
 	s.Store.DB.QueryRowContext(ctx, `SELECT count(DISTINCT coalesce(run_id, -id)) FROM incident_remediations WHERE incident_id=? AND actor=?`, incID, actor).Scan(&n)
 	if n >= maxAttempts {
 		s.remMu.Unlock()
-		s.escalate(context.WithoutCancel(ctx), incID, fmt.Sprintf("%s reached the limit of %d attempts without resolving it", actor, maxAttempts))
+		s.escalate(context.WithoutCancel(ctx), incID, fmt.Sprintf("%s reached the limit of %d attempts without resolving it", who(actor), maxAttempts))
 		w.Header().Set("Retry-After", "3600")
 		writeErr(w, http.StatusTooManyRequests, "too_many_attempts", fmt.Sprintf("There were already %d fix attempts for this incident; a person has been alerted", maxAttempts))
 		return
 	}
 	now := s.clock()
 	res, err := s.Store.DB.ExecContext(ctx, `INSERT INTO incident_remediations(incident_id,actor,action,run_id,at,check_at) VALUES(?,?,?,?,?,?)`,
-		incID, actor, actionName(rt, r), run, now.UnixMilli(), now.Add(window).UnixMilli())
+		incID, actor, s.actionName(ctx, rt, r, run), run, now.UnixMilli(), now.Add(window).UnixMilli())
 	s.remMu.Unlock()
 	if err != nil {
 		writeErr(w, 500, "internal", err.Error())
@@ -232,16 +233,67 @@ func (s *Server) targetIncident(r *http.Request, rt Route, actor string) int64 {
 	return id
 }
 
-func actionName(rt Route, r *http.Request) string {
+// actionName is what an attempt did, for a person. A runbook run is one attempt,
+// named after its action and not after its first step, the maintenance window.
+func (s *Server) actionName(ctx context.Context, rt Route, r *http.Request, run any) string {
+	if run != nil {
+		var name, raw string
+		if s.Store.DB.QueryRowContext(ctx, `SELECT runbook_name, steps FROM runbook_runs WHERE id=?`, run).Scan(&name, &raw) == nil {
+			var steps []runbooks.StepResult
+			json.Unmarshal([]byte(raw), &steps)
+			for _, x := range steps {
+				if x.Type == "container" {
+					return x.Summary
+				}
+			}
+			return name
+		}
+	}
 	switch rt.OperationID {
 	case "containerAction":
-		return fmt.Sprintf("%s container %s", r.PathValue("action"), r.PathValue("id"))
+		c, machine := s.containerNames(r)
+		switch r.PathValue("action") {
+		case "start":
+			return fmt.Sprintf("Start container %s on %s", c, machine)
+		case "stop":
+			return fmt.Sprintf("Stop container %s on %s", c, machine)
+		}
+		return fmt.Sprintf("Restart container %s on %s", c, machine)
+	case "containerFileEdit":
+		var in struct {
+			Path string `json:"path"`
+		}
+		json.Unmarshal(readBody(r), &in)
+		c, machine := s.containerNames(r)
+		return fmt.Sprintf("Change the file %s of %s on %s", in.Path, c, machine)
 	case "unitRestart":
-		return fmt.Sprintf("restart unit %s", r.PathValue("unit"))
+		return fmt.Sprintf("Restart the unit %s", r.PathValue("unit"))
 	case "maintenanceCreate":
-		return "open maintenance"
+		return "Open a maintenance window"
 	}
 	return rt.Method + " " + r.URL.Path
+}
+
+func (s *Server) containerNames(r *http.Request) (container, machine string) {
+	id := r.PathValue("id")
+	if s.Fleet == nil {
+		return id, "?"
+	}
+	mid, name := s.Fleet.ParseContainerID(id)
+	for _, m := range s.Fleet.Machines() {
+		if m.ID == mid {
+			return name, m.Name
+		}
+	}
+	return name, "?"
+}
+
+// who is an actor as people read it: "system" is Farranest itself.
+func who(actor string) string {
+	if actor == "system" {
+		return "Farranest"
+	}
+	return actor
 }
 
 // verifyRemediation decides an attempt once its window is over.
@@ -255,10 +307,10 @@ func (s *Server) verifyRemediation(ctx context.Context, id int64) {
 	s.Store.DB.QueryRowContext(ctx, `SELECT ended_at FROM incidents WHERE id=?`, incID).Scan(&ended)
 	if ended.Valid {
 		s.Store.DB.ExecContext(ctx, `UPDATE incident_remediations SET outcome='resolved' WHERE id=?`, id)
-		s.Audit.Record(ctx, "system", "remediation.resolved", fmt.Sprintf("incident:%d", incID), fmt.Sprintf("Resolved after “%s” by %s", action, actor), nil)
+		s.Audit.Record(ctx, "system", "remediation.resolved", fmt.Sprintf("incident:%d", incID), fmt.Sprintf("Resolved after “%s” by %s", action, who(actor)), nil)
 	} else {
 		s.Store.DB.ExecContext(ctx, `UPDATE incident_remediations SET outcome='unresolved' WHERE id=?`, id)
-		s.escalate(ctx, incID, fmt.Sprintf("“%s” by %s did not resolve it", action, actor))
+		s.escalate(ctx, incID, fmt.Sprintf("“%s” by %s did not resolve it", action, who(actor)))
 	}
 	s.Hub.Publish("incident", map[string]any{"id": incID})
 }
@@ -276,7 +328,7 @@ func (s *Server) escalate(ctx context.Context, incID int64, reason string) {
 	rem := s.remediations(ctx, incID)
 	var tried []string
 	for _, x := range rem {
-		tried = append(tried, x.Action+" ("+x.Actor+")")
+		tried = append(tried, x.Action+" ("+who(x.Actor)+")")
 	}
 	s.Audit.Record(ctx, "system", "incident.escalate", fmt.Sprintf("incident:%d", incID), fmt.Sprintf("A person was alerted: %s", reason), nil)
 	s.Hub.Publish("incident", map[string]any{"id": incID, "escalated": true})
@@ -461,7 +513,7 @@ func (s *Server) decorate(n *notify.Notification) {
 	var parts []string
 	for _, id := range n.AlertIDs {
 		for _, x := range s.remediations(ctx, id) {
-			parts = append(parts, x.Action+" ("+x.Actor+")")
+			parts = append(parts, x.Action+" ("+who(x.Actor)+")")
 		}
 	}
 	if len(parts) > 0 {
