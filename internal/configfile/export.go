@@ -66,6 +66,9 @@ func Export(views []uptime.View, machines []Machine) ([]byte, error) {
 		if name[0] >= '0' && name[0] <= '9' || strings.HasPrefix(name, "FARRANEST_") {
 			name = "MONITOR_" + name
 		}
+		for base, i := name, 2; slices.Contains(env, name); i++ {
+			name = fmt.Sprintf("%s_%d", base, i)
+		}
 		env = append(env, name)
 		n := object()
 		n.Style = yaml.FlowStyle

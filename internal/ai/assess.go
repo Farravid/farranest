@@ -52,7 +52,7 @@ func matchingLines(text string, re *regexp.Regexp, n int) []string {
 			continue
 		}
 		if len(l) > 160 {
-			l = l[:160] + "…"
+			l = strings.ToValidUTF8(l[:160], "") + "…"
 		}
 		if !slices.Contains(out, l) {
 			out = append(out, l)
@@ -137,11 +137,10 @@ func shortImage(image string) string {
 }
 
 func userPrompt(image string, from, to upd.Candidate, notes *upd.ReleaseNotes) string {
-	body := notes.Body
 	// The notes can't close the data block early.
-	body = strings.NewReplacer("</notes>", "</ notes>", "<notes>", "< notes>").Replace(body)
-	return fmt.Sprintf("Image: %s\nCurrent version: %s\nNew version: %s\nType of change: %s\n\n<notes>\n%s\n%s\n</notes>",
-		image, from.Tag, to.Tag, to.Change, notes.Title, body)
+	text := strings.NewReplacer("</notes>", "</ notes>", "<notes>", "< notes>").Replace(notes.Title + "\n" + notes.Body)
+	return fmt.Sprintf("Image: %s\nCurrent version: %s\nNew version: %s\nType of change: %s\n\n<notes>\n%s\n</notes>",
+		image, from.Tag, to.Tag, to.Change, text)
 }
 
 type aiAnswer struct {
@@ -174,7 +173,7 @@ func parseAnswer(s string) (aiAnswer, error) {
 		return aiAnswer{}, fmt.Errorf("the AI gave no summary")
 	}
 	if len(a.Summary) > 800 {
-		a.Summary = a.Summary[:800] + "…"
+		a.Summary = strings.ToValidUTF8(a.Summary[:800], "") + "…"
 	}
 	clip := func(l []string) []string {
 		out := []string{}
@@ -184,7 +183,7 @@ func parseAnswer(s string) (aiAnswer, error) {
 				continue
 			}
 			if len(x) > 200 {
-				x = x[:200] + "…"
+				x = strings.ToValidUTF8(x[:200], "") + "…"
 			}
 			out = append(out, x)
 			if len(out) == 10 {

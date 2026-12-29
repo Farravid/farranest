@@ -62,7 +62,7 @@ func ParseFix(s string) (upd.FixAnswer, error) {
 		return upd.FixAnswer{}, fmt.Errorf("the AI did not explain its proposal")
 	}
 	if len(a.Explanation) > 2000 {
-		a.Explanation = a.Explanation[:2000] + "…"
+		a.Explanation = strings.ToValidUTF8(a.Explanation[:2000], "") + "…"
 	}
 	if _, ok := riskRank[a.Confidence]; !ok {
 		a.Confidence = "low"

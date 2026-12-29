@@ -201,11 +201,11 @@ func TestReasoningGetsRoom(t *testing.T) {
 			answer:  `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":60}}`,
 		},
 		Anthropic: {
-			thought: `data: {"type":"message_start","message":{"usage":{"input_tokens":10}}}` + "\n\n" + `data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":50}}`,
+			thought: `data: {"type":"message_start","message":{"usage":{"input_tokens":10}}}` + "\n\n" + `data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":50}}` + "\n\n" + `data: {"type":"message_stop"}`,
 			call: `data: {"type":"message_start","message":{"usage":{"input_tokens":10}}}` + "\n\n" + `data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"a","name":"x"}}` +
-				"\n\n" + `data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":50}}`,
+				"\n\n" + `data: {"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":50}}` + "\n\n" + `data: {"type":"message_stop"}`,
 			answer: `data: {"type":"message_start","message":{"usage":{"input_tokens":10}}}` + "\n\n" + `data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":"ok"}}` +
-				"\n\n" + `data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":60}}`,
+				"\n\n" + `data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":60}}` + "\n\n" + `data: {"type":"message_stop"}`,
 		},
 	} {
 		serve := func(replies ...string) (Provider, *[]float64) {
@@ -312,7 +312,7 @@ func TestRefusedOptions(t *testing.T) {
 					http.Error(w, words, 400)
 					return
 				}
-				io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"text\",\"text\":\"ok\"}}\n\n")
+				io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: {\"type\":\"content_block_start\",\"content_block\":{\"type\":\"text\",\"text\":\"ok\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n")
 			}))
 			p := mustNew(t, Conn{Provider: provider, BaseURL: srv.URL, Model: "m"})
 			for range 2 {
@@ -330,5 +330,24 @@ func TestRefusedOptions(t *testing.T) {
 	defer srv.Close()
 	if _, _, err := answer(context.Background(), mustNew(t, Conn{Provider: OpenAI, BaseURL: srv.URL, Model: "m"}), full); err == nil || !strings.Contains(err.Error(), "no such model") {
 		t.Errorf("another failure stays as it was: %v", err)
+	}
+}
+
+// A stream that ends cleanly before its end mark is a cut answer.
+func TestStreamCutWithoutEndIsAnError(t *testing.T) {
+	for provider, line := range map[string]string{
+		OpenAI:    `data: {"choices":[{"delta":{"content":"half a"},"finish_reason":null}]}`,
+		Anthropic: `data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"half a"}}`,
+	} {
+		srv := sseServer(t, nil, line)
+		p := mustNew(t, Conn{Provider: provider, BaseURL: srv.URL, Model: "m", Key: "k"})
+		if out, err := p.Stream(context.Background(), Request{}, nil); !errors.Is(err, io.ErrUnexpectedEOF) {
+			t.Errorf("%s: %q %v", provider, out.Text, err)
+		}
+	}
+	// Some servers send no [DONE]: the finish_reason is enough.
+	srv := sseServer(t, nil, `data: {"choices":[{"delta":{"content":"all"},"finish_reason":"stop"}]}`)
+	if _, err := mustNew(t, Conn{Provider: OpenAI, BaseURL: srv.URL, Model: "m"}).Stream(context.Background(), Request{}, nil); err != nil {
+		t.Error(err)
 	}
 }

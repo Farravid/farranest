@@ -324,6 +324,10 @@ func readClaude(r io.Reader, s *anthropicStream) (done bool, err error) {
 
 func isAuthError(s string) bool {
 	s = strings.ToLower(s)
+	// "certificate has expired" is a clock or a TLS proxy, not the token.
+	if strings.Contains(s, "certificate") {
+		return false
+	}
 	for _, w := range []string{"401", "oauth", "invalid api key", "invalid bearer token", "/login", "authenticat", "expired"} {
 		if strings.Contains(s, w) {
 			return true

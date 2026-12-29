@@ -799,6 +799,10 @@ func (s *Service) send(ctx context.Context, t *Tool, args map[string]any) mcp.Re
 		return refuse("Its server changed this tool since a person approved it, so it is off until they look at it in Settings › AI. Nothing was sent.")
 	}
 	text, failed, err := ses.call(cctx, t.Name, args)
+	if err == nil {
+		// Asked in SQL: t.server may have been read before the failure.
+		s.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE outside_servers SET checked_at=?, error='' WHERE id=? AND error<>''`, time.Now().UnixMilli(), id)
+	}
 	res := mcp.Result{Status: http.StatusOK, Text: text, IsError: failed, Untrusted: []string{"text"}, Sent: raw}
 	var says *saysError
 	switch {

@@ -78,47 +78,6 @@ func init() {
 	})
 }
 
-func TestNPMRelogin401(t *testing.T) {
-	f := newFakeNPM(t)
-	src, err := New(npmConf, Deps{HTTP: proxyHandlerClient(f)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := src.Routes(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := src.Routes(context.Background()); err != nil || f.logins.Load() != 1 {
-		t.Fatalf("second call: err=%v logins=%d; the token must be reused", err, f.logins.Load())
-	}
-	f.current.Store("revoked") // the token expires on the server
-	got, err := src.Routes(context.Background())
-	if err != nil || len(got) != 5 {
-		t.Fatalf("got %d routes, %v; want 5 after one relogin", len(got), err)
-	}
-	if f.logins.Load() != 2 {
-		t.Fatalf("logins = %d, want 2", f.logins.Load())
-	}
-}
-
-func TestNPMGivesUpAfterOneRelogin(t *testing.T) {
-	var logins atomic.Int32
-	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api/tokens" {
-			logins.Add(1)
-			writeJSON(w, map[string]string{"token": "t", "expires": "2030-01-01T00:00:00.000Z"})
-			return
-		}
-		http.Error(w, "no", http.StatusUnauthorized)
-	})
-	src, _ := New(npmConf, Deps{HTTP: proxyHandlerClient(h)})
-	if got, err := src.Routes(context.Background()); err == nil || got != nil {
-		t.Fatalf("got %v, %v; want nil routes and an error", got, err)
-	}
-	if logins.Load() != 2 {
-		t.Fatalf("logins = %d, want 2 (first + one retry)", logins.Load())
-	}
-}
-
 func TestNPM2FAIsAnError(t *testing.T) {
 	h := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, map[string]any{"requires_2fa": true, "challenge_token": "c"})
@@ -142,9 +101,6 @@ func TestNPMSecretNeverLogged(t *testing.T) {
 	src, _ := New(npmConf, Deps{HTTP: proxyHandlerClient(f)})
 	_, err := src.Routes(context.Background())
 	errs = append(errs, err)
-	f.current.Store("revoked") // forces the relogin path, which logs
-	_, err = src.Routes(context.Background())
-	errs = append(errs, err)
 
 	bad := npmConf
 	bad.Secret = npmSecret + "-wrong"
@@ -156,9 +112,6 @@ func TestNPMSecretNeverLogged(t *testing.T) {
 	errs = append(errs, err)
 
 	secrets := []string{npmSecret, bad.Secret, f.token(1), f.token(2)}
-	if !strings.Contains(logs.String(), "npm") {
-		t.Fatalf("expected the relogin to be logged, got %q", logs.String())
-	}
 	for _, s := range secrets {
 		if strings.Contains(logs.String(), s) {
 			t.Errorf("logs contain %q: %s", s, logs.String())

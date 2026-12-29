@@ -181,3 +181,40 @@ func TestCaddyfileHostInTwoMatchers(t *testing.T) {
 		}
 	}
 }
+
+// Caddy also takes the destination inside the block.
+func TestCaddyUpstreamInTo(t *testing.T) {
+	got := ParseCaddyfile("app.example.com {\n\treverse_proxy {\n\t\tto app:80\n\t}\n}\n")
+	if len(got) != 1 || got[0].Upstream != "app:80" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Caddy lets one site take several lines of addresses.
+func TestCaddyAddressesOverSeveralLines(t *testing.T) {
+	got := ParseCaddyfile("a.example.com,\nb.example.com {\n\tforward_auth authelia:9091 {\n\t\turi /api/authz/forward-auth\n\t}\n\treverse_proxy app:80\n}\n")
+	if len(got) != 2 {
+		t.Fatalf("%+v", got)
+	}
+	for _, r := range got {
+		if r.Upstream != "app:80" || !r.Protected {
+			t.Errorf("%+v", r)
+		}
+	}
+}
+
+// With a single site, Caddy lets the braces be left out.
+func TestCaddyOneSiteWithoutBraces(t *testing.T) {
+	got := ParseCaddyfile("example.com\nreverse_proxy app:80\n")
+	if len(got) != 1 || got[0].Host != "example.com" || got[0].Upstream != "app:80" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// The value of a variable is not known, so its host cannot be opened.
+func TestCaddyHostWithVariableIsLeftOut(t *testing.T) {
+	got := ParseCaddyfile("app.{$DOMAIN} {\n\treverse_proxy app:80\n}\nwiki.example.com {\n\treverse_proxy wiki:80\n}\n")
+	if len(got) != 1 || got[0].Host != "wiki.example.com" {
+		t.Fatalf("%+v", got)
+	}
+}
