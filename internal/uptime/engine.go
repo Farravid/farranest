@@ -306,10 +306,21 @@ func (e *Engine) tick(ctx context.Context, id int64) time.Duration {
 		}
 		obs = o
 	} else {
-		obs = e.Probe(ctx, cfg)
+		obs = e.look(ctx, cfg)
 	}
 	if ctx.Err() != nil {
 		return 0
+	}
+	_, next := e.Apply(id, obs)
+	return next
+}
+
+// look probes a monitor. A failure while Farranest itself has no network does
+// not count.
+func (e *Engine) look(ctx context.Context, cfg Config) Observation {
+	obs := e.Probe(ctx, cfg)
+	if ctx.Err() != nil {
+		return obs
 	}
 	if obs.Outcome == OutcomeFail && obs.NetError && e.Self != nil {
 		if !e.Self.OK(ctx) {
@@ -322,8 +333,7 @@ func (e *Engine) tick(ctx context.Context, id int64) time.Duration {
 	} else if obs.Outcome == OutcomeOK && cfg.CheckFrom == 0 {
 		e.markSelf(true)
 	}
-	_, next := e.Apply(id, obs)
-	return next
+	return obs
 }
 
 func (e *Engine) markSelf(ok bool) {
@@ -564,10 +574,20 @@ func (e *Engine) announceReleased(now time.Time) {
 	still := map[int64][]*runner{}
 	for _, r := range e.orderLocked() {
 		s := &r.state
-		if s.ReleasedAt.IsZero() || r.cfg.Inactive() || now.Sub(s.ReleasedAt) < releaseWait {
+		if r.cfg.Inactive() || s.ReleasedAt.IsZero() && s.SuppressedBy == 0 || now.Sub(s.ReleasedAt) < releaseWait {
 			continue
 		}
 		env := e.envLocked(r, now)
+		if s.ReleasedAt.IsZero() {
+			// Its parent stopped being down without coming back: paused, archived,
+			// deleted or only degraded. Its own next check may be a day away.
+			if env.DownParent != s.SuppressedBy {
+				*s = Release(*s, now, env)
+				e.saveStateLocked(r)
+				e.wakeSoonLocked(r)
+			}
+			continue
+		}
 		switch {
 		case env.DownParent != 0:
 			*s = Release(*s, now, env)
@@ -593,7 +613,8 @@ func (e *Engine) announceReleased(now time.Time) {
 }
 
 // stillDownLocked tells of the monitors that stayed down after parent came
-// back; parent is nil if it was deleted since.
+// back; parent is nil if it was deleted since. One that was paused or archived
+// did not come back either.
 func (e *Engine) stillDownLocked(parent *runner, kids []*runner) {
 	ctx := context.Background()
 	var names []string
@@ -607,7 +628,7 @@ func (e *Engine) stillDownLocked(parent *runner, kids []*runner) {
 		if !k.cfg.Notify {
 			continue
 		}
-		if parent == nil {
+		if parent == nil || parent.cfg.Inactive() {
 			e.send(ctx, e.message(k, Effect{Kind: EffectNotify, Notify: notifyFor(k.state.Status), Status: k.state.Status, Message: k.state.LastMessage}))
 			continue
 		}
@@ -1761,8 +1782,8 @@ func (e *Engine) CheckNow(ctx context.Context, id int64) (Heartbeat, error) {
 	if cfg.ArchivedAt != nil {
 		return Heartbeat{}, errors.New("archived")
 	}
-	obs := e.Probe(ctx, cfg)
-	hb, _ := e.Apply(id, obs)
+	// Whoever asked may leave before the answer: that says nothing of the service.
+	hb, _ := e.Apply(id, e.look(context.WithoutCancel(ctx), cfg))
 	return hb, nil
 }
 

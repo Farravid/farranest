@@ -258,6 +258,7 @@ func init() {
 		"The current password is not correct":                                                                                                     "La contraseña actual no es correcta",
 		"The end must be after the start":                                                                                                         "El final debe ser posterior al inicio",
 		"The expected codes look like 200-299,301":                                                                                                "Los códigos esperados tienen la forma 200-299,301",
+		"The grace period must be between 0 s and 24 h":                                                                                           "El margen de espera debe estar entre 0 s y 24 h",
 		"The expiry date has already passed":                                                                                                      "La fecha de caducidad ya ha pasado",
 		"The git server address must be http(s)://server, without user or password":                                                               "La dirección del servidor git debe ser http(s)://servidor, sin usuario ni contraseña",
 		"The heartbeat needs an http:// or https:// URL":                                                                                          "El latido necesita una URL http:// o https://",

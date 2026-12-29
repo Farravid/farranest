@@ -205,7 +205,7 @@ func Seed(ctx context.Context, db *sql.DB, st *settings.Service, now time.Time) 
 	}
 	rng := rand.New(rand.NewPCG(42, 7))
 	hb, _ := tx.PrepareContext(ctx, `INSERT INTO heartbeats(monitor_id,t,status,latency,message) VALUES(?,?,?,?,?)`)
-	ru, _ := tx.PrepareContext(ctx, `INSERT INTO rollups(monitor_id,res,t,n,lat_min,lat_avg,lat_max,up_n,degraded_n,down_n,other_n) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
+	ru, _ := tx.PrepareContext(ctx, `INSERT INTO rollups(monitor_id,res,t,n,lat_min,lat_avg,lat_max,up_n,degraded_n,down_n,other_n,maint_n) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
 	defer hb.Close()
 	defer ru.Close()
 
@@ -448,7 +448,7 @@ func seedHistory(ctx context.Context, hb, ru *sql.Stmt, id int64, p profile, typ
 	}{{15 * time.Minute, 30 * 24 * time.Hour}, {time.Hour, 90 * 24 * time.Hour}} {
 		per := int(r.res / time.Minute)
 		for t := now.Add(-r.span).Truncate(r.res); t.Before(now.Truncate(r.res)); t = t.Add(r.res) {
-			var up, deg, down, other int
+			var up, deg, down, other, maint int
 			var sum, mn, mx float64
 			mn = math.MaxFloat64
 			for k := 0; k < per; k += max(1, per/15) {
@@ -460,6 +460,9 @@ func seedHistory(ctx context.Context, hb, ru *sql.Stmt, id int64, p profile, typ
 					deg++
 				case "down":
 					down++
+				case "maintenance":
+					other++
+					maint++
 				default:
 					other++
 				}
@@ -468,7 +471,7 @@ func seedHistory(ctx context.Context, hb, ru *sql.Stmt, id int64, p profile, typ
 				mn, mx = math.Min(mn, l), math.Max(mx, l)
 			}
 			n := up + deg + down + other
-			if _, err := ru.ExecContext(ctx, id, int64(r.res/time.Second), t.UnixMilli(), n, mn, math.Round(sum/float64(n)*10)/10, mx, up, deg, down, other); err != nil {
+			if _, err := ru.ExecContext(ctx, id, int64(r.res/time.Second), t.UnixMilli(), n, mn, math.Round(sum/float64(n)*10)/10, mx, up, deg, down, other, maint); err != nil {
 				return err
 			}
 		}

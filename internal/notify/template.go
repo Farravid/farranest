@@ -242,22 +242,23 @@ func escapeMarkdown(s string) string {
 type Templates struct{ Title, Body string }
 
 // apply renders n's title and message with tpl. A template that fails at send
-// time falls back to the default text, so a notice is never lost to it.
+// time or comes out empty (services refuse an empty message) falls back to the
+// default text, so a notice is never lost to it.
 func (tpl Templates) apply(n Notification) (Notification, error) {
 	data := n.templateData()
 	var errs []error
 	if tpl.Title != "" {
-		if s, err := Render(tpl.Title, data, maxTitle); err == nil {
-			n.Title = s
-		} else {
+		if s, err := Render(tpl.Title, data, maxTitle); err != nil {
 			errs = append(errs, err)
+		} else if strings.TrimSpace(s) != "" {
+			n.Title = s
 		}
 	}
 	if tpl.Body != "" {
-		if s, err := Render(tpl.Body, data, maxBody); err == nil {
-			n.Message, n.bodyTemplated = s, true
-		} else {
+		if s, err := Render(tpl.Body, data, maxBody); err != nil {
 			errs = append(errs, err)
+		} else if strings.TrimSpace(s) != "" {
+			n.Message, n.bodyTemplated = s, true
 		}
 	}
 	return n, errors.Join(errs...)

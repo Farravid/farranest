@@ -58,7 +58,7 @@ A template can use `if`, `else`, `with`, comparisons (`eq`, `ne`, `lt`...), `and
 
 Names and messages come from your services. Farranest removes control characters and text-direction marks from them before the template runs, so a container name cannot start a fake new line. On a channel that renders Markdown or HTML, pass them through `md` or `html`.
 
-A template that fails while sending (it names a field that does not exist, for instance) does not lose the notice: Farranest sends the default text and logs the error. The webhook has no templates, because its body is JSON for programs.
+A template that fails while sending (it names a field that does not exist, for instance) or comes out empty does not lose the notice: Farranest sends the default text, and logs the error if there was one. The webhook has no templates, because its body is JSON for programs.
 
 ## Acknowledge or silence an incident
 

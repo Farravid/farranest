@@ -91,6 +91,12 @@ type SelfCheck struct {
 	mu     sync.Mutex
 	last   time.Time
 	ok     bool
+	// seen is the gateway that has answered a ping: one that never did (many
+	// routers drop them) says nothing of the network when it does not answer.
+	seen string
+	// gateway and ping are replaced by tests.
+	gateway func() net.IP
+	ping    func(ctx context.Context, ip string) netcheck.Outcome
 }
 
 func (s *SelfCheck) OK(ctx context.Context) bool {
@@ -118,12 +124,46 @@ func (s *SelfCheck) probe(ctx context.Context) bool {
 			return true
 		}
 	}
-	gw := DefaultGateway()
-	if gw == nil {
-		return true // nothing to compare against: never hide a real failure
+	gw, o := s.pingGateway(ctx)
+	// Without a gateway to compare against, never hide a real failure.
+	return gw == "" || gw != s.seen || o != netcheck.Fail
+}
+
+// Learn pings the gateway until it has answered once, so that an outage later
+// on can be told apart from a router that ignores pings.
+func (s *SelfCheck) Learn(ctx context.Context) {
+	if s.Target != nil && s.Target() != "" {
+		return
 	}
-	o := netcheck.Ping(ctx, netcheck.Spec{Target: gw.String(), Timeout: 3})
-	return o.Outcome != netcheck.Fail
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.seen != "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	s.pingGateway(ctx)
+}
+
+func (s *SelfCheck) pingGateway(ctx context.Context) (gw string, o netcheck.Outcome) {
+	find, ping := s.gateway, s.ping
+	if find == nil {
+		find = DefaultGateway
+	}
+	if ping == nil {
+		ping = func(ctx context.Context, ip string) netcheck.Outcome {
+			return netcheck.Ping(ctx, netcheck.Spec{Target: ip, Timeout: 3}).Outcome
+		}
+	}
+	ip := find()
+	if ip == nil {
+		return "", ""
+	}
+	gw = ip.String()
+	if o = ping(ctx, gw); o == netcheck.OK {
+		s.seen = gw
+	}
+	return gw, o
 }
 
 // DefaultGateway is the IPv4 default route, nil if there is none.

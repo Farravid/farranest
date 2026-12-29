@@ -10,6 +10,7 @@ var ErrorTexts = map[string]string{
 	"invalid_timeout":         "The timeout must be between 1 and 120 s",
 	"invalid_retries":         "The consecutive failures before alerting must be between 1 and 20",
 	"invalid_retry_interval":  "Retries need at least 5 s",
+	"invalid_grace":           "The grace period must be between 0 s and 24 h",
 	"invalid_expected_status": "The expected codes look like 200-299,301",
 	"self_dependency":         "A service cannot depend on itself",
 	"dependency_cycle":        "That dependency would create a loop",

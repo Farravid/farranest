@@ -368,8 +368,9 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
   (`retryInterval`, doubled, capped at `interval`). Only `retries` consecutive
   failures make it down. A success resets the count.
 - **Farranest's own network.** Before counting a network/DNS failure, the
-  engine checks Farranest's connectivity (resolver and gateway, or
-  `general.selfCheckTarget`). If Farranest is isolated the observation is
+  engine checks Farranest's connectivity: `general.selfCheckTarget` or, without
+  one, a ping to the gateway, which counts only if it has answered before (many
+  routers drop pings). If Farranest is isolated the observation is
   inconclusive and one "Farranest lost the network" notice goes out, not one per
   service.
 - **No false greens.** HTTP recognizes login pages of Authelia, Authentik,

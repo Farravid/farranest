@@ -20,7 +20,7 @@ type History struct {
 	Points     []Point `json:"points"`
 }
 
-func worst(down, degraded, up, other int64) Status {
+func worst(down, degraded, up, maintenance int64) Status {
 	switch {
 	case down > 0:
 		return StatusDown
@@ -28,7 +28,7 @@ func worst(down, degraded, up, other int64) Status {
 		return StatusDegraded
 	case up > 0:
 		return StatusUp
-	case other > 0:
+	case maintenance > 0:
 		return StatusMaintenance
 	}
 	return StatusUnknown
@@ -42,21 +42,21 @@ func LoadHistory(ctx context.Context, db *sql.DB, id int64, rng string, now time
 	switch rng {
 	case "7d":
 		h.Resolution = "15m"
-		q = `SELECT t, lat_avg, lat_min, lat_max, up_n, degraded_n, down_n, other_n FROM rollups WHERE monitor_id=? AND res=900 AND t>=? ORDER BY t`
+		q = `SELECT t, lat_avg, lat_min, lat_max, up_n, degraded_n, down_n, maint_n FROM rollups WHERE monitor_id=? AND res=900 AND t>=? ORDER BY t`
 		args = []any{id, now.Add(-7 * 24 * time.Hour).UnixMilli()}
 	case "30d":
 		h.Resolution = "1h"
-		q = `SELECT t, lat_avg, lat_min, lat_max, up_n, degraded_n, down_n, other_n FROM rollups WHERE monitor_id=? AND res=3600 AND t>=? ORDER BY t`
+		q = `SELECT t, lat_avg, lat_min, lat_max, up_n, degraded_n, down_n, maint_n FROM rollups WHERE monitor_id=? AND res=3600 AND t>=? ORDER BY t`
 		args = []any{id, now.Add(-30 * 24 * time.Hour).UnixMilli()}
 	case "1y":
 		h.Resolution = "1d"
-		q = `SELECT (t/86400000)*86400000 AS b, sum(lat_avg*n)/sum(n), min(lat_min), max(lat_max), sum(up_n), sum(degraded_n), sum(down_n), sum(other_n)
+		q = `SELECT (t/86400000)*86400000 AS b, sum(lat_avg*n)/sum(CASE WHEN lat_avg IS NOT NULL THEN n END), min(lat_min), max(lat_max), sum(up_n), sum(degraded_n), sum(down_n), sum(maint_n)
 			FROM rollups WHERE monitor_id=? AND res=3600 AND t>=? GROUP BY b ORDER BY b`
 		args = []any{id, now.Add(-365 * 24 * time.Hour).UnixMilli()}
 	default:
 		h.Resolution = "5m"
 		q = `SELECT (t/300000)*300000 AS b, avg(latency), min(latency), max(latency),
-			sum(status='up'), sum(status='degraded'), sum(status='down'), sum(status NOT IN ('up','degraded','down'))
+			sum(status='up'), sum(status='degraded'), sum(status='down'), sum(status='maintenance')
 			FROM heartbeats WHERE monitor_id=? AND t>=? GROUP BY b ORDER BY b`
 		args = []any{id, now.Add(-24 * time.Hour).UnixMilli()}
 	}
@@ -69,8 +69,8 @@ func LoadHistory(ctx context.Context, db *sql.DB, id int64, rng string, now time
 	for rows.Next() {
 		var p Point
 		var avg, mn, mx sql.NullFloat64
-		var up, deg, down, other int64
-		if err := rows.Scan(&p.T, &avg, &mn, &mx, &up, &deg, &down, &other); err != nil {
+		var up, deg, down, maint int64
+		if err := rows.Scan(&p.T, &avg, &mn, &mx, &up, &deg, &down, &maint); err != nil {
 			return h, err
 		}
 		if avg.Valid {
@@ -81,7 +81,7 @@ func LoadHistory(ctx context.Context, db *sql.DB, id int64, rng string, now time
 			v := round1(100 * float64(up+deg) / float64(total))
 			p.Up = &v
 		}
-		p.Status = worst(down, deg, up, other)
+		p.Status = worst(down, deg, up, maint)
 		h.Points = append(h.Points, p)
 	}
 	return h, rows.Err()
@@ -329,9 +329,9 @@ func Compact(ctx context.Context, db *sql.DB, now time.Time, catchUp bool) error
 // rollUp writes the buckets of res seconds of the raw checks in [from, to).
 func rollUp(ctx context.Context, db *sql.DB, onConflict string, res, from, to int64) error {
 	width := res * 1000
-	_, err := db.ExecContext(ctx, `INSERT OR `+onConflict+` INTO rollups(monitor_id,res,t,n,lat_min,lat_avg,lat_max,up_n,degraded_n,down_n,other_n)
+	_, err := db.ExecContext(ctx, `INSERT OR `+onConflict+` INTO rollups(monitor_id,res,t,n,lat_min,lat_avg,lat_max,up_n,degraded_n,down_n,other_n,maint_n)
 		SELECT monitor_id, ?, (t/?)*?, count(*), min(latency), avg(latency), max(latency),
-			sum(status='up'), sum(status='degraded'), sum(status='down'), sum(status NOT IN ('up','degraded','down'))
+			sum(status='up'), sum(status='degraded'), sum(status='down'), sum(status NOT IN ('up','degraded','down')), sum(status='maintenance')
 		FROM heartbeats WHERE t>=? AND t<? GROUP BY monitor_id, (t/?)`, res, width, width, from, to, width)
 	return err
 }
@@ -341,6 +341,9 @@ func (e *Engine) compactLoop(ctx context.Context) {
 	defer t.Stop()
 	catchUp := true
 	for {
+		if e.Self != nil {
+			e.Self.Learn(ctx)
+		}
 		if err := Compact(ctx, e.DB, time.Now(), catchUp); err == nil {
 			catchUp = false
 		} else if ctx.Err() == nil {

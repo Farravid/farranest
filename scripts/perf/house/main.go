@@ -291,7 +291,7 @@ func grow(path string) error {
 		id, _ := res.LastInsertId()
 		for _, q := range []string{
 			`INSERT INTO heartbeats(monitor_id,t,status,latency,message) SELECT ?1,t,status,latency,message FROM heartbeats WHERE monitor_id=?2`,
-			`INSERT INTO rollups SELECT ?1,res,t,n,lat_min,lat_avg,lat_max,up_n,degraded_n,down_n,other_n FROM rollups WHERE monitor_id=?2`,
+			`INSERT INTO rollups SELECT ?1,res,t,n,lat_min,lat_avg,lat_max,up_n,degraded_n,down_n,other_n,maint_n FROM rollups WHERE monitor_id=?2`,
 			`INSERT INTO services(name,url,grp,icon,description,monitor_id,ord,created_at)
 				SELECT name||?3,url,grp,icon,description,?1,ord+1000,created_at FROM services WHERE monitor_id=?2`,
 		} {
