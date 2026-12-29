@@ -6,6 +6,7 @@ import {
   CircleSlash,
   Clock,
   Database,
+  History,
   Loader2,
   Maximize2,
   Play,
@@ -13,16 +14,20 @@ import {
   SendHorizontal,
   ShieldAlert,
   Square,
+  Trash2,
   Undo2,
   X,
 } from 'lucide-react'
-import { Fragment, useEffect, useRef, useState, type Dispatch, type FormEvent, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
+import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { api, ApiError } from '../api/client'
-import { useQuery } from '../api/store'
+import { entry, setQueryData, useQuery } from '../api/store'
 import type { AiServerStats, ChatConversation, ChatMessage, ChatStatus, ChatToolCall } from '../api/types'
 import { useI18n, type Key } from '../i18n'
-import { closeChat, setDrawerConversation, takeRequest, useChat, useChatDrawer, useChatStatus, type Chat } from '../lib/chat'
+import { closeChat, setDrawerConversation, showChatList, takeRequest, useChat, useChatDrawer, useChatStatus, type Chat } from '../lib/chat'
 import { BLOCK_ARGS, cardArgs, howItEnded, stoppable, whatToLookAt } from '../lib/chatCard'
+import { drawerState } from '../lib/chatDrawer'
+import { draftCreated, draftOf, draftRefused, withDraft, type Drafts } from '../lib/chatDrafts'
+import { errText } from '../lib/errText'
 import { Link, navigate } from '../lib/router'
 import { listItem } from '../lib/rich'
 import { useSession } from '../session'
@@ -543,7 +548,7 @@ function NowLine({ chat }: { chat: Chat }) {
   )
 }
 
-export function ChatThread({ chat, draft, setDraft }: { chat: Chat; draft: string; setDraft: Dispatch<SetStateAction<string>> }) {
+export function ChatThread({ chat, draft, setDraft }: { chat: Chat; draft: string; setDraft: (text: string) => void }) {
   const { t } = useI18n()
   const status = useChatStatus()
   const box = useRef<HTMLTextAreaElement>(null)
@@ -570,19 +575,17 @@ export function ChatThread({ chat, draft, setDraft }: { chat: Chat; draft: strin
     el.style.height = `${Math.min(el.scrollHeight, 180)}px`
   }, [draft])
 
-  const submit = async (e?: FormEvent) => {
+  const submit = (e?: FormEvent) => {
     e?.preventDefault()
     if (!draft.trim() || !enabled) return
-    const text = draft
     setDraft('')
     stick.current = true
-    const ok = await chat.send(text)
-    if (!ok) setDraft((since) => (since.trim() ? `${text}\n${since}` : text))
+    void chat.send(draft)
   }
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
-      void submit()
+      submit()
     }
   }
 
@@ -678,26 +681,109 @@ export function ChatThread({ chat, draft, setDraft }: { chat: Chat; draft: strin
   )
 }
 
+// ---------- the earlier conversations ----------
+
+function ChatList({ openId, onPick, onDeleted }: { openId: number | null; onPick: (id: number) => void; onDeleted: (id: number) => void }) {
+  const { t, fmt } = useI18n()
+  const { confirm, toast } = useFeedback()
+  const q = useQuery<ChatConversation[]>('/chat/conversations')
+  const box = useRef<HTMLElement>(null)
+
+  const remove = async (c: ChatConversation, title: string) => {
+    const body = t('chat.deleteBody', { title })
+    if (!(await confirm({ title: t('chat.deleteTitle'), body: c.running ? `${body}. ${t('chat.deleteRunning')}` : body, action: t('chat.delete'), danger: true }))) return
+    try {
+      await api.del(`/chat/conversations/${c.id}`)
+    } catch (err) {
+      // 404: it was deleted already, from another page.
+      if (!(err instanceof ApiError && err.status === 404)) return toast({ text: errText(err, t), tone: 'error' })
+    }
+    setQueryData<ChatConversation[]>('/chat/conversations', (entry('/chat/conversations').data as ChatConversation[]).filter((x) => x.id !== c.id))
+    onDeleted(c.id)
+    box.current?.focus() // its button is gone
+  }
+
+  let body: ReactNode
+  if (q.error) body = <ErrorState error={q.error} onRetry={q.reload} />
+  else if (!q.data)
+    body = (
+      <div className="stack" style={{ padding: 'var(--s-4)' }} aria-busy="true">
+        <Skeleton w="60%" />
+        <Skeleton w="80%" />
+        <Skeleton w="40%" />
+      </div>
+    )
+  else if (!q.data.length) body = <EmptyState icon={<History />} title={t('chat.noHistory')} body={t('chat.noHistoryBody')} />
+  else
+    body = (
+      <ul>
+        {q.data.map((c) => {
+          const title = c.title || t('chat.untitled')
+          return (
+            <li key={c.id}>
+              <button type="button" className="chat-list__item" aria-current={c.id === openId || undefined} onClick={() => onPick(c.id)}>
+                <span className="truncate">{title}</span>
+                <span className="faint">
+                  <time dateTime={c.updatedAt}>{fmt.when(c.updatedAt)}</time>
+                  {c.running && (
+                    <>
+                      <Loader2 className="spin" aria-hidden="true" /> {t('chat.writing')}
+                    </>
+                  )}
+                  {c.pending > 0 && <span className="badge badge--accent">{t('chat.pendingN', { n: c.pending })}</span>}
+                </span>
+              </button>
+              <button type="button" className="icon-btn" aria-label={t('chat.deleteOne', { title })} title={t('chat.delete')} onClick={() => void remove(c, title)}>
+                <Trash2 />
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    )
+  return (
+    <section className="chat-list" id="chat-list" ref={box} tabIndex={-1} aria-label={t('chat.history')}>
+      {body}
+    </section>
+  )
+}
+
 // ---------- the drawer ----------
 
 export function ChatDrawer() {
   const { t } = useI18n()
   const d = useChatDrawer()
   const status = useChatStatus()
-  const chat = useChat(d.convId, d.open, (id) => setDrawerConversation(id))
-  const [draft, setDraft] = useState('')
+  const [drafts, setDrafts] = useState<Drafts>({})
+  const chat = useChat(
+    d.convId,
+    d.open && !d.list,
+    (id) => {
+      setDrafts((x) => draftCreated(x, id))
+      setDrawerConversation(id)
+    },
+    (id, text) => setDrafts((x) => draftRefused(x, id, text)),
+  )
+  const draft = draftOf(drafts, d.convId)
+  const setDraft = (text: string, id = d.convId) => setDrafts((x) => withDraft(x, id, text))
   const panel = useRef<HTMLElement>(null)
+  const history = useRef<HTMLButtonElement>(null)
   const opener = useRef<HTMLElement | null>(null)
 
   useEffect(() => {
     if (!d.open) return
     opener.current = document.activeElement as HTMLElement
-    const id = window.setTimeout(() => panel.current?.querySelector<HTMLTextAreaElement>('textarea')?.focus(), 30)
-    return () => {
-      window.clearTimeout(id)
-      opener.current?.focus?.()
-    }
+    return () => opener.current?.focus?.()
   }, [d.open])
+
+  useEffect(() => {
+    if (!d.open) return
+    const id = window.setTimeout(() => {
+      if (!d.list && document.activeElement === history.current) return // the list was closed from its button
+      panel.current?.querySelector<HTMLElement>(d.list ? '.chat-list' : 'textarea')?.focus()
+    }, 30)
+    return () => window.clearTimeout(id)
+  }, [d.open, d.list])
 
   useEffect(() => {
     // Wait for the status: a question sent before it loads would land in the box instead.
@@ -709,14 +795,14 @@ export function ChatDrawer() {
       setDrawerConversation(null)
     }
     if (r.send && status.data.enabled) void chat.send(r.text)
-    else setDraft(r.text)
+    else setDraft(r.text, r.fresh ? null : d.convId)
   }, [d.open, d.request, status.data]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The first time it opens on this page, it goes back to what was under way or has
   // just ended, on this device or on another.
   const looked = useRef(false)
   const began = useRef(false)
-  began.current = chat.convId != null || chat.messages.length > 0
+  began.current = chat.convId != null || chat.messages.length > 0 || draft !== ''
   useEffect(() => {
     if (!d.open || looked.current) return
     looked.current = true
@@ -741,22 +827,38 @@ export function ChatDrawer() {
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation()
-          closeChat()
+          if (d.list) {
+            history.current?.focus()
+            showChatList(false)
+          } else closeChat()
         }
       }}
     >
       <header className="chat-drawer__head">
         <Bot aria-hidden="true" />
         <div style={{ minWidth: 0, flex: 1 }}>
-          <h2 id="chat-drawer-title">{t('chat.title')}</h2>
+          <h2 id="chat-drawer-title">{t(d.list ? 'chat.history' : 'chat.title')}</h2>
           {status.data?.enabled && <AiServerLine fallback={status.data.model} />}
         </div>
         <button
+          ref={history}
+          className="icon-btn"
+          onClick={() => showChatList(!d.list)}
+          aria-expanded={d.list}
+          aria-controls={d.list ? 'chat-list' : undefined}
+          aria-label={t('chat.history')}
+          title={t('chat.history')}
+        >
+          <History />
+        </button>
+        <button
           className="icon-btn"
           onClick={() => {
+            // Already in a new one: start over. From another, what was left written in it waits there.
+            if (d.convId == null && !d.list) setDraft('')
             chat.reset()
             setDrawerConversation(null)
-            setDraft('')
+            showChatList(false)
           }}
           aria-label={t('chat.new')}
           title={t('chat.new')}
@@ -778,7 +880,23 @@ export function ChatDrawer() {
           <X />
         </button>
       </header>
-      <ChatThread chat={chat} draft={draft} setDraft={setDraft} />
+      {d.list ? (
+        <ChatList
+          openId={d.convId}
+          onPick={(id) => {
+            setDrawerConversation(id)
+            showChatList(false)
+          }}
+          onDeleted={(id) => {
+            setDraft('', id)
+            if (drawerState().convId !== id) return
+            chat.reset()
+            setDrawerConversation(null)
+          }}
+        />
+      ) : (
+        <ChatThread chat={chat} draft={draft} setDraft={setDraft} />
+      )}
     </aside>
   )
 }

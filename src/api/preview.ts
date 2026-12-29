@@ -2752,7 +2752,7 @@ const CHAT_TITLES: Record<string, string> = {
 type MockConv = ChatConversation & { messages: ChatMessage[] }
 let chatMsgSeq = 500
 let chatActionSeq = 900
-let chatConvSeq = 3
+let chatConvSeq = 4
 
 const mkCall = (name: string, args: Record<string, unknown>, summary: string, opts: Partial<ChatToolCall> = {}): ChatToolCall => {
   const def = MCP_TOOLS.find((x) => x.name === name)
@@ -2775,7 +2775,24 @@ const mkMsg = (role: ChatMessage['role'], text: string, at: number, tools: ChatT
 const doneAction = (description: string, result: string | null, names: Record<string, string> = {}, why?: string) => ({ id: 0, description, tainted: false, decidedAt: iso(now()) as string | null, result, names, why })
 const containerName = (c: Container) => `${c.name} · ${machines.find((m) => m.id === c.machineId)?.name}`
 
+/** An earlier conversation of one question, asked some time ago. */
+const mkConv = (id: number, ago: number, title: string, text: string, tools: ChatToolCall[]): MockConv => ({
+  id,
+  title,
+  createdAt: iso(now() - ago),
+  updatedAt: iso(now() - ago + 40_000),
+  pending: 0,
+  running: false,
+  messages: [mkMsg('user', title, now() - ago), mkMsg('assistant', text, now() - ago + 30_000, tools)],
+})
+
 const chatConvs: MockConv[] = [
+  mkConv(4, 3 * HOUR, 'Which updates are pending?', 'Several apps have a new version. The ones that only fix errors can go in at any time; read the release notes of the others first, on the **Containers** page.', [
+    mkCall('list_updates', {}, 'Updates with their release notes', { untrusted: true }),
+  ]),
+  mkConv(1, 9 * 24 * HOUR, 'Do all the machines have enough free space for the next few weeks?', 'Yes. No machine is close to its limit, and none has grown enough in the last week to fill up this month.', [
+    mkCall('list_machines', {}, `${machines.length} machines`),
+  ]),
   {
     id: 2,
     title: 'Why is Paperless failing?',
@@ -2830,6 +2847,7 @@ on('GET', '/chat/conversations', () => [...chatConvs].sort((a, b) => b.updatedAt
 on('POST', '/chat/conversations', (_m, b) => {
   const c: MockConv = { id: ++chatConvSeq, title: (b.title ?? '').slice(0, 120), createdAt: iso(now()), updatedAt: iso(now()), pending: 0, running: false, messages: [] }
   chatConvs.push(c)
+  emit('chat', {})
   return convView(c)
 })
 on('GET', '/chat/conversations/{id}', (m) => {
@@ -2847,6 +2865,8 @@ on('PATCH', '/chat/conversations/{id}', (m, b) => {
 })
 on('DELETE', '/chat/conversations/{id}', (m) => {
   const c = findConv(+m[1])
+  const l = liveChats.get(c.id)
+  if (l) l.stopping = true
   chatConvs.splice(chatConvs.indexOf(c), 1)
   emit('chat', {})
   return {}

@@ -73,3 +73,10 @@ expires in 1 h. If the conversation already holds untrusted data, the card says 
 (`chat_messages.page`). Model text is shown as text: no HTML, no auto-links.
 Conversations are per user (not even an admin sees another's), at most 200 per
 user.
+
+**The panel shows one conversation at a time** (`ChatDrawer`), or their list (`DrawerState.list`).
+`useChat` changes conversation in place: what a request under way brings back (its error, its refused text) goes to
+the conversation that made it, not to the one on screen. Drafts are per conversation (`src/lib/chatDrafts.ts`), in
+the memory of the page. With the list in view no answer counts as seen. The list is read again on `chat`
+and on the first event of each turn, which is when a new conversation has its title. Deleting stops
+the turn (`Service.Delete` calls `Stop`, not `stopAll`: an approved command goes on) and removes the rows.

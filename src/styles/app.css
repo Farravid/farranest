@@ -2108,7 +2108,8 @@ mark {
   font-size: var(--text-base);
   font-weight: 500;
 }
-.chat-drawer .chat {
+.chat-drawer .chat,
+.chat-drawer .chat-list {
   flex: 1;
   min-height: 0;
 }
@@ -2127,9 +2128,12 @@ mark {
 .chat-list ul {
   list-style: none;
   margin: 0;
-  padding: 0 var(--s-2) var(--s-2);
+  padding: var(--s-2);
   overflow-y: auto;
   flex: 1;
+}
+.chat-list:focus {
+  outline: none;
 }
 .chat-list li {
   display: flex;
@@ -2137,7 +2141,7 @@ mark {
   gap: 2px;
   border-radius: var(--r-md);
 }
-.chat-list li[aria-current='page'] {
+.chat-list li:has([aria-current]) {
   background: var(--surface-2);
 }
 .chat-list li:hover {
@@ -2149,8 +2153,17 @@ mark {
   display: grid;
   gap: 1px;
   padding: var(--s-2);
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  text-align: left;
+  cursor: pointer;
   color: var(--text);
   font-size: var(--text-sm);
+}
+.chat-list__item svg {
+  width: 14px;
+  height: 14px;
 }
 .chat-list__item .faint {
   font-size: var(--text-xs);

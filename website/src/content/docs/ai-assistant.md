@@ -17,7 +17,9 @@ The assistant opens from its button in the top bar, or from the command palette 
 - It keeps looking for as long as it finds something new, without a fixed number of steps. When it repeats itself, or its time is running out (15 minutes for one message), it stops and answers with what it has. On a connection that costs money, it also does so when one message has used 500,000 tokens, some 20 steps, counting what it used before a card. If the provider does not report tokens, Farranest estimates them from the length of the text.
 - If the model only writes an action in its answer instead of asking for it, it is told to ask for it, and you get a card. If it still does not, the chat tells you that what it wrote was not run.
 - It answers in the language of your last message.
-- Conversations are stored in your Farranest, and each person sees only their own.
+- Conversations are stored in your Farranest, and each person sees only their own. Farranest keeps the latest 200 of each person.
+- The clock button at the top of the panel lists your conversations, the latest first. Choose one to read it and go on writing in it. An answer under way in another conversation continues, and the list shows which ones are still being answered or wait for you to confirm something. What you have written and not sent stays with its conversation until you reload the page.
+- The bin next to a conversation deletes it, after asking you. If it was being answered, the answer is cut. A change that has already begun is finished, and the audit log keeps it. Deleting a conversation undoes nothing.
 - Temperature is 0 for tool use and the agent loop, so decisions repeat.
 
 ## What it changes and what asks first
