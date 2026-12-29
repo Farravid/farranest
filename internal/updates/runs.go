@@ -1343,6 +1343,8 @@ func (x *exec) verify(ctx context.Context) bool {
 	if x.quietUntil.Before(end.Add(5 * time.Minute)) {
 		x.maintenance(ctx, win)
 	}
+	// One with a long interval would not look at the new version in time.
+	x.checkMonitors(ctx)
 	for {
 		over := !x.m.now().Before(end)
 		reason := x.problem(ctx)

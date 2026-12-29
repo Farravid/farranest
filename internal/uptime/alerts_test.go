@@ -548,3 +548,34 @@ func TestRealStatusInsideAWindow(t *testing.T) {
 		}
 	})
 }
+
+// A check by hand that fails is confirmed at the pace of the retries, also
+// when the monitor looks once an hour. Pressing it several times is no faster.
+func TestCheckNowIsConfirmedBeforeTheInterval(t *testing.T) {
+	inHouse(t, func(h *house) {
+		id := h.add(Config{Name: "app", Interval: 3600, RetryInterval: 20, Retries: 3}).ID
+		h.wait(time.Minute)
+		h.set(OutcomeFail, "app")
+		h.mu.Lock()
+		h.probes = nil
+		h.mu.Unlock()
+		for range 3 {
+			if _, err := h.CheckNow(context.Background(), id); err != nil {
+				t.Fatal(err)
+			}
+			h.wait(time.Second)
+		}
+		h.wait(30 * time.Second)
+		if st, _ := h.RealStatus(id); st != StatusUp {
+			t.Fatalf("%s after two failures", st)
+		}
+		h.wait(5 * time.Minute)
+		h.want("minutes after the check", "Down: app")
+		h.mu.Lock()
+		n := len(h.probes)
+		h.mu.Unlock()
+		if n != 5 {
+			t.Errorf("%d checks, want 3 by hand and 2 retries", n)
+		}
+	})
+}

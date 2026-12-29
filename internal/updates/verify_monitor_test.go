@@ -35,7 +35,19 @@ func (d *fakeDoer) all() []string {
 	return slices.Clone(d.calls)
 }
 
-const closeWindow = "DELETE /api/v1/maintenance/9"
+const (
+	closeWindow = "DELETE /api/v1/maintenance/9"
+	checkApp    = "POST /api/v1/monitors/4/check"
+)
+
+func (d *fakeDoer) count(call string) (n int) {
+	for _, c := range d.all() {
+		if c == call {
+			n++
+		}
+	}
+	return n
+}
 
 // An app that takes a while to start is not undone, and its monitor stays
 // quiet while Farranest waits for it.
@@ -49,7 +61,7 @@ func TestVerifyWaitsForASlowApp(t *testing.T) {
 			closedEarly.Add(1)
 		}
 		// Down until Farranest asks for a new check at the end.
-		if ready.Load() && slices.Contains(d.all(), "POST /api/v1/monitors/4/check") {
+		if ready.Load() && d.count(checkApp) > 1 {
 			looks.Add(1)
 			return "up"
 		}
@@ -93,6 +105,24 @@ func TestVerifyUndoesWhenTheMonitorStaysDown(t *testing.T) {
 	}
 }
 
+// A monitor that looks once an hour still says what it saw before the update.
+func TestVerifyChecksAMonitorWithALongInterval(t *testing.T) {
+	w := newWorld()
+	var d *fakeDoer
+	var ready atomic.Bool
+	m, doer, id := monitored(t, w, func() string {
+		if ready.Load() && d.count(checkApp) > 0 {
+			return "down"
+		}
+		return "up"
+	})
+	d = doer
+	ready.Store(true)
+	if run := waitRun(t, m, id); run.State != RReverted {
+		t.Fatalf("%s: the broken version stays", run.State)
+	}
+}
+
 // What doesn't come back by waiting is undone at once.
 func TestVerifyUndoesAnUnhealthyContainerAtOnce(t *testing.T) {
 	w := newWorld()
@@ -128,7 +158,7 @@ func TestResumedVerifyKeepsQuiet(t *testing.T) {
 	for !m.Idle() {
 		time.Sleep(time.Millisecond)
 	}
-	want := []string{"POST /api/v1/maintenance", "DELETE /api/v1/maintenance/5", closeWindow}
+	want := []string{"POST /api/v1/maintenance", "DELETE /api/v1/maintenance/5", checkApp, closeWindow}
 	if got := d.all(); !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}

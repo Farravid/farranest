@@ -100,6 +100,8 @@ type runner struct {
 	// closeSeen: already woken for the window that closed (its check may not
 	// have been able to tell, and has its own pace to look again).
 	closeSeen bool
+	// nextCheck: when the loop looks again.
+	nextCheck time.Time
 }
 
 type Engine struct {
@@ -269,6 +271,7 @@ func (e *Engine) loop(ctx context.Context, id int64, wake chan struct{}) {
 		return
 	}
 	first := spread(r.cfg)
+	r.nextCheck = time.Now().Add(first)
 	e.mu.Unlock()
 	t := time.NewTimer(first)
 	defer t.Stop()
@@ -290,7 +293,30 @@ func (e *Engine) loop(ctx context.Context, id int64, wake chan struct{}) {
 			}
 		}
 		t.Reset(next)
+		e.mu.Lock()
+		r.nextCheck = time.Now().Add(next)
+		e.mu.Unlock()
 	}
+}
+
+// checkAgainIn brings the loop's next check forward to d from now, so a
+// failure seen by hand is confirmed at the pace of the retries and not at the
+// interval's. The second leaves alone a loop that shared the same check.
+func (e *Engine) checkAgainIn(r *runner, d time.Duration) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	at := time.Now().Add(d)
+	if r.wake == nil || !r.nextCheck.After(at.Add(time.Second)) {
+		return
+	}
+	r.nextCheck = at
+	time.AfterFunc(d, func() {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if r.nextCheck.Equal(at) {
+			e.wakeLocked(r)
+		}
+	})
 }
 
 // spread is a random delay, so that many monitors don't check at once.
@@ -1859,6 +1885,9 @@ func (e *Engine) CheckNow(ctx context.Context, id int64) (Heartbeat, error) {
 	c, err := e.check(ctx, r, cfg, true)
 	if err != nil { // it joined a scheduled check that was canceled
 		c, err = e.check(ctx, r, cfg, true)
+	}
+	if c.next > 0 {
+		e.checkAgainIn(r, c.next)
 	}
 	return c.hb, err
 }

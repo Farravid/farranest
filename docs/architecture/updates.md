@@ -163,7 +163,9 @@ on request (409 `self`): the updater proxy would receive its own stop order.
    time, checked every 5 min). Up to 3 updates at once, from different compose
    projects; within a project one at a time; a network provider alone.
 6. **Verify** for `verifySeconds` (default 10 min). A container that stops,
-   disappears or is `unhealthy` fails at once. Its monitor counts only at the
+   disappears or is `unhealthy` fails at once. Its monitor is checked at the
+   start, whatever its interval (`Engine.CheckNow` confirms a failure at the pace
+   of the retries), and counts only at the
    end, after one more check, because an app may take minutes to start: the
    maintenance window stays open until then, and `Engine.RealStatus` reads the
    status under it. If the monitor is still down when the window closes, its
