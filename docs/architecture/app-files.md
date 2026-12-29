@@ -33,7 +33,10 @@ hub keeps where each change stands (`internal/appedit`, table `app_edits`).
    network, or restarts the container when the file is the app's own.
 4. **Check.** The container runs without restarting, its healthcheck passes and so do its monitors.
    If not, `edit.restore` puts the file back, the
-   app is brought up again and that is checked too.
+   app is brought up again and that is checked too. The monitors are recorded, and the restarts forgotten, only
+   when it holds: nothing says "recovered" halfway. A file that is back while the app still fails is `reverted`, with
+   a message that says so; `revert_failed` is only a file that could not be put back. Of a change by the pilot
+   (actor `system`), the pilot sends the notice.
 5. **Undo** from the audit log or the chat, unless someone changed the file later. `edit.end`, repeated until
    the machine answers and when the hub starts, tells the agent that a change has ended, and it keeps the copy for 30 days more.
 
@@ -44,3 +47,4 @@ The status is saved before each step. A hub that stops halfway goes on from ther
 being written is put back, what was being checked is checked. If the machine doesn't answer, it keeps trying.
 
 With nobody there, the vigilante's proposal is a `config.edit` action of the pilot, always waiting for a person.
+If the alert is still open at the pilot's later check, `undoEdit` puts the file back through the audit log's undo.

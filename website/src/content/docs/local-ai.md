@@ -91,7 +91,7 @@ When something waits for you, the notice on your phone opens it. You sign in and
 
 ## When a fix does not work, and how to undo
 
-After the watchdog acts, the monitor of the incident must pass three checks in a row, over at least two minutes. Farranest makes that check, not the model. If it fails, Farranest undoes what can be undone and the watchdog may try something else, three times at most per incident. After three automatic actions in a row that fix nothing, it stops acting and only proposes.
+After the watchdog acts, the monitor of the incident must pass three checks in a row, over at least two minutes. Farranest makes that check, not the model. If it fails, Farranest undoes what can be undone and the watchdog may try one different action: two attempts at most per incident. After three automatic actions in a row that fix nothing, it stops acting and only proposes.
 
 | What was done | How it goes back |
 |---|---|
