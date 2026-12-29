@@ -16,7 +16,7 @@ import (
 )
 
 // Route is one chat operation; cmd/farranest registers them as person-only API
-// routes (ARCHITECTURE.md, «Chat», API).
+// routes (docs/architecture/chat.md).
 type Route struct {
 	Method, Path, Summary, OperationID string
 	Request, Response                  string

@@ -17,7 +17,7 @@ import (
 	"github.com/farravid/farranest/internal/vigilante"
 )
 
-// Self-healing loop (ARCHITECTURE.md): an agent's fix
+// Self-healing loop (docs/architecture/remediation.md): an agent's fix
 // attempt carries X-Farranest-Incident; after the verification window Farranest checks
 // whether the incident closed and, if not, tells the person.
 

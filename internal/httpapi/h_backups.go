@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Backups and system packages (ARCHITECTURE.md).
+// Backups and system packages (docs/architecture/jobs-and-tasks.md).
 
 func (s *Server) backupRoutes() []Route {
 	return []Route{

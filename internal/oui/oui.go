@@ -1,6 +1,6 @@
 // Package oui finds a device's maker from its MAC address with the IEEE
 // registries (MA-L, MA-M, MA-S) bundled in the binary. It never queries
-// anything outside (ARCHITECTURE.md, «Network scanner»).
+// anything outside (docs/architecture/network-scanner.md).
 package oui
 
 import (

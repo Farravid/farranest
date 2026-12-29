@@ -76,7 +76,7 @@ type StepResult struct {
 	Message   string     `json:"message"`
 }
 
-// Run is one execution (ARCHITECTURE.md, «Runbooks»).
+// Run is one execution (docs/architecture/remediation.md).
 type Run struct {
 	ID          int64        `json:"id"`
 	RunbookID   string       `json:"runbookId"`

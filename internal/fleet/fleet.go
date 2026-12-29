@@ -1,5 +1,5 @@
 // Package fleet is the hub side of phase 2: machines and their agents,
-// metrics, thresholds, containers and systemd units (ARCHITECTURE.md, "Machines and farranest-agent").
+// metrics, thresholds, containers and systemd units (docs/architecture/machines.md).
 package fleet
 
 import (
@@ -287,7 +287,7 @@ func (f *Fleet) load(ctx context.Context) error {
 // --- power semantics ---
 
 // RawStatus decides a machine's state from what the agent last did
-// (ARCHITECTURE.md, "Off is not down"):
+// (docs/architecture/machines.md):
 //   - talking: up
 //   - said goodbye (shutdown, suspend, service stop): off, never an outage
 //   - silent for 3 intervals: off when intermittent, down when always
@@ -493,7 +493,7 @@ type Series struct {
 	Mem []float64 `json:"mem"`
 }
 
-// Machine is the API view (ARCHITECTURE.md, "API de la fase 2").
+// Machine is the API view (docs/architecture/machines.md).
 type Machine struct {
 	ID            int64      `json:"id"`
 	Name          string     `json:"name"`

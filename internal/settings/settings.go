@@ -43,7 +43,7 @@ type Weather struct {
 }
 
 // AI is Settings › AI: the switch for all of it, and the named connections
-// the agents choose from (ARCHITECTURE.md, «Conexiones de IA»).
+// the agents choose from (docs/architecture/ai.md).
 type AI struct {
 	Enabled bool     `json:"enabled"`
 	Default string   `json:"default"` // id of the connection every agent uses unless it chose another
@@ -341,7 +341,7 @@ type ReleaseNotesConf struct {
 	GitHubToken string `json:"githubToken,omitempty"` // sealed
 }
 
-// Updates is phase 5 (ARCHITECTURE.md, "Phase 5: Updates"). Off by
+// Updates is phase 5 (docs/architecture/updates.md). Off by
 // default: checking registries is an outbound connection a person turns on.
 type Updates struct {
 	Enabled              bool             `json:"enabled"`
@@ -428,7 +428,7 @@ type Setup struct {
 	Completed bool `json:"completed"`
 }
 
-// Pilot is the autopilot's policy (ARCHITECTURE.md, "Phase 8: Autopilot").
+// Pilot is the autopilot's policy (docs/architecture/autopilot.md).
 // Only a person changes it, from the web.
 type Pilot struct {
 	Paused          bool              `json:"paused"`

@@ -1,6 +1,6 @@
 // Package caller is who is acting: a person, an API key or Farranest itself. The
 // HTTP layer, MCP and runbooks share it so every path checks the same scopes
-// and writes the same audit actor (ARCHITECTURE.md, single-door principle).
+// and writes the same audit actor (docs/architecture/api.md).
 package caller
 
 import (

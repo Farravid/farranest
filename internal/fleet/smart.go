@@ -17,7 +17,7 @@ import (
 
 // Disk health (SMART). The agent reads its disks every 30 min; the hub keeps
 // the last reading of each one and a year of history, and one "smart"
-// monitor per disk judges it (ARCHITECTURE.md, "Disk health").
+// monitor per disk judges it (docs/architecture/machines.md).
 const (
 	// SmartStale: an older reading tells nothing about now (a disk asleep is
 	// not read, an agent may be down): the monitor is inconclusive.

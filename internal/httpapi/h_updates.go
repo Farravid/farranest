@@ -21,7 +21,7 @@ import (
 	"github.com/farravid/farranest/internal/updates"
 )
 
-// Phase 5: container updates (ARCHITECTURE.md).
+// Phase 5: container updates (docs/architecture/updates.md).
 func (s *Server) updatesRoutes() []Route {
 	const tag = "Updates"
 	return []Route{

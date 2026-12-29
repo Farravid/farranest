@@ -92,7 +92,7 @@ func (n notesGate) Notes(ctx context.Context, src, tag string) (*upd.ReleaseNote
 	return n.f.Notes(ctx, src, tag)
 }
 
-// newUpdates wires phase 5 (ARCHITECTURE.md, "Phase 5: Updates").
+// newUpdates wires phase 5 (docs/architecture/updates.md).
 func newUpdates(ctx context.Context, d deps) *updates.Manager {
 	set := d.set
 	m := &updates.Manager{

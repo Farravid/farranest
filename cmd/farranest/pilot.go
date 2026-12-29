@@ -17,7 +17,7 @@ import (
 	"github.com/farravid/farranest/internal/settings"
 )
 
-// newPilot wires phase 8 (ARCHITECTURE.md, phase 8, the autopilot).
+// newPilot wires phase 8 (docs/architecture/autopilot.md).
 func newPilot(ctx context.Context, d deps) *pilot.Pilot {
 	set := d.set
 	p := &pilot.Pilot{DB: d.st.DB, Doer: d.doer, ReadOnly: d.cfg.ReadOnly, Review: d.rev, HandsOff: d.marks, Audit: d.audit, Log: d.log,

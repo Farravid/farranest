@@ -16,7 +16,7 @@ import (
 	"github.com/farravid/farranest/internal/upd"
 )
 
-// The update agent (ARCHITECTURE.md, "Update agent"): a specialised
+// The update agent (docs/architecture/updates.md): a specialised
 // agent looks at before and after an update, at what may break and what broke.
 // Farranest gathers the
 // facts and the agent only judges them: it has no tools, so release notes or

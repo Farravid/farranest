@@ -13,7 +13,7 @@ import (
 )
 
 // A person acting through the in-panel chat keeps their own scopes and the
-// audit says it came from the chat (ARCHITECTURE.md).
+// audit says it came from the chat (docs/architecture/chat.md).
 func TestChatViaActorAndPersonOnlyCSRF(t *testing.T) {
 	var seen caller.Caller
 	c := newServerWith(t, func(ctx context.Context, s *Server) {

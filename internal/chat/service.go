@@ -1,3 +1,5 @@
+// Package chat is the chat of the panel: the turns, the tools they run as the
+// person, and the search for a local AI server (docs/architecture/chat.md).
 package chat
 
 import (
@@ -113,7 +115,7 @@ func (s *Service) publish(userID int64) {
 	}
 }
 
-// --- API shapes (ARCHITECTURE.md, «Chat», API) ---
+// --- API shapes (docs/architecture/chat.md) ---
 
 type Conversation struct {
 	ID        int64     `json:"id"`

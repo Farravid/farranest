@@ -14,8 +14,8 @@ import (
 	"github.com/farravid/farranest/internal/own"
 )
 
-// Class is how freely an assistant may use a tool (ARCHITECTURE.md, «Action
-// classes»). API keys don't go by it: their permissions and the approvals do.
+// Class is how freely an assistant may use a tool (docs/architecture/mcp.md). API keys
+// don't go by it: their permissions and the approvals do.
 type Class string
 
 const (

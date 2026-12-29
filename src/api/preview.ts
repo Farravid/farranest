@@ -2729,7 +2729,7 @@ on('GET', '/widgets/updates', () => {
 })
 
 // ---------- phase 6: assistant (scripted from the mock's own data) ----------
-// Same contract as the Go server (ARCHITECTURE.md, “Phase 6”): read-only tools
+// Same contract as the Go server (docs/architecture/chat.md): read-only tools
 // run at once; anything that changes something stops at a confirmation card
 // written by Farranest. The "model" here is a few rules over this file's data.
 

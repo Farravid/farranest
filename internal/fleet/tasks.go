@@ -17,7 +17,7 @@ import (
 	"github.com/farravid/farranest/internal/audit"
 )
 
-// Farranest's own tasks (ARCHITECTURE.md, "Tasks"): a bash script that systemd
+// Farranest's own tasks (docs/architecture/jobs-and-tasks.md): a bash script that systemd
 // runs as root on a schedule, defined here and applied by the machine's agent
 // (tasks.apply). Every saved definition is kept as a version, so a change can
 // be undone. The agent checks everything again; these checks only give a

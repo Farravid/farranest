@@ -1,5 +1,5 @@
-// Package upd holds the types the phase-5 pieces share (ARCHITECTURE.md,
-// "Phase 5: Updates"): image references, update strategies and the
+// Package upd holds the types the phase-5 pieces share (docs/architecture/updates.md):
+// image references, update strategies and the
 // interfaces of the registry client, release-notes assessment, GitOps and
 // in-place updates. The orchestrator (internal/updates) only sees these.
 package upd
@@ -383,7 +383,7 @@ type Snapshot struct {
 	Dir     string   `json:"dir,omitempty"` // on the machine
 }
 
-// --- Phase 6: the update assistant (ARCHITECTURE.md, "Update assistant") ---
+// --- Phase 6: the update assistant (docs/architecture/updates.md) ---
 
 // Masked replaces a secret value wherever the AI or the person would see it.
 const Masked = redact.Masked

@@ -1,5 +1,5 @@
 // Package agentloop is the one loop of a model with tools: the chat and every
-// AI agent run on it (ARCHITECTURE.md, "The agent loop"). It asks the model, has
+// AI agent run on it (docs/architecture/ai.md). It asks the model, has
 // its Host run the tools it calls, and goes on while that brings something new.
 // It knows nothing of who may do what: running a call, or leaving it to a person
 // or the pilot, is the Host's.

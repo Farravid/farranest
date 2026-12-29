@@ -19,7 +19,7 @@ import (
 	"github.com/farravid/farranest/internal/settings"
 )
 
-// The connections of Settings › AI (ARCHITECTURE.md):
+// The connections of Settings › AI (docs/architecture/ai.md):
 // named AI servers the agents choose from. Only a person's session writes
 // them, so an API key never sets, changes or carries a key; a key can
 // only ask that an agent use another one (PUT /agents/{id}, approved by a

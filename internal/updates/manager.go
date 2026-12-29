@@ -480,7 +480,7 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 	sameTag := cand.Tag == ref.Tag
 	if sameTag && it.Source == "gitops" {
 		// Same tag, new digest: the compose in git doesn't change, so it is
-		// applied in place (ARCHITECTURE.md, "Where an update is applied").
+		// applied in place (docs/architecture/updates.md).
 		// A host compose still goes through compose: pull + up keeps it the truth.
 		it.Source = "inplace"
 	}

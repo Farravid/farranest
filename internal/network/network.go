@@ -1,6 +1,6 @@
 // Package network is the hub side of phase 4: the farranest-scanner link, the
 // device inventory built from its sweeps, and unknown-device alerts
-// (ARCHITECTURE.md, «Network scanner»). The scanner itself is cmd/farranest-scanner.
+// (docs/architecture/network-scanner.md). The scanner itself is cmd/farranest-scanner.
 package network
 
 import (
@@ -61,7 +61,7 @@ func (s *Service) now() time.Time {
 	return time.Now()
 }
 
-// Device is the API view (ARCHITECTURE.md, «Dispositivos en el hub»).
+// Device is the API view (docs/architecture/network-scanner.md).
 type Device struct {
 	MAC      string   `json:"mac"`
 	IP       string   `json:"ip"`

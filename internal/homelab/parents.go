@@ -35,7 +35,7 @@ func monitorOf(n Node) int64 {
 
 // parents turns fact dependencies between monitored nodes into Disponibilidad
 // dependencies (one alert when the database falls), only for monitors that
-// have none, and never from a deduction (ARCHITECTURE.md, «Homelab facts»).
+// have none, and never from a deduction (docs/architecture/homelab-map.md).
 func (s *Service) parents(ctx context.Context, g *Graph, f Facts) {
 	if s.Doer == nil {
 		return

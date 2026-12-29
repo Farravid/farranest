@@ -1,5 +1,5 @@
-// Package updates keeps containers up to date (ARCHITECTURE.md, "Phase 5:
-// Updates"): it checks registries, decides what may be applied alone,
+// Package updates keeps containers up to date (docs/architecture/updates.md): it
+// checks registries, decides what may be applied alone,
 // applies through GitOps (a commit or PR in a git repo) or in place, verifies,
 // and reverts on failure. It only sees the interfaces in internal/upd.
 package updates

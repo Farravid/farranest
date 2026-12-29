@@ -24,7 +24,7 @@ import (
 	"github.com/farravid/farranest/internal/settings"
 )
 
-// The AI agents' profiles (ARCHITECTURE.md): what each
+// The AI agents' profiles (docs/architecture/ai.md): what each
 // agent does, its modes, its model, its autonomy, its criteria and what it
 // did lately. A person's session changes them directly; an API key (an
 // outside agent, or Farranest's own through MCP) asks, and a person approves,

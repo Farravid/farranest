@@ -1,5 +1,5 @@
-// Package agentproto is the hub ↔ farranest-agent channel (ARCHITECTURE.md,
-// "Hub ↔ agent channel"): a signed X25519 handshake with pinned ed25519
+// Package agentproto is the hub ↔ farranest-agent channel
+// (docs/architecture/agent-channel.md): a signed X25519 handshake with pinned ed25519
 // identities, HKDF-SHA256 session keys and ChaCha20-Poly1305 frames with a
 // strict counter, so a replayed, reordered or altered frame ends the session.
 package agentproto

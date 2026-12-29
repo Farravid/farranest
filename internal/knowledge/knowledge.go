@@ -1,6 +1,6 @@
 // Package knowledge is what the assistants can look up: Farranest's own
 // documentation, the skills that come with it and the ones a person writes
-// (ARCHITECTURE.md, "Knowledge"). A skill guides and grants nothing: what an
+// (docs/architecture/knowledge.md). A skill guides and grants nothing: what an
 // assistant may do is decided by internal/mcp/class.go.
 package knowledge
 

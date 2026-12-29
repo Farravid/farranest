@@ -59,7 +59,7 @@ func TestRandomAndMalformed(t *testing.T) {
 	}
 }
 
-// Keeps the promise in ARCHITECTURE.md: the table stays a few MB.
+// Keeps the promise in docs/architecture/network-scanner.md: the table stays a few MB.
 func TestMemory(t *testing.T) {
 	Len()
 	size := len(text)

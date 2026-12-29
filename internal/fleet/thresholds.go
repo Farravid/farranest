@@ -19,7 +19,7 @@ import (
 	"github.com/farravid/farranest/internal/uptime"
 )
 
-// Template is a threshold Farranest creates on its own (ARCHITECTURE.md, "Umbrales").
+// Template is a threshold Farranest creates on its own (docs/architecture/machines.md).
 type Template struct {
 	Metric   string
 	Above    float64

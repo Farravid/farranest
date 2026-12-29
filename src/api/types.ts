@@ -1,4 +1,4 @@
-// Mirrors the contract in ARCHITECTURE.md ("API HTTP (v1)").
+// Mirrors the contract in docs/architecture/api.md ("API HTTP (v1)").
 export type Status = 'up' | 'degraded' | 'down' | 'unknown' | 'maintenance' | 'paused' | 'off' | 'pending' | 'retired'
 export type Role = 'admin' | 'viewer'
 export const SCOPES = ['read', 'logs', 'restart', 'update', 'destructive', 'admin'] as const
@@ -418,7 +418,7 @@ export interface ApiErrorBody {
   retryAfter?: number
 }
 
-// ---------- Phase 2: machines and containers (ARCHITECTURE.md, «Machines and farranest-agent») ----------
+// ---------- Phase 2: machines and containers (docs/architecture/machines.md) ----------
 export type MachineStatus = 'up' | 'off' | 'down' | 'degraded' | 'pending'
 export type Power = 'always' | 'intermittent'
 
@@ -733,7 +733,7 @@ export interface Enrollment {
   commands: { linux: string; windows: string; compose: string }
 }
 
-// ---------- Phase 3: API, MCP, runbooks, approvals (ARCHITECTURE.md, «API») ----------
+// ---------- Phase 3: API, MCP, runbooks, approvals (docs/architecture/api.md) ----------
 export interface OpenApiOperation {
   operationId?: string
   summary?: string
@@ -799,7 +799,7 @@ export interface Approval {
   result: string | null
 }
 
-// ---------- Phase 4: network devices (ARCHITECTURE.md, «Network scanner») ----------
+// ---------- Phase 4: network devices (docs/architecture/network-scanner.md) ----------
 export interface DeviceIp {
   ip: string
   firstSeen: string
@@ -998,7 +998,7 @@ export interface DeviceTimeline {
   events: { at: string; kind: 'away' | 'back' | 'ip'; ip: string; prevIp: string }[]
 }
 
-// ---------- Phase 5: updates (ARCHITECTURE.md, «Container updates») ----------
+// ---------- Phase 5: updates (docs/architecture/updates.md) ----------
 export type UpdateChange = 'digest' | 'patch' | 'minor' | 'major' | 'other'
 export type UpdateState =
   | 'up_to_date'
@@ -1157,7 +1157,7 @@ export interface UpdatesWidget {
   items: UpdateItem[]
 }
 
-// ---------- Phase 6: chat with AI (ARCHITECTURE.md, «Chat») ----------
+// ---------- Phase 6: chat with AI (docs/architecture/chat.md) ----------
 
 export interface ChatStatus {
   enabled: boolean

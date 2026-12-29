@@ -27,7 +27,7 @@ import (
 //
 // With tasks.enabled the agent can make root run any script it writes:
 // that is the point of the feature, and why it is off by default and
-// needs install.sh --tasks (ARCHITECTURE.md, "Farranest tasks").
+// needs install.sh --tasks (docs/architecture/jobs-and-tasks.md).
 
 // TasksDir holds each task's script, its applied definition and its units.
 const TasksDir = "/etc/farranest/tasks"

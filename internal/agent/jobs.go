@@ -39,8 +39,7 @@ const JobsMaxRuns = 400
 
 // Jobs reads what the machine's backups and automatic updates did without
 // touching them: systemd timers and their journal, the Proxmox VE and Proxmox
-// Backup Server task logs, and the PBS datastores (ARCHITECTURE.md,
-// "Backups and packages").
+// Backup Server task logs, and the PBS datastores (docs/architecture/jobs-and-tasks.md).
 type Jobs struct {
 	Cfg *Config
 	// Timers lists the systemd timers with their service (D-Bus on Linux).

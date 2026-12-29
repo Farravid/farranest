@@ -1,5 +1,5 @@
 // Package agent is farranest-agent: it measures one machine and answers a closed
-// set of commands from the hub (ARCHITECTURE.md, "farranest-agent").
+// set of commands from the hub (docs/architecture/agent-channel.md).
 package agent
 
 import (

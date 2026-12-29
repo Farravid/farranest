@@ -1,6 +1,6 @@
 // Package releasenotes fetches the release notes of a version from GitHub or
 // Gitea-compatible hosts (Codeberg included), given the repo URL an image declares in its
-// org.opencontainers.image.source label (ARCHITECTURE.md, «Container updates»).
+// org.opencontainers.image.source label (docs/architecture/updates.md).
 //
 // All traffic goes through the injected *http.Client, which the hub builds
 // from the outbound registry (proxy and air-gap apply). The notes body is

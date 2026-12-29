@@ -12,7 +12,7 @@ import (
 	"github.com/farravid/farranest/internal/upd"
 )
 
-// Defaults for inferred strategies (ARCHITECTURE.md, «Estrategias»).
+// Defaults for inferred strategies (docs/architecture/updates.md).
 const (
 	DefaultAuto       = "patch"
 	DefaultMinAgeDays = 3

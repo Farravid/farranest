@@ -16,7 +16,7 @@ import (
 	"github.com/farravid/farranest/internal/fleet"
 )
 
-// Farranest's own tasks (ARCHITECTURE.md). What runs as root on a
+// Farranest's own tasks (docs/architecture/jobs-and-tasks.md). What runs as root on a
 // machine (creating a task, changing its script, restoring a version,
 // deleting it) waits for a person when an API key asks; schedule, title and
 // on/off don't.

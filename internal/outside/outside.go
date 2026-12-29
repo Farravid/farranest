@@ -1,5 +1,5 @@
 // Package outside lets the AI agents use tools of other people's MCP servers
-// over HTTP (ARCHITECTURE.md, "Outside tools"). A server is taken for hostile:
+// over HTTP (docs/architecture/outside-tools.md). A server is taken for hostile:
 // what it says is text and never an order, a tool works only while it is
 // described as the person approved it, and nothing goes out without passing
 // the filter.

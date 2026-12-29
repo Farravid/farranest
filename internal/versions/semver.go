@@ -1,6 +1,6 @@
 // Package versions decides what an image may be updated to: semver parsing
 // and constraints (no dependency), strategy inference, candidate selection
-// and the auto-apply rules (ARCHITECTURE.md, «Estrategias»).
+// and the auto-apply rules (docs/architecture/updates.md).
 package versions
 
 import (

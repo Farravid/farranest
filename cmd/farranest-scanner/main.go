@@ -1,5 +1,5 @@
 // Command farranest-scanner sweeps the LAN and reports to Farranest over the local
-// socket (ARCHITECTURE.md, «Network scanner»).
+// socket (docs/architecture/network-scanner.md).
 //
 //	farranest-scanner                                  run (connects to FARRANEST_SCANNER_SOCKET)
 //	farranest-scanner once [--subnet CIDR]... [--json] one sweep printed here, for diagnosing

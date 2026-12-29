@@ -22,7 +22,7 @@ import (
 )
 
 // Destructive requests made with an API key wait here for a person
-// (ARCHITECTURE.md, "Destructive actions requested by a key").
+// (docs/architecture/api.md).
 
 const approvalTTL = 24 * time.Hour
 

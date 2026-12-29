@@ -1,6 +1,6 @@
 // Package scanner is farranest-scanner: ARP and ping sweeps of the LAN, names by
 // mDNS, NetBIOS and reverse DNS, vendors from the bundled OUI database
-// (ARCHITECTURE.md, «Network scanner»). It has no Docker, no database and no
+// (docs/architecture/network-scanner.md). It has no Docker, no database and no
 // command to run anything: it only reports what it sees to the hub.
 package scanner
 
