@@ -411,6 +411,9 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 	}
 	prev := r.state
 	env := e.envLocked(r, obs.At)
+	if r.cfg.Type == "push" && obs.Kind != "push_missing" {
+		env.ParentSuspect = false // the job says it once: nothing would check it again
+	}
 	if r.cfg.loadMetric() && (obs.Outcome == OutcomeFail || obs.Outcome == OutcomeDegraded) && !prev.Status.Bad() {
 		since := obs.At // the gap that counts is from the last incident to where this failure began
 		if prev.FailCount > 0 && !prev.FailSince.IsZero() {
@@ -467,7 +470,7 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 		}
 	}
 	if prev.Status.Bad() && st.Status == StatusUp {
-		e.releaseChildrenLocked(r, obs.At)
+		e.releaseChildrenLocked(r, prev.Status, obs.At)
 	}
 	if (obs.Outcome == OutcomeFail || obs.Outcome == OutcomeDegraded) && (st.FailCount > 0 || st.Status != prev.Status) {
 		e.wakeContainersLocked(r)
@@ -542,9 +545,9 @@ func (e *Engine) saveStateLocked(r *runner) {
 
 // releaseChildrenLocked runs when parent recovers: the monitors it was
 // silencing are checked again before announceReleased tells of them.
-func (e *Engine) releaseChildrenLocked(parent *runner, at time.Time) {
+func (e *Engine) releaseChildrenLocked(parent *runner, was Status, at time.Time) {
 	for _, k := range e.childrenLocked(parent.cfg.ID) {
-		if k.cfg.ArchivedAt != nil || k.state.SuppressedBy != parent.cfg.ID {
+		if k.cfg.ArchivedAt != nil || k.state.SuppressedBy != parent.cfg.ID || was != StatusDown && !k.state.ReleasedAt.IsZero() {
 			continue
 		}
 		k.state = Release(k.state, at, e.envLocked(k, at))
@@ -578,6 +581,8 @@ func (e *Engine) announceReleased(now time.Time) {
 		case s.InMaintenance || env.HostOff != 0 || env.RetiredParent != 0:
 			// Its next check settles it.
 		case env.ParentSuspect && now.Sub(s.ReleasedAt) < parentSuspectWait:
+		case r.cfg.Type == "push" && !now.Before(pushDeadline(s.LastPush, s.PushFrom, time.Duration(r.cfg.Interval)*time.Second, time.Duration(r.cfg.Grace)*time.Second)) &&
+			now.Sub(s.ReleasedAt) < min(time.Duration(r.cfg.Interval+r.cfg.Grace)*time.Second, parentSuspectWait):
 		case s.StillBad || r.cfg.Type == "push": // nobody can check a push monitor: its job's last word stands
 			still[s.SuppressedBy] = append(still[s.SuppressedBy], r)
 		}
@@ -1105,6 +1110,9 @@ func pushWait(old *runner, cfg Config, st State, now time.Time) State {
 	case cfg.Type != "push":
 	case old != nil && old.cfg.Inactive() == cfg.Inactive() && old.cfg.Type == cfg.Type && old.cfg.Target == cfg.Target:
 		st.LastPush, st.PushFrom = old.state.LastPush, old.state.PushFrom
+		if cfg.Interval+cfg.Grace < old.cfg.Interval+old.cfg.Grace {
+			st.PushFrom = now
+		}
 	default:
 		st.PushFrom = now
 	}

@@ -447,12 +447,21 @@ func settleFlapping(s State, p Policy, env Env, now time.Time, eff []Effect) (St
 	if now.Sub(last) < p.FlapWindow {
 		return s, eff
 	}
+	told := s.FlapNotified || s.Notified.Bad()
 	s.Flapping, s.FlapNotified, s.Transitions = false, false, nil
 	s.Notified = s.Status
 	if p.Notify && !env.InMaintenance && s.SuppressedBy == 0 {
 		eff = append(eff, Effect{Kind: EffectNotify, Notify: NotifyStable, Status: s.Status})
 	} else if s.Status.Bad() {
-		s.Notified = StatusUnknown // still owed: it goes out when the window closes or the parent is back
+		// Still owed: it goes out when the window closes or the parent is back.
+		// After a notice of the outage, so is its recovery: the other bad status.
+		s.Notified = StatusUnknown
+		if told {
+			s.Notified = StatusDegraded
+			if s.Status == StatusDegraded {
+				s.Notified = StatusDown
+			}
+		}
 	}
 	return s, eff
 }
