@@ -148,7 +148,7 @@ func TestHeuristicSummaryTranslates(t *testing.T) {
 
 // A long text is not cut in the middle of a letter.
 func TestLongTextsAreCutOnLetters(t *testing.T) {
-	long := func(n int) string { return strings.Repeat("a", n-1) + "óó" }
+	long := func(n int) string { return strings.Repeat("a", n-1) + "ßß" }
 	a, err := parseAnswer(fmt.Sprintf(`{"summary":%q,"risk":"low","breaking":[%q],"migrations":[],"newEnv":[]}`, long(800), long(200)))
 	if err != nil {
 		t.Fatal(err)
