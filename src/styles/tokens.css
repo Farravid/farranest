@@ -88,7 +88,6 @@
   --text-h2: 1.0625rem;
   --text-lg: 1.25rem;
   --text-xl: 1.75rem;
-  --text-2xl: 1.75rem;
 
   --s-1: 4px;
   --s-2: 8px;
@@ -114,10 +113,8 @@
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --dur-1: 120ms;
   --dur-2: 200ms;
-  --dur-3: 320ms;
 
   --sidebar-w: 232px;
   --page-max: 1600px;
   --topbar-h: 56px;
-  --chat-w: 400px;
 }

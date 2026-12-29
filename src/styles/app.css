@@ -667,8 +667,6 @@ a.ov-map__name:hover {
   background: transparent;
 }
 
-
-
 .svc-icon {
   display: grid;
   place-items: center;
@@ -798,17 +796,6 @@ a.ov-map__name:hover {
   background: var(--surface);
   overflow: hidden;
 }
-.list__head {
-  display: grid;
-  grid-template-columns: var(--cols);
-  gap: var(--s-4);
-  padding: var(--s-2) var(--s-4);
-  font-size: var(--text-xs);
-  color: var(--text-3);
-  font-weight: 500;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-sunken);
-}
 .mrow {
   --cols: minmax(0, 1.6fr) minmax(180px, 1.4fr) 112px 72px 32px;
   display: grid;
@@ -820,7 +807,6 @@ a.ov-map__name:hover {
   border-top: 1px solid var(--line);
   position: relative;
 }
-.list__head + .mrow,
 .mrow:first-child {
   border-top: 0;
 }
@@ -833,44 +819,9 @@ a.ov-map__name:hover {
   gap: var(--s-3);
   min-width: 0;
 }
-.mrow__name {
-  font-weight: 500;
-  color: inherit;
-  text-decoration: none;
-}
-.mrow__name::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-}
-.mrow__meta {
-  font-size: var(--text-sm);
-  color: var(--text-3);
-}
-.mrow__latency {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  font-size: var(--text-sm);
-  color: var(--text-2);
-}
-.mrow__pct {
-  text-align: right;
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
-}
-.mrow__menu {
-  position: relative;
-  z-index: 2;
-}
 @media (max-width: 959px) {
   .mrow {
     --cols: minmax(0, 1fr) 72px 32px;
-  }
-  /* Hide the cells, not only what is inside: an empty cell would take a column. */
-  .mrow__bar,
-  .mrow__latency {
-    display: none;
   }
 }
 .toolbar__end {
@@ -893,95 +844,6 @@ a.ov-map__name:hover {
   }
 }
 
-/* Groups (an app, a machine): a header row that opens its monitors. */
-.mrow__toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--s-3);
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.mrow__toggle::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-}
-.mrow__toggle:focus-visible {
-  outline: none;
-}
-.mrow__toggle:focus-visible::after {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-.mrow__gname {
-  display: block;
-  font-weight: 500;
-}
-.mrow__toggle .mrow__meta {
-  display: block;
-}
-.mrow__end {
-  display: grid;
-  place-items: center;
-  color: var(--text-3);
-}
-.mrow__chev {
-  width: 16px;
-  height: 16px;
-  transition: transform var(--dur-1) var(--ease-out);
-}
-.mrow--group:has([aria-expanded='true']) .mrow__chev {
-  transform: rotate(90deg);
-}
-.gdots {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding: 0 2px;
-}
-/* A member's dot sits under its group's name. */
-.mrow--member .mrow__main {
-  padding-left: 20px;
-}
-.mrow--member {
-  background: var(--bg-sunken);
-}
-.mrow--member:hover {
-  background: var(--surface-2);
-}
-.list__section {
-  display: flex;
-  align-items: center;
-  min-height: 40px;
-  padding: var(--s-2) var(--s-4);
-  border-top: 1px solid var(--line);
-  background: var(--bg-sunken);
-  font-size: var(--text-sm);
-}
-.list__head + .list__section {
-  border-top: 0;
-}
-.list__section-name {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  min-width: 0;
-}
-.list__section-name a {
-  color: var(--text);
-  font-weight: 500;
-  text-decoration: none;
-}
-.list__section-name a:hover {
-  text-decoration: underline;
-}
 .hbar {
   display: flex;
   align-items: stretch;
@@ -1033,17 +895,6 @@ a.ov-map__name:hover {
 @media (max-width: 1079px) {
   .detail-grid {
     grid-template-columns: minmax(0, 1fr);
-  }
-}
-.kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--s-2);
-  margin-bottom: var(--s-4);
-}
-@media (max-width: 639px) {
-  .kpis {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 .kv {
@@ -1500,31 +1351,6 @@ a.ov-map__name:hover {
 
 /* ---------- overlays ---------- */
 /* ---------- machines ---------- */
-.machine-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: var(--s-4);
-}
-@media (max-width: 639px) {
-  .machine-grid {
-    grid-template-columns: 1fr;
-  }
-}
-.machine-card {
-  display: block;
-  color: inherit;
-  text-decoration: none;
-  transition: border-color var(--dur-1) var(--ease-out);
-}
-.machine-card:hover {
-  border-color: var(--line-strong);
-}
-.machine-card[data-status='off'] {
-  background: var(--bg-sunken);
-}
-.machine-card[data-status='down'] {
-  border-color: color-mix(in oklch, var(--down) 45%, var(--line));
-}
 .chart-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -1648,62 +1474,6 @@ mark {
   .diag .kv dd {
     margin-bottom: var(--s-2);
   }
-}
-
-/* ---------- network ---------- */
-.drow {
-  --cols: 16px minmax(0, 1.6fr) 130px minmax(0, 1.1fr) 120px;
-  display: grid;
-  grid-template-columns: var(--cols);
-  align-items: center;
-  gap: var(--s-3);
-  min-height: 52px;
-  padding: var(--s-2) var(--s-4);
-  border-top: 1px solid var(--line);
-  position: relative;
-}
-.list__head + .drow,
-.drow:first-child {
-  border-top: 0;
-}
-.drow:hover {
-  background: var(--surface-2);
-}
-.drow .mrow__name::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-}
-@media (max-width: 959px) {
-  .drow {
-    --cols: 16px minmax(0, 1fr) 120px;
-  }
-  .drow .col-mac,
-  .drow .col-seen {
-    display: none;
-  }
-}
-@media (max-width: 639px) {
-  .drow {
-    --cols: 16px minmax(0, 1fr) auto;
-    gap: var(--s-2);
-  }
-  .drow__ip {
-    font-size: var(--text-sm);
-  }
-}
-.widget-device {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  padding: var(--s-2) 0;
-  color: inherit;
-  text-decoration: none;
-  border-top: 1px solid var(--line);
-  font-size: var(--text-sm);
-}
-.widget-device:hover {
-  color: var(--accent);
 }
 
 /* ---------- updates ---------- */
@@ -2430,30 +2200,7 @@ mark {
   align-items: flex-end;
 }
 
-.nav__count--paused {
-  display: inline-grid;
-  place-items: center;
-  color: var(--maint);
-}
-
 /* archived monitors and services */
-.list__note {
-  margin: 0;
-  padding: var(--s-2) var(--s-4);
-  font-size: var(--text-sm);
-  background: var(--bg-sunken);
-  border-bottom: 1px solid var(--line);
-}
-.list__note + .mrow {
-  border-top: 0;
-}
-.mrow.mrow--archived {
-  --cols: minmax(0, 1fr) auto auto;
-}
-.mrow--archived .btn {
-  position: relative;
-  z-index: 2;
-}
 .archived-banner svg {
   color: var(--maint);
 }
@@ -2561,8 +2308,7 @@ mark {
 }
 
 /* ---------- backups (Copias) and system packages ---------- */
-.jrow,
-.srow {
+.jrow {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(200px, 1.3fr) 150px;
   align-items: center;
@@ -2579,12 +2325,10 @@ mark {
   padding: var(--s-3) var(--s-4);
   border-top: 1px solid var(--line);
 }
-.jlist > :first-child,
-.list__head + .srow {
+.jlist > :first-child {
   border-top: 0;
 }
-.jrow:hover,
-.srow:not(.srow--head):hover {
+.jrow:hover {
   background: var(--surface-2);
 }
 .jrow__main {
@@ -2615,8 +2359,7 @@ mark {
   margin-top: 2px;
   overflow-wrap: anywhere;
 }
-.jrow[data-status='down'] .jrow__line,
-.srow[data-status='down'] .jrow__line {
+.jrow[data-status='down'] .jrow__line {
   color: var(--down);
 }
 .jrow__last {
@@ -2696,27 +2439,6 @@ mark {
   stroke: var(--text-3);
   stroke-width: 1.5;
 }
-
-.srow {
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.1fr);
-}
-.srow--head {
-  min-height: 0;
-  padding-top: var(--s-2);
-  padding-bottom: var(--s-2);
-}
-.srow__cell {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  min-width: 0;
-  font-size: var(--text-sm);
-}
-.srow__cell .faint {
-  font-size: var(--text-xs);
-  max-width: 100%;
-}
 .srow__job {
   display: flex;
   align-items: center;
@@ -2783,12 +2505,6 @@ mark {
   .jrow .rstrip-wrap {
     grid-column: 1 / -1;
     grid-row: 2;
-  }
-  .srow {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-  .srow--head {
-    display: none;
   }
   .hrow > summary {
     grid-template-columns: minmax(0, 1fr) auto;
