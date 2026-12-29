@@ -562,6 +562,43 @@ func TestGoneContainersLeaveTheStore(t *testing.T) {
 	}
 }
 
+// The «Update?» of a container that was deleted could be neither approved nor
+// rejected. If the container comes back, it is asked again.
+func TestGoneContainersLeaveNoQuestion(t *testing.T) {
+	w := newWorld()
+	tg := gitTarget("1:app", "acme/app:1.2.3")
+	w.add(tg)
+	w.tags["acme/app"] = []string{"1.2.3", "2.0.0"} // nothing goes alone meanwhile
+	m, _ := setup(t, w, nil)
+	m.DefaultAuto = "major"
+	m.Notes, m.Assessor = fakeNotes{}, notesAI{} // 2.0.0 without notes waits for a person
+	m.Review = review.New(m.DB, events.NewHub())
+	ctx := context.Background()
+	open := func() int {
+		items, err := m.Review.List(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(items)
+	}
+	m.Check(ctx)
+	if open() != 1 {
+		t.Fatalf("open questions before: %d", open())
+	}
+	w.mu.Lock()
+	delete(w.targets, "1:app")
+	w.mu.Unlock()
+	m.Check(ctx)
+	if open() != 0 {
+		t.Fatalf("the question of a gone container is still open")
+	}
+	w.add(tg)
+	m.Check(ctx)
+	if open() != 1 {
+		t.Fatalf("the container is back and nobody is asked")
+	}
+}
+
 // FARRANEST_UPDATES_AUTO is the floor for containers carried over from WUD too
 // (everything alone except majors); a farranest.update.auto label
 // and a person's policy still win.

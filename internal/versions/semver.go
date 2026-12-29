@@ -67,6 +67,24 @@ func Parse(tag string) (Version, bool) {
 	return v, true
 }
 
+// parsePrefixed also reads a version behind a word (cpu-1.10.1, release-2024-07).
+// Versions with different prefixes are different builds: not comparable.
+func parsePrefixed(tag string) (prefix string, v Version, ok bool) {
+	if v, ok = Parse(tag); ok {
+		return "", v, true
+	}
+	i := strings.IndexAny(tag, "0123456789")
+	if i <= 0 {
+		return "", Version{}, false
+	}
+	if tag[i-1] == 'v' {
+		i--
+	}
+	v, ok = Parse(tag[i:])
+	v.Raw = tag
+	return tag[:i], v, ok
+}
+
 var digitsRe = regexp.MustCompile(`\d+`)
 
 func (v *Version) setSuffix(s string) {

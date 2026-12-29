@@ -256,6 +256,7 @@ func (m *Manager) Check(ctx context.Context) {
 	for _, id := range gone {
 		m.DB.ExecContext(ctx, `DELETE FROM update_items WHERE container_id=?`, id)
 	}
+	m.withdrawGone(ctx, seen)
 	m.publish("update", map[string]any{"checked": true})
 	if set.Enabled && !m.airgapped() {
 		m.autoApply(ctx, targets)
@@ -1252,6 +1253,32 @@ func (m *Manager) syncReview(ctx context.Context, it *Item) {
 		review.NewAction("update", map[string]string{"containerId": it.ContainerID, "tag": to, "digest": digest}))
 	m.DB.ExecContext(ctx, `INSERT INTO update_policies(container_id,review_id,review_tag) VALUES(?,?,?) ON CONFLICT(container_id) DO UPDATE SET review_id=excluded.review_id, review_tag=excluded.review_tag`, it.ContainerID, id, tag)
 	m.publish("review", map[string]any{"updates": it.ContainerID})
+}
+
+// withdrawGone closes the «Update?» of containers that no longer exist: Apply
+// and Skip can't find them, so nobody could answer it. The policy forgets the
+// question, or a container that comes back would not be asked about again.
+func (m *Manager) withdrawGone(ctx context.Context, seen map[string]bool) {
+	if m.Review == nil {
+		return
+	}
+	rows, err := m.DB.QueryContext(ctx, `SELECT id, resource_id FROM review_items WHERE kind='approval' AND resource='update' AND state='open'`)
+	if err != nil {
+		return
+	}
+	gone := map[int64]string{}
+	for rows.Next() {
+		var rid int64
+		var id string
+		if rows.Scan(&rid, &id) == nil && !seen[id] {
+			gone[rid] = id
+		}
+	}
+	rows.Close()
+	for rid, id := range gone {
+		m.Review.Withdraw(ctx, rid)
+		m.DB.ExecContext(ctx, `UPDATE update_policies SET review_id=NULL, review_tag='' WHERE container_id=?`, id)
+	}
 }
 
 // RegisterReview wires approve/reject of "Update X?" items: approve

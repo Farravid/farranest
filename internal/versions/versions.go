@@ -460,33 +460,20 @@ func Select(current upd.ImageRef, s upd.Strategy, tags []string) []string {
 		if err != nil {
 			return nil
 		}
-		cur, curOK := Parse(current.Tag)
+		// Only versions are compared, never text: by text, 1.9 goes after
+		// 1.10, and the «update» was a downgrade.
+		prefix, cur, ok := parsePrefixed(current.Tag)
+		if !ok {
+			return nil
+		}
 		var newer []Version
-		var plain []string
 		for _, t := range tags {
-			if t == current.Tag || !re.MatchString(t) {
-				continue
-			}
-			// A version is only compared with versions: one stray tag
-			// («lts-alpine») ordered by text put «9.0» above «10.0».
-			if v, ok := Parse(t); ok && curOK {
-				if v.Family == cur.Family && Compare(v, cur) > 0 {
-					newer = append(newer, v)
-				}
-			}
-			plain = append(plain, t)
-		}
-		if curOK {
-			return sortDesc(newer)
-		}
-		sort.Sort(sort.Reverse(sort.StringSlice(plain)))
-		var out []string
-		for _, t := range plain {
-			if t > current.Tag {
-				out = append(out, t)
+			p, v, ok := parsePrefixed(t)
+			if ok && p == prefix && v.Family == cur.Family && re.MatchString(t) && Compare(v, cur) > 0 {
+				newer = append(newer, v)
 			}
 		}
-		return out
+		return sortDesc(newer)
 	}
 	return nil
 }

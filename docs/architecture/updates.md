@@ -116,6 +116,9 @@ on request (409 `self`): the updater proxy would receive its own stop order.
   else → `pinned` with the reason. Labels `farranest.update.strategy`,
   `.constraint`, `.pattern`, `.auto`, `.min-age` override inference; what a
   person sets in the web overrides labels.
+- **`pattern` order**: tags are compared as versions, also behind a word
+  (`cpu-1.10.1`), and only with the same prefix and suffix. A tag without a
+  version number has no order, so it is never offered another.
 - **What WUD labels mean**: `wud.tag.include` becomes a `pattern` (keeping the
   tag's shape, not its upper bound, except for databases),
   `wud.trigger.include` decides auto-apply, `wud.watch=false` is `pinned`.
