@@ -1,6 +1,7 @@
 package pilot
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/appedit"
+	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/discovery"
 	"github.com/farravid/farranest/internal/handsoff"
 	"github.com/farravid/farranest/internal/pilotgate"
@@ -43,7 +45,7 @@ func builtins() []*Handler {
 			VerifyAfter: verifyFirst, Verify: verifyRunbook},
 		{ID: pilotgate.ConfigEdit, Title: "Change the configuration of an app",
 			Description: "When a wrong setting causes an alert, prepares the change of its compose file or configuration for a person to approve. If the app does not work with it, the file goes back as it was.",
-			Locked:      "a change of configuration waits for a person", Once: true, Reversible: true, Apply: applyEdit,
+			Locked:      "a change of configuration waits for a person", Once: true, Reversible: true, Apply: applyEdit, Undo: undoEdit,
 			VerifyAfter: verifyFirst, Verify: verifyRunbook},
 		{ID: pilotgate.CommandRun, Title: "Run a command on a machine",
 			Description: "When only a command fixes an alert, leaves it prepared for an administrator to read and approve in Farranest. It runs once, on a machine whose agent allows commands, and it can't be undone.",
@@ -748,10 +750,16 @@ func applyRunbook(ctx context.Context, p *Pilot, a *Action) (any, string, error)
 	return in, fmt.Sprintf("/runbooks/runs/%d", run.ID), nil
 }
 
-// editParams is a change the vigilante prepared. The audit log undoes it.
+// editParams is a change the vigilante prepared.
 type editParams struct {
 	runbookParams
 	Edit appedit.Input `json:"edit"`
+}
+
+// editMemo is a change that was made: its entry in the audit log undoes it.
+type editMemo struct {
+	runbookParams
+	AuditID int64 `json:"auditId,omitempty"`
 }
 
 func applyEdit(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
@@ -762,10 +770,36 @@ func applyEdit(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
 	h := in.headers(a)
 	delete(h, "Idempotency-Key")
 	h["X-Farranest-Pilot-Action"] = strconv.FormatInt(a.ID, 10)
-	if err := p.call(ctx, []string{"admin"}, "POST", "/api/v1/containers/"+esc(in.ContainerID)+"/files/content", in.Edit, h, nil); err != nil {
+	var e appedit.Edit
+	if err := p.call(ctx, []string{"admin"}, "POST", "/api/v1/containers/"+esc(in.ContainerID)+"/files/content", in.Edit, h, &e); err != nil {
+		var ae *apiError
+		if errors.As(err, &ae) && ae.Status == 409 {
+			return nil, "", errors.New(ae.Msg) // how the change ended, in words for a person
+		}
 		return nil, "", err
 	}
-	return in.runbookParams, "", nil
+	memo := editMemo{runbookParams: in.runbookParams, AuditID: e.AuditID}
+	if e.Status == appedit.Proposed {
+		memo.AuditID = 0 // a pull request: a person merges it or closes it
+	}
+	return memo, "", nil
+}
+
+// undoEdit puts the file back as the button of the audit log does: with the
+// app's check, and never over what someone changed later.
+func undoEdit(ctx context.Context, p *Pilot, a *Action) error {
+	var in editMemo
+	if !a.memo(&in) || in.AuditID == 0 || p.Audit == nil {
+		return ErrNotUndoable
+	}
+	err := p.Audit.Undo(ctx, in.AuditID, cmp.Or(audit.UndoneBy(ctx), Actor))
+	if errors.Is(err, audit.ErrNotUndoable) {
+		if by := p.Audit.WhoUndid(ctx, in.AuditID); by == Actor || by == appedit.System {
+			return nil // its own check had put it back already
+		}
+		return errBack
+	}
+	return err
 }
 
 func verifyRunbook(ctx context.Context, p *Pilot, a *Action) (bool, string, error) {
