@@ -126,8 +126,8 @@ func (p *Pilot) wait(ctx context.Context, a *Action, note string) {
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 1 {
-		was, _ := p.look(ctx, a.request())
-		p.remember(ctx, a.ID, was)
+		was, err := p.look(ctx, a.request())
+		p.remember(ctx, a.ID, was, err)
 		p.ask(ctx, a.ID, a.request(), note)
 		p.publish(map[string]any{"id": a.ID})
 	}

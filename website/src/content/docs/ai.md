@@ -211,7 +211,7 @@ When nothing fixes it, the incident keeps the case in writing: what the watchdog
 
 An action lasts as long as its alert. If the alert closes first, what was waiting for you is dropped, and a late *Approve* tells you that nothing was done. An action that several alerts asked for stays while one of them is open. If the alert opens again, the watchdog looks at it again, three times at most, and then leaves it to you in writing. During a maintenance window nothing runs without you: an automatic action waits, and goes ahead at the end if the alert is still open.
 
-When an action waits for you, the notice on your phone opens it with one tap. You sign in as usual and decide there: the link approves nothing by itself. The approval is for what the watchdog saw. If somebody restarted, updated or edited it in the meantime, the approval expires, nothing is done and Farranest tells you.
+When an action waits for you, the notice on your phone opens it with one tap. You sign in as usual and decide there: the link approves nothing by itself. The approval is for what the watchdog saw. If somebody restarted, updated or edited it in the meantime, the approval expires, nothing is done and Farranest tells you. If Farranest could not read its state when it prepared the action, your first *Approve* does nothing except read it, and Farranest asks you to look at how it is and approve again.
 
 What you undo or reject is not proposed again. A restart, a remedy or a start is left out of that incident only. Going back from an update and correcting a monitor are left out for that same change, also in later incidents.
 
