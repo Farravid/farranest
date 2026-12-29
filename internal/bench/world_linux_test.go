@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -192,7 +193,7 @@ func newWorld(t *testing.T, s *Scene, conn llm.Conn, autopilot string) *world {
 		w.ports[n], err = out("podman", "port", w.house, s.port(n))
 		w.must(err)
 	}
-	if !eventually(30*time.Second, func() bool { _, err := w.tryPod("version"); return err == nil }) {
+	if !eventually(60*time.Second, func() bool { _, err := w.tryPod("version"); return err == nil }) {
 		logs, _ := out("podman", "logs", w.house)
 		t.Fatalf("the homelab's podman does not answer: %s", logs)
 	}
@@ -252,33 +253,51 @@ func (w *world) hub(bin string, conn llm.Conn, autopilot string) {
 		defer l.Close()
 		return l.Addr().String()
 	}
-	addr, sock := port(), "unix://"+w.dir+"/share/podman/podman.sock"
-	log, err := os.Create(filepath.Join(w.dir, "hub.log"))
-	w.must(err)
-	defer log.Close()
-	c := exec.Command(filepath.Join(bin, "farranest"))
-	c.Stdout, c.Stderr = log, log
-	// Out of reach of Ctrl-C, for atEnd to close everything in order.
-	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	c.Env = append(os.Environ(), "FARRANEST_ADDR="+addr, "FARRANEST_STATUS_ADDR="+port(), "FARRANEST_DATA_DIR="+w.dir+"/data",
-		"FARRANEST_SECRET_KEY="+rand.Text()+rand.Text(), "FARRANEST_DOCKER_HOST="+sock, "FARRANEST_DOCKER_OPS_HOST="+sock,
-		"FARRANEST_DOCKER_PRUNE_HOST=", "FARRANEST_DOCKER_UPDATER_HOST=", "FARRANEST_AGENT_SOCKET="+w.dir+"/share/farranest/agent.sock",
-		"FARRANEST_SCANNER_SOCKET="+w.dir+"/share/farranest/scanner.sock", "FARRANEST_ARCHIFY_SOCKET="+w.dir+"/share/farranest/archify.sock",
-		"FARRANEST_COOKIE_SECURE=false", "FARRANEST_HOSTNAME=atlas")
-	w.must(c.Start())
-	w.must(os.WriteFile(filepath.Join(w.dir, "hub.pid"), []byte(strconv.Itoa(c.Process.Pid)), 0o644))
-	go c.Wait()
-
-	jar, _ := cookiejar.New(nil)
-	w.api, w.http = "http://"+addr+"/api/v1/", &http.Client{Jar: jar, Timeout: longest}
+	sock := "unix://" + w.dir + "/share/podman/podman.sock"
+	w.http = &http.Client{Timeout: longest}
+	w.http.Jar, _ = cookiejar.New(nil)
 	var in struct{ CSRF string }
-	if !eventually(30*time.Second, func() bool {
-		return w.try("POST", "setup/admin", map[string]string{"username": "alex", "password": rand.Text()}, &in) == nil
-	}) {
+	// Farranest binds its ports later: another test's can take one in between.
+	for try := 0; ; try++ {
+		addr := port()
+		w.api = "http://" + addr + "/api/v1/"
+		log, err := os.Create(filepath.Join(w.dir, "hub.log"))
+		w.must(err)
+		c := exec.Command(filepath.Join(bin, "farranest"))
+		c.Stdout, c.Stderr = log, log
+		// Out of reach of Ctrl-C, for atEnd to close everything in order.
+		c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		c.Env = append(os.Environ(), "FARRANEST_ADDR="+addr, "FARRANEST_STATUS_ADDR="+port(), "FARRANEST_DATA_DIR="+w.dir+"/data",
+			"FARRANEST_SECRET_KEY="+rand.Text()+rand.Text(), "FARRANEST_DOCKER_HOST="+sock, "FARRANEST_DOCKER_OPS_HOST="+sock,
+			"FARRANEST_DOCKER_PRUNE_HOST=", "FARRANEST_DOCKER_UPDATER_HOST=", "FARRANEST_AGENT_SOCKET="+w.dir+"/share/farranest/agent.sock",
+			"FARRANEST_SCANNER_SOCKET="+w.dir+"/share/farranest/scanner.sock", "FARRANEST_ARCHIFY_SOCKET="+w.dir+"/share/farranest/archify.sock",
+			"FARRANEST_COOKIE_SECURE=false", "FARRANEST_HOSTNAME=atlas")
+		w.must(c.Start())
+		log.Close()
+		w.must(os.WriteFile(filepath.Join(w.dir, "hub.pid"), []byte(strconv.Itoa(c.Process.Pid)), 0o644))
+		var gone atomic.Bool
+		go func() { c.Wait(); gone.Store(true) }()
+
+		up := false
+		eventually(60*time.Second, func() bool {
+			// Gone first: whoever took its port could answer.
+			if gone.Load() {
+				return true
+			}
+			up = w.try("POST", "setup/admin", map[string]string{"username": "alex", "password": rand.Text()}, &in) == nil
+			return up
+		})
+		if up {
+			break
+		}
 		b, _ := os.ReadFile(log.Name())
-		w.t.Fatalf("Farranest does not start: %s", b)
+		if try == 2 || !gone.Load() || !strings.Contains(string(b), "address already in use") {
+			w.t.Fatalf("Farranest does not start: %s", b)
+		}
+		w.must(os.RemoveAll(filepath.Join(w.dir, "data")))
 	}
 	w.csrf = in.CSRF
+	var err error
 	w.db, err = store.Open(filepath.Join(w.dir, "data"))
 	w.must(err)
 	w.t.Cleanup(func() { w.db.Close() })
