@@ -1230,20 +1230,6 @@ a.ov-map__name:hover {
   max-width: min(280px, calc(100vw - 16px));
   white-space: normal;
 }
-.spark {
-  display: block;
-  overflow: visible;
-}
-.spark path {
-  fill: none;
-  stroke: var(--text-3);
-  stroke-width: 1.25;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-.spark[data-tone='accent'] path {
-  stroke: var(--accent);
-}
 
 /* events / audit lists */
 .events {

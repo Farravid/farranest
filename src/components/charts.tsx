@@ -3,22 +3,6 @@ import type { Heartbeat, HistoryPoint, Range, Status } from '../api/types'
 import { useI18n, type Key } from '../i18n'
 import { bucket, domain, gapBreaks, halfStep, ms, nearest, type Sample } from '../lib/timeScale'
 
-export function Sparkline({ values, width = 64, height = 20, tone }: { values: number[]; width?: number; height?: number; tone?: 'accent' }) {
-  if (values.length < 2) return <svg className="spark" width={width} height={height} aria-hidden="true" />
-  const max = Math.max(...values)
-  const min = Math.min(...values)
-  const span = max - min || 1
-  const step = width / (values.length - 1)
-  const d = values
-    .map((v, i) => `${i ? 'L' : 'M'}${(i * step).toFixed(1)},${(height - 1 - ((v - min) / span) * (height - 2)).toFixed(1)}`)
-    .join('')
-  return (
-    <svg className="spark" data-tone={tone} width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-      <path d={d} />
-    </svg>
-  )
-}
-
 function useWidth<T extends HTMLElement>() {
   const ref = useRef<T>(null)
   const [w, setW] = useState(0)
