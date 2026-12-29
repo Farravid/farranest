@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -188,17 +189,25 @@ func ShortErr(err error) string {
 }
 
 // loginPortals are pages that answer 200 for a protected service while the
-// service itself may be dead. Matched on the final host/path and the body.
-var loginPortals = []struct{ name, needle string }{
-	{"Authelia", "authelia"},
-	{"Authentik", "authentik"},
-	{"Cloudflare Access", "cloudflareaccess.com"},
-	{"oauth2-proxy", "oauth2-proxy"},
-	{"oauth2-proxy", "/oauth2/start"},
-	{"Pomerium", "pomerium"},
-	{"Keycloak", "kc-form-login"},
-	{"Tinyauth", "tinyauth"},
+// service itself may be dead. A product name counts in the addresses visited
+// and the page title only: a dashboard or a wiki names it in its links. A mark
+// of the login page itself counts anywhere in the body.
+var loginPortals = []struct {
+	name, needle string
+	inBody       bool
+}{
+	{"Authelia", "authelia", false},
+	{"Authentik", "authentik", false},
+	{"Cloudflare Access", "cloudflareaccess.com", true},
+	{"oauth2-proxy", "oauth2-proxy", false},
+	{"oauth2-proxy", "/oauth2/start", true},
+	{"Pomerium", "pomerium", false},
+	{"Keycloak", "kc-form-login", true},
+	{"Tinyauth", "tinyauth", false},
 }
+
+// Only the first: an inline SVG icon has a <title> of its own.
+var pageTitle = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 
 // detectPortal looks at every address the redirects went through (a portal
 // can send on elsewhere) and at the final body.
@@ -207,9 +216,12 @@ func detectPortal(urls []*url.URL, body []byte) string {
 	for _, u := range urls {
 		b.WriteString(u.String() + "\n")
 	}
-	hay := strings.ToLower(b.String() + string(body))
+	if m := pageTitle.FindSubmatch(body); m != nil {
+		b.Write(m[1])
+	}
+	named, page := strings.ToLower(b.String()), strings.ToLower(string(body))
 	for _, p := range loginPortals {
-		if strings.Contains(hay, p.needle) {
+		if strings.Contains(named, p.needle) || p.inBody && strings.Contains(page, p.needle) {
 			return p.name
 		}
 	}

@@ -25,6 +25,8 @@ func TestDetectPortal(t *testing.T) {
 		{"https://sso.example.com/oauth2/start?rd=x", "", "oauth2-proxy"},
 		{"https://app.example.com/", "<title>Home Assistant</title>", ""},
 		{"https://app.example.com/login", "", ""},
+		{"https://app.example.com/", `<title>Home</title><a href="https://auth.example.com">Authelia</a><svg><title>Authentik</title></svg>`, ""},
+		{"https://app.example.com/", `<form id="kc-form-login">`, "Keycloak"},
 	} {
 		if got := detectPortal(u(c.url), []byte(c.body)); got != c.want {
 			t.Errorf("%s %q: got %q, want %q", c.url, c.body, got, c.want)

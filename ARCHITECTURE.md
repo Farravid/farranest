@@ -374,8 +374,10 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
   service.
 - **No false greens.** HTTP recognizes login pages of Authelia, Authentik,
   Cloudflare Access, oauth2-proxy, Pomerium, Keycloak, Tinyauth and Cosmos,
-  also in intermediate redirects. A 200 with such a page is a failure with an
-  explanation, unless `allowLoginPage` says the login page is the expected
+  also in intermediate redirects. A product name counts in the addresses
+  visited and the page title; only the login page's own marks (and Cloudflare
+  Access's domain) count anywhere in the body, so a page that links to a portal
+  is not one. A 200 with such a page is a failure with an explanation, unless `allowLoginPage` says the login page is the expected
   answer.
 - **Dependencies.** `parentIds`. A child that fails while a parent is down is
   down with `suppressedBy`: the incident is recorded, no notice. When the
