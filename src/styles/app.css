@@ -3613,6 +3613,31 @@ details.fold[open] .fold__icon {
   .ax-table td.ax-name {
     width: 64%;
   }
+  .ax-table--agents td.ax-name {
+    width: auto;
+    max-width: none;
+  }
+  .ax-table--agents td {
+    white-space: normal;
+  }
+  .ax-rules tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 var(--s-3);
+    border-bottom: 1px solid var(--line);
+  }
+  .ax-rules tr:last-child {
+    border-bottom: 0;
+  }
+  .ax-rules td,
+  .ax-rules td[data-align='end'] {
+    width: auto;
+    height: auto;
+    border: 0;
+    white-space: normal;
+  }
   .ax-detail td {
     padding-left: var(--s-3);
   }
