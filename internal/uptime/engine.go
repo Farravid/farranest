@@ -88,7 +88,6 @@ type runner struct {
 	cfg       Config
 	state     State
 	pushToken string
-	lastPush  time.Time
 	created   time.Time
 	cancel    context.CancelFunc
 	wake      chan struct{}
@@ -194,10 +193,13 @@ func scanRunner(rows interface{ Scan(...any) error }) (*runner, error) {
 	r.cfg.ID = id
 	r.cfg.ApplyDefaults()
 	json.Unmarshal([]byte(stateJSON), &r.state)
-	// A push monitor that was up got its last push at its last check: a
-	// restart must not count the wait from when the monitor was created.
-	if r.cfg.Type == "push" && r.state.Status == StatusUp {
-		r.lastPush = r.state.LastCheck
+	if r.cfg.Type == "push" && r.state.PushFrom.IsZero() {
+		// Saved before the wait was kept: one that was up got its last push at
+		// its last check.
+		r.state.PushFrom = r.created
+		if r.state.Status == StatusUp {
+			r.state.LastPush = r.state.LastCheck
+		}
 	}
 	if r.state.Status == "" {
 		r.state.Status = StatusUnknown
@@ -290,21 +292,17 @@ func (e *Engine) tick(ctx context.Context, id int64) time.Duration {
 		return 0
 	}
 	cfg := r.cfg
-	lastPush, created := r.lastPush, r.created
+	lastPush, from := r.state.LastPush, r.state.PushFrom
 	e.mu.Unlock()
 
 	var obs Observation
 	if cfg.Type == "push" {
 		interval := time.Duration(cfg.Interval) * time.Second
 		grace := time.Duration(cfg.Grace) * time.Second
-		o, due := PushObservation(lastPush, created, interval, grace, time.Now())
+		o, due := PushObservation(lastPush, from, interval, grace, time.Now())
 		if !due {
 			e.closePushWindow(id)
-			ref := lastPush
-			if ref.IsZero() {
-				ref = created
-			}
-			return time.Until(ref.Add(interval+grace)) + time.Second
+			return time.Until(pushDeadline(lastPush, from, interval, grace)) + time.Second
 		}
 		obs = o
 	} else {
@@ -1099,6 +1097,20 @@ func (e *Engine) insert(ctx context.Context, cfg Config, token string, st State)
 	return e.insertLocked(ctx, cfg, token, st, "")
 }
 
+// pushWait sets in st since when a push monitor saved as cfg waits for its
+// signal: as before if it goes on watching the same (old, nil if it is new),
+// from now if it was created, resumed or changed.
+func pushWait(old *runner, cfg Config, st State, now time.Time) State {
+	switch {
+	case cfg.Type != "push":
+	case old != nil && old.cfg.Inactive() == cfg.Inactive() && old.cfg.Type == cfg.Type && old.cfg.Target == cfg.Target:
+		st.LastPush, st.PushFrom = old.state.LastPush, old.state.PushFrom
+	default:
+		st.PushFrom = now
+	}
+	return st
+}
+
 // insertLocked writes a monitor, new or not, and ends its open incidents when
 // closeReason is set, in the database and in memory under one hold of the
 // lock: the configuration file may take the monitor over at any other time.
@@ -1118,9 +1130,10 @@ func (e *Engine) insertLocked(ctx context.Context, cfg Config, token string, st 
 		return View{}, err
 	}
 	defer tx.Rollback()
-	stJSON, _ := json.Marshal(st)
 	now := time.Now()
 	id := cfg.ID
+	st = pushWait(e.mons[id], cfg, st, now)
+	stJSON, _ := json.Marshal(st)
 	if id == 0 {
 		res, err := tx.ExecContext(ctx, `INSERT INTO monitors(config,state,created_at) VALUES('{}',?,?)`, string(stJSON), now.UnixMilli())
 		if err != nil {
@@ -1754,7 +1767,7 @@ func (e *Engine) Push(token, status, msg string, ping *float64) error {
 	for mid, r := range e.mons {
 		if r.pushToken != "" && r.pushToken == token {
 			id = mid
-			r.lastPush = time.Now()
+			r.state.LastPush = time.Now()
 		}
 	}
 	e.mu.Unlock()

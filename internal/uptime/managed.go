@@ -221,11 +221,16 @@ func (e *Engine) ApplyManaged(ctx context.Context, items []ManagedItem, with Man
 				n.state.Since = now // as in SetArchived
 			}
 			if !revived[id] && old.cfg.Inactive() == cfg.Inactive() && old.cfg.Type == cfg.Type && old.cfg.Target == cfg.Target {
-				n.created, n.lastPush = old.created, old.lastPush
+				n.created = old.created
 			}
 			if reason == "" {
 				n.openIncident, n.closedIncident = old.openIncident, old.closedIncident
 			}
+		}
+		if revived[id] {
+			n.state = pushWait(nil, cfg, n.state, now)
+		} else {
+			n.state = pushWait(old, cfg, n.state, now)
 		}
 		if cfg.Type == "push" && n.pushToken == "" {
 			n.pushToken = newToken()

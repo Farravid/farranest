@@ -424,3 +424,83 @@ func TestWindowCloseSpreadsTheChecks(t *testing.T) {
 		})
 	}
 }
+
+// The wait of a push monitor starts at its last signal, or when it is resumed
+// if that is later. A restart keeps it, and so does an edit.
+func TestPushWaitIsKept(t *testing.T) {
+	daily := Config{Name: "copy", Type: "push", Interval: 86400, Grace: 300, Retries: 1}
+	t.Run("resumed, then a restart", func(t *testing.T) {
+		inHouse(t, func(h *house) {
+			job := h.add(daily)
+			h.push(job, "up")
+			h.SetPaused(context.Background(), job.ID, true)
+			h.wait(7 * 24 * time.Hour)
+			h.SetPaused(context.Background(), job.ID, false)
+			h.wait(time.Hour)
+			h.restart()
+			h.wait(22 * time.Hour)
+			h.want("before a day is over", "")
+			h.wait(2 * time.Hour)
+			h.want("a day after it was resumed", "Down: copy")
+		})
+	})
+	t.Run("renamed", func(t *testing.T) {
+		inHouse(t, func(h *house) {
+			job := h.add(daily)
+			h.push(job, "up")
+			h.wait(20 * time.Hour)
+			cfg := job.Config
+			cfg.Name = "nightly copy"
+			if _, err := h.Update(context.Background(), cfg); err != nil {
+				h.t.Fatal(err)
+			}
+			h.wait(5 * time.Hour)
+			h.want("a day after its signal", "Down: nightly copy")
+		})
+	})
+	t.Run("renamed before its first signal", func(t *testing.T) {
+		inHouse(t, func(h *house) {
+			job := h.add(daily)
+			h.wait(20 * time.Hour)
+			cfg := job.Config
+			cfg.Name = "nightly copy"
+			if _, err := h.Update(context.Background(), cfg); err != nil {
+				h.t.Fatal(err)
+			}
+			h.restart()
+			h.wait(5 * time.Hour)
+			h.want("a day after it was created", "Down: nightly copy")
+		})
+	})
+	t.Run("its job said it failed, then a restart", func(t *testing.T) {
+		inHouse(t, func(h *house) {
+			job := h.add(daily)
+			h.wait(20 * time.Hour)
+			h.push(job, "down")
+			h.told()
+			h.restart()
+			h.wait(20 * time.Hour)
+			if got, _ := h.View(job.ID); got.LastMessage != "The service reports a failure" {
+				h.t.Fatalf("taken for overdue: %q", got.LastMessage)
+			}
+		})
+	})
+	// Saved by a version that did not keep the wait: from the last check if it
+	// was up.
+	t.Run("state from before", func(t *testing.T) {
+		inHouse(t, func(h *house) {
+			job := h.add(daily)
+			h.wait(30 * 24 * time.Hour)
+			h.push(job, "up")
+			h.told()
+			if _, err := h.DB.Exec(`UPDATE monitors SET state=json_remove(state,'$.lastPush','$.pushFrom') WHERE id=?`, job.ID); err != nil {
+				h.t.Fatal(err)
+			}
+			h.restart()
+			h.wait(23 * time.Hour)
+			h.want("within the day", "")
+			h.wait(2 * time.Hour)
+			h.want("a day later", "Down: copy")
+		})
+	})
+}

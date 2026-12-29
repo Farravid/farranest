@@ -314,7 +314,7 @@ restic backup /data && curl -fsS "https://farranest.example.com/api/v1/push/<tok
 curl -fsS "https://farranest.example.com/api/v1/push/<token>?status=down&msg=out+of+space"
 ```
 
-If nothing arrives within the interval plus the grace period (5 minutes by default), it counts as a failure and goes through the same confirmation as any other check.
+If nothing arrives within the interval plus the grace period (5 minutes by default), it counts as a failure and goes through the same confirmation as any other check. The wait starts at the last signal, or when you create or resume the monitor if that is later. Restarting Farranest or editing the monitor does not start it again.
 
 ## Language
 

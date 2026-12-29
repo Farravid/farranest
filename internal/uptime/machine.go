@@ -136,6 +136,10 @@ type State struct {
 	CertIssuedAt  *time.Time `json:"certIssuedAt,omitempty"`
 	DomainExpires *time.Time `json:"domainExpiresAt,omitempty"`
 	Stage         string     `json:"stage,omitempty"` // Observation.Stage of the last counted check
+	// Push monitors: the last signal, and when the monitor was created or
+	// resumed. The next signal is due from the later of the two.
+	LastPush time.Time `json:"lastPush,omitzero"`
+	PushFrom time.Time `json:"pushFrom,omitzero"`
 }
 
 func NewState() State { return State{Status: StatusUnknown} }
@@ -481,13 +485,8 @@ const (
 
 // PushObservation decides whether a push monitor has missed its deadline.
 // due is false while the deadline has not passed (nothing to record yet).
-func PushObservation(lastPush, created time.Time, interval, grace time.Duration, now time.Time) (Observation, bool) {
-	ref := lastPush
-	if ref.IsZero() {
-		ref = created
-	}
-	deadline := ref.Add(interval + grace)
-	if now.Before(deadline) {
+func PushObservation(lastPush, from time.Time, interval, grace time.Duration, now time.Time) (Observation, bool) {
+	if now.Before(pushDeadline(lastPush, from, interval, grace)) {
 		return Observation{}, false
 	}
 	msg := "No push notice has arrived"
@@ -495,6 +494,13 @@ func PushObservation(lastPush, created time.Time, interval, grace time.Duration,
 		msg = "The last push notice arrived " + HumanDuration(now.Sub(lastPush)) + " ago"
 	}
 	return Observation{At: now, Outcome: OutcomeFail, Message: msg, Kind: "push_missing"}, true
+}
+
+func pushDeadline(lastPush, from time.Time, interval, grace time.Duration) time.Time {
+	if from.After(lastPush) {
+		lastPush = from
+	}
+	return lastPush.Add(interval + grace)
 }
 
 // HumanDuration writes a duration the way a person says it, in English.

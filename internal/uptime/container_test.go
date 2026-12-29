@@ -179,10 +179,10 @@ func TestPushKeepsLastPushAcrossRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.lastPush.Equal(last) {
-		t.Fatalf("lastPush %v", r.lastPush)
+	if !r.state.LastPush.Equal(last) {
+		t.Fatalf("lastPush %v", r.state.LastPush)
 	}
-	if _, due := PushObservation(r.lastPush, r.created, 24*time.Hour, time.Hour, last.Add(2*time.Hour)); due {
+	if _, due := PushObservation(r.state.LastPush, r.state.PushFrom, 24*time.Hour, time.Hour, last.Add(2*time.Hour)); due {
 		t.Fatal("two hours after a daily push nothing is due")
 	}
 }
