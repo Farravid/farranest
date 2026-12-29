@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/farravid/farranest/internal/dockerapi"
 )
@@ -140,5 +141,21 @@ func TestDockerCheckLabel(t *testing.T) {
 		if got[0].URL != "https://app.example.com" || got[0].CheckURL != want || (got[0].NoCheck != "") != (want == "") {
 			t.Errorf("%q: %+v", label, got[0])
 		}
+	}
+}
+
+func TestListLeavesOutWhatIsGone(t *testing.T) {
+	r := newRunner(t)
+	ctx, now := context.Background(), time.Now()
+	here := Candidate{Name: "Wiki", Source: "docker", SourceRef: "wiki"}
+	gone := Candidate{Name: "Trial", Source: "docker", SourceRef: "happy_turing"}
+	r.upsert(ctx, here, now)
+	r.upsert(ctx, gone, now.Add(-8*24*time.Hour))
+	if l, err := List(ctx, r.DB); err != nil || len(l) != 1 || l[0].Name != "Wiki" {
+		t.Fatalf("only what was seen this week: %+v %v", l, err)
+	}
+	r.upsert(ctx, gone, now)
+	if l, err := List(ctx, r.DB); err != nil || len(l) != 2 {
+		t.Fatalf("back when it is seen again: %+v %v", l, err)
 	}
 }

@@ -679,6 +679,8 @@ Rules worth knowing:
   The last routes, when each proxy
   was read and the hub's own container are kept in `kv` (`discovery.last`) and
   restored at start.
+- **Gone candidates.** `List` leaves out a pending row that no scan has found for
+  7 days (`listKeep`). The row stays, and comes back when a scan finds it.
 - **Farranest itself.** `findHub` picks one container: the one whose ID starts
   with this process's host name (or, when that is a sidecar, the Farranest in its
   network), else the only one with `farranest.self` and the `farranest` image.

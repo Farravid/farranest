@@ -168,7 +168,7 @@ func TestServiceTools(t *testing.T) {
 
 	for _, n := range []string{"Wiki", "Notes"} {
 		if _, err := c.srv.Store.DB.Exec(`INSERT INTO discovered(name,url,grp,icon,source,source_ref,image,ports,first_seen,last_seen,check_url,protected,unit,container)
-			VALUES(?,?,'','','proxy',?,'','[]',1,1,'',0,'','')`, n, "https://"+strings.ToLower(n)+".home.arpa", n); err != nil {
+			VALUES(?,?,'','','proxy',?,'','[]',1,unixepoch()*1000,'',0,'','')`, n, "https://"+strings.ToLower(n)+".home.arpa", n); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -250,7 +250,7 @@ func TestIgnoredServiceAndThreshold(t *testing.T) {
 	ctx := context.Background()
 	db := c.srv.Store.DB
 	if _, err := db.Exec(`INSERT INTO discovered(name,url,grp,icon,source,source_ref,image,ports,first_seen,last_seen,check_url,protected,unit,container)
-		VALUES('Wiki','https://wiki.home.arpa','','','proxy','wiki.home.arpa','','[]',1,1,'',0,'','')`); err != nil {
+		VALUES('Wiki','https://wiki.home.arpa','','','proxy','wiki.home.arpa','','[]',1,unixepoch()*1000,'',0,'','')`); err != nil {
 		t.Fatal(err)
 	}
 	c.srv.AutoIncorporate(ctx)
