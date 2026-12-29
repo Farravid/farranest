@@ -107,6 +107,9 @@ type Pilot struct {
 	goneWaiting atomic.Bool
 	handlers    map[string]*Handler
 	kick        chan struct{}
+	began       time.Time // when this hub started: it saw nothing before
+	// blind is when a check last said nothing of its app, by monitor.
+	blind sync.Map
 }
 
 type AIInfo struct {

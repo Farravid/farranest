@@ -20,6 +20,7 @@ import (
 // doer is Farranest's API as the vigilante reads it: sonarr and radarr go through
 // gluetun's network; jellyfin is fine.
 type doer struct {
+	mu     sync.Mutex
 	now    time.Time
 	actors []string
 	tasks  string // GET /tasks?machine=4
@@ -29,7 +30,9 @@ type doer struct {
 }
 
 func (d *doer) Do(ctx context.Context, c caller.Caller, method, path string, body any, h map[string]string) (int, json.RawMessage, error) {
+	d.mu.Lock()
 	d.actors = append(d.actors, c.Actor)
+	d.mu.Unlock()
 	var v any
 	switch {
 	case strings.HasPrefix(path, "/api/v1/incidents/"):

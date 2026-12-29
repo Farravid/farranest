@@ -26,7 +26,9 @@ approval) or `never`. A new install starts **paused with every action on
 
 The actions on an incident (`pilotgate.OnIncident`) are verified by `holds` (`hands.go`): it runs the
 incident's monitor and asks for 3 checks in a row passed over 2 min at least, with the
-incident closed. The app has 5 min to answer and 15 to keep answering. Two incidents never have an
+incident closed. The app has 5 min to answer and 15 to keep answering,
+counted from when Farranest can see it (`watched`): not while the hub was off or without network, in a maintenance
+window, or while the monitor it depends on was down. Two incidents never have an
 action running on the same resource, and the pause also stops an action between its decision and its
 application (it becomes a proposal).
 

@@ -114,7 +114,7 @@ func (v *Vigilante) Start(ctx context.Context) {
 	}
 	ch, cancel := v.Subscribe()
 	// Nothing runs yet: a pending diagnosis is one that died with Farranest.
-	v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='failed', error=?, tries=tries+1, retry_at=? WHERE state='pending'`,
+	v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='failed', error=`+unlessTold+`, tries=tries+1, retry_at=? WHERE state='pending'`,
 		errDied, v.now().Add(retryAfter[0]).UnixMilli())
 	go func() {
 		defer cancel()
@@ -318,6 +318,8 @@ const (
 	// forPerson goes before the AI's second error in a row, and marks that
 	// people were told.
 	forPerson = "The AI did not finish after two tries, so this one is for a person: "
+	// unlessTold keeps that mark when a try ends for another reason.
+	unlessTold = `iif(error LIKE '` + forPerson + `%', error, ?)`
 )
 
 // sweep keeps the rule of the open incidents the vigilante took: each has a
@@ -385,7 +387,7 @@ func (v *Vigilante) later(ctx context.Context, ids []int64, kind, why string) {
 	for _, id := range ids {
 		var tries int
 		v.DB.QueryRowContext(ctx, `SELECT tries FROM incident_diagnoses WHERE incident_id=? AND kind=?`, id, kind).Scan(&tries)
-		v.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE incident_diagnoses SET state='failed', at=?, error=?, tries=tries+1, retry_at=? WHERE incident_id=? AND kind=? AND state='pending'`,
+		v.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE incident_diagnoses SET state='failed', at=?, error=`+unlessTold+`, tries=tries+1, retry_at=? WHERE incident_id=? AND kind=? AND state='pending'`,
 			v.now().UnixMilli(), why, v.now().Add(retryAfter[min(tries, len(retryAfter)-1)]).UnixMilli(), id, kind)
 		v.publish(id)
 	}
@@ -581,6 +583,9 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, kind string, failed *i
 		return v.place(ctx, r)
 	}
 	rep, err := v.Agents.Run(ctx, call)
+	if err != nil && ctx.Err() != nil && rep.ActionID == 0 {
+		return // Farranest is stopping: Start finds it pending and asks again
+	}
 	ctx = context.WithoutCancel(ctx)
 	var down *agentloop.Failure
 	if errors.As(err, &down) {
@@ -609,13 +614,18 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, kind string, failed *i
 			v.DB.QueryRowContext(ctx, `SELECT tries, error FROM incident_diagnoses WHERE incident_id=? AND kind=?`, in.ID, kind).Scan(&tries, &before)
 			if down != nil && rep.ActionID == 0 {
 				again := tries > 0 && !slices.Contains([]string{"", errLimit, errLost, ErrClosed, errAgain, errDied}, before)
+				told := strings.HasPrefix(before, forPerson)
+				if again && !told {
+					// Closed meanwhile, it is nobody's case: if it opens again, it is asked again.
+					v.DB.QueryRowContext(ctx, `SELECT ended_at IS NULL FROM incidents WHERE id=?`, in.ID).Scan(&again)
+				}
 				// The AI may be back later; one that does not get to an answer won't.
 				if !again || down.Why != agentloop.Answer {
 					retry = v.now().Add(retryAfter[min(tries, len(retryAfter)-1)]).UnixMilli()
 				}
 				if again {
 					why = forPerson + why
-					if !strings.HasPrefix(before, forPerson) {
+					if !told {
 						left = append(left, in)
 					}
 				}

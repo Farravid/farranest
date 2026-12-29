@@ -56,13 +56,14 @@ func (p *Pilot) holds(ctx context.Context, in runbookParams, start time.Time, an
 	path := fmt.Sprintf("/api/v1/monitors/%d", in.MonitorID)
 	m := p.monitor(ctx, in.MonitorID)
 	manual := m.Type != "push" && m.Type != "job"
-	since := p.now().Sub(start)
+	since := p.watched(in.MonitorID, m, nil, start)
 	if m.Status == "maintenance" {
 		since = 0
 	}
 	if manual {
 		// A check that can't run now leaves its place to the scheduled ones.
 		p.call(ctx, []string{"read"}, "POST", path+"/check", nil, nil, nil)
+		m.SuppressedBy = cmp.Or(m.SuppressedBy, p.monitor(ctx, in.MonitorID).SuppressedBy) // this check may be the first to see it
 	}
 	var list []Incident
 	if p.read(ctx, fmt.Sprintf("/api/v1/incidents?monitorId=%d", in.MonitorID), &list) != nil {
@@ -70,6 +71,7 @@ func (p *Pilot) holds(ctx context.Context, in runbookParams, start time.Time, an
 	}
 	var beats []beat
 	unread := p.read(ctx, path+"/heartbeats?limit=100", &beats) != nil
+	since = min(since, p.watched(in.MonitorID, m, beats, start))
 	hidden := int64(0)
 	for _, b := range beats {
 		if b.Status == "maintenance" && b.T >= start.UnixMilli() {
@@ -103,7 +105,7 @@ func (p *Pilot) holds(ctx context.Context, in runbookParams, start time.Time, an
 	good, first, was := 0, int64(0), false
 	seen := false
 	for _, b := range beats {
-		if b.T < start.UnixMilli() || b.Status == "maintenance" {
+		if b.T < start.UnixMilli() || b.Status == "maintenance" || b.Status == "unknown" {
 			continue
 		}
 		seen = true
@@ -134,6 +136,27 @@ func (p *Pilot) holds(ctx context.Context, in runbookParams, start time.Time, an
 	return true, "", nil
 }
 
+// watched is how long Farranest has been able to see whether the app answers: not
+// while it was stopped or without network, nor while what the app hangs from
+// was down.
+func (p *Pilot) watched(monitor int64, m monitorView, beats []beat, start time.Time) time.Duration {
+	if m.SuppressedBy != nil {
+		p.blind.Store(monitor, p.now())
+	}
+	if p.began.After(start) {
+		start = p.began
+	}
+	if t, ok := p.blind.Load(monitor); ok && t.(time.Time).After(start) {
+		start = t.(time.Time)
+	}
+	for _, b := range beats {
+		if t := time.UnixMilli(b.T); b.Status == "unknown" && t.After(start) {
+			start = t
+		}
+	}
+	return p.now().Sub(start)
+}
+
 // answers is holds for what the house review asked for, where no alert says
 // whether it is fixed: the action must not have broken the app, and the next
 // review says whether the finding is gone.
@@ -145,16 +168,18 @@ func (p *Pilot) answers(ctx context.Context, in runbookParams, start time.Time) 
 	}
 	path := fmt.Sprintf("/api/v1/monitors/%d", in.MonitorID)
 	p.call(ctx, []string{"read"}, "POST", path+"/check", nil, nil, nil)
+	m.SuppressedBy = cmp.Or(m.SuppressedBy, p.monitor(ctx, in.MonitorID).SuppressedBy)
 	since := p.now().Sub(start)
 	var beats []beat
 	if p.read(ctx, path+"/heartbeats?limit=100", &beats) != nil {
 		return since < giveUp, next, nil
 	}
+	since = p.watched(in.MonitorID, m, beats, start)
 	slices.SortFunc(beats, func(a, b beat) int { return cmp.Compare(a.T, b.T) })
 	good, first := 0, int64(0)
 	for _, b := range beats {
 		switch {
-		case b.T < start.UnixMilli() || b.Status == "maintenance":
+		case b.T < start.UnixMilli() || b.Status == "maintenance" || b.Status == "unknown":
 		case b.Status != "up":
 			good = 0
 		default:

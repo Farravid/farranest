@@ -180,6 +180,8 @@ type monitorView struct {
 	Target    string `json:"target"`
 	Status    string `json:"status"`
 	MachineID int64  `json:"machineId"`
+	// SuppressedBy is the monitor that is down and silences this one.
+	SuppressedBy *int64 `json:"suppressedBy"`
 }
 
 func (p *Pilot) monitor(ctx context.Context, id int64) (m monitorView) {

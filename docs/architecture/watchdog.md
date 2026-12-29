@@ -40,7 +40,9 @@ Code: `internal/vigilante`, `internal/housereview`, `internal/diagnose`.
    after 2, 5, 15, 30 and 60 min while the incident is open (`tries` and `retry_at` in
    `incident_diagnoses`), one call for each group that started together. Meanwhile the pilot's rule acts. When it fails
    twice in a row, `Notify` tells people once that the case is theirs; a model that runs out of tokens
-   while still reasoning is not asked a third time.
+   while still reasoning is not asked a third time. The mark of having told them (`forPerson`) outlives a restart.
+   An alert that closed meanwhile is nobody's case, and is asked about again if it reopens. A diagnosis cut by the
+   stop of the hub stays `pending`, and `Start` has it asked again.
 
 With AI off, over the hourly cap or on error, the pilot's rule acts as before.
 `internal/exam/README.md` explains how to run cases against a real model.

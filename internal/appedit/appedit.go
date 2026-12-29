@@ -345,6 +345,7 @@ func (m *Manager) Apply(ctx context.Context, ref string, in Input, actor string,
 			err = fleet.Unanswered(err)
 		}
 		held = true
+		e.quiet = false // whoever asked does not wait for how this ends
 		now := *e
 		go func() {
 			defer release()

@@ -773,3 +773,28 @@ func TestLookingDoesNotKeepTheTurn(t *testing.T) {
 		release()
 	}
 }
+
+// The machine stops answering while the pilot's change is being written. The
+// pilot tells «Farranest leaves it as it was as soon as it answers» and ends; when
+// the machine answers, the file can not go back. Nobody else will tell.
+func TestWriteCutShortThatCannotGoBackIsToldOnce(t *testing.T) {
+	for _, actor := range []string{"sam", System} {
+		h := newHouse(t)
+		told := make(chan notify.Notification, 9)
+		h.Notify = func(n notify.Notification) { told <- n }
+		h.app.cut, h.app.stuck = true, true
+		if _, err := h.Apply(context.Background(), "1:web", Input{Path: "/srv/web/compose.yaml", Old: "a", New: "b", Version: "a"}, actor, false); err == nil {
+			t.Fatal("no error")
+		}
+		for range 500 {
+			if h.row(t).Status == RevertFailed {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(20 * time.Millisecond)
+		if e := h.row(t); e.Status != RevertFailed || len(told) != 1 {
+			t.Errorf("asked by %s: %s, %d notices", actor, e.Status, len(told))
+		}
+	}
+}
