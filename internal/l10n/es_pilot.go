@@ -210,8 +210,8 @@ func init() {
 		"Agent '%s' now only proposes. %s": "El agente «%s» pasa a proponer. %s",
 		"Agent '%s' now only proposes":     "El agente «%s» pasa a proponer",
 		"The pilot reached its limit":      "El piloto ha llegado a su límite",
-		"It has done %d things in the last hour. It stops and carries on with the rest when the hour is over (or raise the cap in Pilot).": "Ya ha hecho %d cosas en la última hora. Para y sigue con lo demás cuando pase la hora (o sube el tope en Piloto).",
-		"It has done 1 thing in the last hour. It stops and carries on with the rest when the hour is over (or raise the cap in Pilot).":   "Ya ha hecho 1 cosa en la última hora. Para y sigue con lo demás cuando pase la hora (o sube el tope en Piloto).",
+		"It has done %d things in the last hour. It stops and carries on with the rest when the hour is over (or raise the cap in Automation › Pilot).": "Ya ha hecho %d cosas en la última hora. Para y sigue con lo demás cuando pase la hora (o sube el tope en Automatización › Piloto).",
+		"It has done 1 thing in the last hour. It stops and carries on with the rest when the hour is over (or raise the cap in Automation › Pilot).":   "Ya ha hecho 1 cosa en la última hora. Para y sigue con lo demás cuando pase la hora (o sube el tope en Automatización › Piloto).",
 
 		// Pilot: the digest, line by line.
 		"Nothing worth telling happened today.":     "Hoy no ha pasado nada que contar.",

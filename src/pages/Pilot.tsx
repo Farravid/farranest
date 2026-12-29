@@ -119,6 +119,9 @@ export function PilotSettings({ st }: { st: PilotStatus }) {
   const [sending, setSending] = useState(false)
   const [at, setAt] = useState(st.digest.at)
   useEffect(() => setAt(st.digest.at), [st.digest.at])
+  const [max, setMax] = useState(String(st.maxPerHour))
+  useEffect(() => setMax(String(st.maxPerHour)), [st.maxPerHour])
+  const maxOk = Number.isInteger(Number(max)) && Number(max) >= 1 && Number(max) <= 100
   const days = useMemo(
     () => Array.from({ length: 7 }, (_, i) => ({ n: i + 1, label: new Date(2024, 0, 1 + i).toLocaleDateString(lang, { weekday: 'long' }) })),
     [lang],
@@ -148,6 +151,30 @@ export function PilotSettings({ st }: { st: PilotStatus }) {
           {t('pilot.more')}
         </h2>
       </summary>
+      <div className="setting-row">
+        <div className="setting-row__text">
+          <strong>{t('pilot.limit')}</strong>
+          <span>{t('pilot.limitHint')}</span>
+          <span>{t('pilot.limitUsed', { n: st.usedThisHour })}</span>
+        </div>
+        <Field label={t('pilot.limitMax')} error={maxOk ? undefined : t('pilot.limitRange')}>
+          {(id, hint) => (
+            <input
+              id={id}
+              aria-describedby={hint}
+              aria-invalid={!maxOk}
+              className="input num"
+              type="number"
+              min={1}
+              max={100}
+              value={max}
+              disabled={off}
+              onChange={(e) => setMax(e.target.value)}
+              onBlur={() => maxOk && Number(max) !== st.maxPerHour && save({ maxPerHour: Number(max) })}
+            />
+          )}
+        </Field>
+      </div>
       <div className="setting-row">
         <div className="setting-row__text">
           <strong>{t('pilot.digest.daily')}</strong>

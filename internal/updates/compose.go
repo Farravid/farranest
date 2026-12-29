@@ -382,7 +382,7 @@ func (m *Manager) autoFix(ctx context.Context, runID int64) {
 	if m.Fixer == nil || m.ReadOnly {
 		return
 	}
-	actor := Actor{Name: "Farranest (IA)", Kind: "system"}
+	actor := Actor{Name: "Farranest (AI)", Kind: "system"}
 	f, err := m.ProposeFix(ctx, runID, actor)
 	if err != nil {
 		m.log().Info("automatic fix: no proposal", "run", runID, "err", err)
