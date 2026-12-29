@@ -116,9 +116,35 @@ func TestStartBeforeTheRouter(t *testing.T) {
 		h.set(OutcomeFail, "git", "wiki")
 		h.self = n.check()
 		h.restart()
-		h.wait(12 * time.Minute)
+		h.wait(3 * time.Hour)
 		if got := h.told(); strings.Contains(got, "Down: ") || !strings.Contains(got, "Farranest has lost its network") {
 			t.Fatalf("the router is starting: %q", got)
+		}
+	})
+}
+
+// A router that is off for a while, with another machine at home answering.
+func TestRouterOffForAWhile(t *testing.T) {
+	inHouse(t, func(h *house) {
+		n := &network{gw: gwA, answers: true}
+		h.self = n.check()
+		h.refuse()
+		h.restart()
+		h.add(Config{Name: "git"})
+		h.add(Config{Name: "wiki"})
+		h.add(Config{Name: "nas"})
+		h.wait(time.Hour)
+		for range 3 { // each outage counts from its own start
+			n.set(gwA, false)
+			h.set(OutcomeFail, "git", "wiki")
+			h.wait(30 * time.Minute)
+			n.set(gwA, true)
+			h.set(OutcomeOK, "git", "wiki")
+			h.wait(20 * time.Minute)
+		}
+		got := h.told()
+		if strings.Contains(got, "Down: ") || !strings.Contains(got, "Farranest has lost its network") {
+			t.Fatalf("the router was off: %q", got)
 		}
 	})
 }
@@ -135,7 +161,7 @@ func TestGatewayThatStopsAnsweringHidesNoOutage(t *testing.T) {
 		h.add(Config{Name: "wiki"})
 		h.wait(time.Hour)
 		n.set(gwA, false)
-		h.wait(time.Hour)
+		h.wait(2 * time.Hour)
 		for _, name := range []string{"git", "wiki"} { // the second, after a restart
 			h.set(OutcomeFail, "git", "wiki")
 			h.set(OutcomeOK, map[string]string{"git": "wiki", "wiki": "git"}[name])

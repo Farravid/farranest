@@ -375,8 +375,9 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
   one, a ping to the gateway, which counts only if it has answered before (many
   routers drop pings). It is pinged every five minutes, and the one that
   answered is kept in `kv` (`uptime.gateway`), because Farranest may start
-  before the router. It is forgotten when it stops answering while an HTTP,
-  TCP, ping or TLS check of another machine goes well (`SelfCheck.Reached`);
+  before the router. It is forgotten when it has not answered for an hour
+  (`gatewaySilence`: a router may be restarting or off) and an HTTP, TCP, ping
+  or TLS check of another machine goes well (`SelfCheck.Reached`);
   a service on Farranest's own machine proves nothing. If Farranest is isolated the observation is
   inconclusive and one "Farranest lost the network" notice goes out, not one per
   service.

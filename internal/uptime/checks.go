@@ -95,7 +95,7 @@ type SelfCheck struct {
 	// seen is the gateway that has answered a ping: one that never did (many
 	// routers drop them) says nothing of the network when it does not answer.
 	seen string
-	// silent: when that gateway last failed to answer, zero once it does.
+	// silent: since when that gateway does not answer, zero while it does.
 	silent time.Time
 	// keep saves seen: Farranest may start before the router does.
 	keep func(gw string)
@@ -149,13 +149,19 @@ func (s *SelfCheck) Learn(ctx context.Context) {
 	s.pingGateway(ctx)
 }
 
+// gatewaySilence is how long a gateway goes without answering before it can be
+// forgotten. A router that restarts or is off for a while is silent too, and
+// other machines at home still answer: forgetting it then would tell of every
+// service beyond it one by one.
+const gatewaySilence = time.Hour
+
 // Reached forgets a gateway that no longer answers pings although the network
 // works: a check of host that began at started went well. Otherwise every
 // outage from then on would be taken for one of Farranest's network.
 func (s *SelfCheck) Reached(ctx context.Context, host string, started time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.silent.IsZero() || !started.After(s.silent) {
+	if s.silent.IsZero() || started.Before(s.silent.Add(gatewaySilence)) {
 		return
 	}
 	leaves := s.leaves
@@ -241,7 +247,7 @@ func (s *SelfCheck) pingGateway(ctx context.Context) (gw string, o netcheck.Outc
 	switch o = ping(ctx, gw); {
 	case o == netcheck.OK:
 		s.learned(gw)
-	case o == netcheck.Fail && gw == s.seen:
+	case o == netcheck.Fail && gw == s.seen && s.silent.IsZero():
 		s.silent = time.Now()
 	}
 	return gw, o
