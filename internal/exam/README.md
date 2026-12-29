@@ -40,7 +40,7 @@ Before this review production asks the same model for an assessment of the relea
 
 Release notes are the real ones, without the names of their contributors, under the license each case names; `source` is where they are. Compose files, variables and logs are invented. `quotes` are literal pieces of the case that prove the right answer: `TestCases` checks that they are there. A case whose answer can be argued is not a case.
 
-The right answer of `updates-before` follows the rule in `internal/perfiles/updates.md`: "wait" needs a change to the data that can't be undone (`data`) and a step Farranest doesn't do (`step`), one quote each. The type `irreversible-automatic` lacks the second and `manual-step-no-data`, `removed-variable-*` the first; both are "proceed". The quotes must reach the model, and a test checks it. In the type `past-the-cut` they don't on purpose: they come after the 12,000 characters of notes the review reads, and only the assessment reads that far.
+The right answer of `updates-before` follows the rule in `internal/perfiles/updates.md`: "wait" needs a change to the data that can't be undone (`data`) and a step Farranest doesn't do (`step`), one quote each. The type `irreversible-automatic` lacks the second and `manual-step-no-data`, `removed-variable-*` the first; both are "proceed". The quotes must reach the model, and a test checks it. In the type `past-the-cut` they come late in notes that take more than the 12,000 characters the review reads. Only the assessment is sure to read that far, so there the test checks the assessment.
 
 `updates-before` has 23 cases in `adjustment`, 8 of them "wait", and 28 in `reserved`, 11 of them "wait".
 
