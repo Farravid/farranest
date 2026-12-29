@@ -330,6 +330,9 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 	it := &Item{ContainerID: t.ID, Name: t.Name, MachineID: t.MachineID, Image: t.Image, Source: "inplace", LastCheck: &now, seq: seq}
 	pol := m.policy(ctx, t.ID)
 	it.VerifySeconds, it.SkippedTag = pol.VerifySeconds, pol.SkipTag
+	if prev := m.cached(t.ID); prev != nil {
+		it.FirstSeen = prev.FirstSeen
+	}
 	if t.ServiceID != nil {
 		name := t.ServiceName
 		if name == "" {
@@ -455,10 +458,16 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 		it.State = StUpToDate
 		return it
 	}
-	age := now.Sub(cand.Created).Hours() / 24
-	if cand.Created.IsZero() {
-		age = 0
+	if f := it.FirstSeen; f == nil || f.Digest != cand.Digest || f.At.After(now) {
+		it.FirstSeen = &Sighting{Digest: cand.Digest, At: now}
 	}
+	// Reproducible builds date their images 1970 or 1980: such a date, like a
+	// missing or a future one, says nothing of when it was published.
+	since := cand.Created
+	if since.Year() < 2000 || since.After(now) {
+		since = it.FirstSeen.At
+	}
+	age := now.Sub(since).Hours() / 24
 	it.Available = &Available{Tag: cand.Tag, Digest: cand.Digest, Created: cand.Created, AgeDays: float64(int(age*10)) / 10, Change: cand.Change, Database: db}
 	if cand.Tag == pol.SkipTag && cand.Change != "digest" {
 		// Skipped, not hidden: "up to date" here made a newer version invisible.
@@ -486,7 +495,7 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 		it.State = StFailed
 		return it
 	}
-	ok, at := m.Eligible(cand.Created, it.Strategy.MinAgeDays, now)
+	ok, at := m.Eligible(since, it.Strategy.MinAgeDays, now)
 	switch {
 	case !ok:
 		it.State, it.EligibleAt = StWaitingAge, &at

@@ -624,6 +624,10 @@ func (p *Pilot) run(ctx context.Context, id int64) error {
 	if errors.As(err, new(NotNow)) {
 		return err // nothing was tried: approve leaves it waiting
 	}
+	if errors.Is(err, pilotgate.ErrSkipped) {
+		p.skipped(ctx, a, err)
+		return nil
+	}
 	if err != nil {
 		res := err.Error()
 		now := p.now()
