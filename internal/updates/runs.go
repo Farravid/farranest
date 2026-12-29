@@ -936,7 +936,10 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 	it := m.cached(run.ContainerID)
 	t, terr := m.target(ctx, run.ContainerID)
 	// A swap in place cut halfway can leave no container by its name.
-	cut := run.Mode == "inplace" && run.State == RApplying && run.NewID == "" && !(&exec{run: &run}).pending("recreate")
+	cut := false
+	if s := (&exec{run: &run}); run.Mode == "inplace" {
+		cut = s.reverting() || run.State == RApplying && run.NewID == "" && !s.pending("recreate")
+	}
 	if cut && it == nil {
 		it = &Item{ContainerID: run.ContainerID, Name: run.Name}
 	}
@@ -1420,6 +1423,9 @@ func (x *exec) rollback(ctx context.Context, reason string) {
 		}
 		x.addStep("revert", "running", "Go back to the previous image")
 		back, err := ip.Rollback(ctx, x.t.Name, x.run.OldImageID)
+		if err != nil && ctx.Err() != nil {
+			return // the next start goes on
+		}
 		if err != nil && back != "" {
 			x.m.log().Warn("the failed container was not deleted", "run", x.run.ID, "err", err)
 			x.reverted(ctx, fmt.Sprintf("%s. The previous image was restored, but the failed container (%s-farranest-failed-…) could not be deleted: delete it by hand.", reason, x.t.Name))

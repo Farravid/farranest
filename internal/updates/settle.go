@@ -90,6 +90,11 @@ func (x *exec) changesImage() bool {
 	return x.run.From.Tag != x.run.To.Tag || newDigest(x.run.ChangeKind)
 }
 
+// reverting: it had begun to go back when Farranest stopped.
+func (x *exec) reverting() bool {
+	return slices.ContainsFunc(x.run.Steps, func(s Step) bool { return s.Name == "revert" && (s.Status == "running" || s.Status == "ok") })
+}
+
 // resumeCompose finishes a compose run a restart interrupted; false: it was
 // verifying the new version, and that goes on.
 func (x *exec) resumeCompose(ctx context.Context, fresh bool) bool {
@@ -98,7 +103,7 @@ func (x *exec) resumeCompose(ctx context.Context, fresh bool) bool {
 	if terr == nil {
 		x.t = t
 	}
-	reverting := slices.ContainsFunc(x.run.Steps, func(s Step) bool { return s.Name == "revert" && (s.Status == "running" || s.Status == "ok") })
+	reverting := x.reverting()
 	switch {
 	case x.run.HostEdit == nil && x.pending("deploy"):
 		if x.run.Snapshot == nil && x.run.RevertOf == nil && x.run.FixID == 0 {
@@ -124,10 +129,14 @@ func (x *exec) resumeCompose(ctx context.Context, fresh bool) bool {
 	return true
 }
 
-// resumeInPlace finishes a swap in place that a restart interrupted; false:
+// resumeInPlace finishes a swap in place that a restart interrupted, or the
+// way back from it; false:
 // the new container is up, and verifying it goes on.
 func (x *exec) resumeInPlace(ctx context.Context) bool {
-	const why = "Farranest restarted halfway through the update"
+	why, reverting := "Farranest restarted halfway through the update", x.reverting()
+	if reverting {
+		why = "Farranest restarted while it was going back"
+	}
 	var ip upd.InPlace
 	if x.m.InPlace != nil {
 		ip = x.m.InPlace()
@@ -151,6 +160,10 @@ func (x *exec) resumeInPlace(ctx context.Context) bool {
 			continue
 		case err != nil:
 			x.revertFailed(ctx, why, err.Error())
+		case reverting && rec.Image != x.run.OldImageID:
+			x.rollback(ctx, why)
+		case reverting:
+			x.reverted(ctx, fmt.Sprintf("%s. The previous image was restored.", why))
 		case rec.NewID != "":
 			x.run.NewID, x.run.OldImageID = rec.NewID, rec.OldImageID
 			// The list from before the restart may not have it.

@@ -135,3 +135,49 @@ func TestRestartBeforeAChangeIsKnown(t *testing.T) {
 		})
 	}
 }
+
+// Farranest died while it put the previous container back. The next start ends
+// that, and never takes the previous version for the new one that went well.
+func TestResumeInPlaceGoesOnGoingBack(t *testing.T) {
+	for name, c := range map[string]struct {
+		missing   bool
+		rec       upd.Recovery
+		err       error
+		want, why string
+		calls     string
+	}{
+		"between the two renames":  {missing: true, rec: upd.Recovery{Restored: true, Image: "sha256:old"}, want: RReverted, why: "previous image was restored", calls: "recover web"},
+		"the old one was up":       {rec: upd.Recovery{Image: "sha256:old"}, want: RReverted, why: "previous image was restored", calls: "recover web"},
+		"the new one was still up": {rec: upd.Recovery{NewID: "n", OldImageID: "sha256:old", Image: "sha256:new"}, want: RReverted, why: "previous image was restored", calls: "recover web,rollback web"},
+		"it can't be told":         {missing: true, err: errors.New("two copies"), want: RRevertFailed, why: "two copies", calls: "recover web"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld()
+			w.add(Target{ID: "1:web", Name: "web", Local: true, Image: "acme/web:latest", Digests: []string{"docker.io/acme/web@sha256:old"}})
+			w.recover = func() (upd.Recovery, error) { return c.rec, c.err }
+			m, _ := setup(t, w, nil)
+			m.DefaultAuto = "none"
+			ctx := context.Background()
+			m.Check(ctx)
+			run := &Run{ContainerID: "1:web", Name: "web", From: Version{Tag: "latest", Digest: "sha256:old"}, To: Version{Tag: "latest", Digest: "sha256:fresh"},
+				Mode: "inplace", ChangeKind: "digest", State: RVerifying, StartedAt: time.Now(), NewID: "n", OldImageID: "sha256:old",
+				Steps: []Step{{Name: "pull", Status: "ok"}, {Name: "recreate", Status: "ok"}, {Name: "verify", Status: "failed"}, {Name: "revert", Status: "running"}, {Name: "notify", Status: "pending"}}}
+			if err := m.saveRun(ctx, run); err != nil {
+				t.Fatal(err)
+			}
+			if c.missing {
+				w.mu.Lock()
+				delete(w.targets, "1:web")
+				w.mu.Unlock()
+			}
+			m.enqueue(run.ID)
+			got := waitRun(t, m, run.ID)
+			waitIdle(t, m)
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			if got.State != c.want || strings.Join(w.inplace, ",") != c.calls || got.Diagnosis == nil || !strings.Contains(*got.Diagnosis, c.why) || len(w.notified) != 1 {
+				t.Fatalf("calls %v, notices %d: %+v", w.inplace, len(w.notified), got)
+			}
+		})
+	}
+}

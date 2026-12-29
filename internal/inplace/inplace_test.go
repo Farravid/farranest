@@ -193,7 +193,7 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 				nets[n] = full
 			}
-			js(200, map[string]any{"Id": c.ID, "Name": "/" + c.Name, "Image": "sha256:img-" + c.Image, "Config": c.Config, "HostConfig": c.HostConfig,
+			js(200, map[string]any{"Id": c.ID, "Name": "/" + c.Name, "Image": "sha256:img-" + strings.TrimPrefix(c.Image, "sha256:img-"), "Config": c.Config, "HostConfig": c.HostConfig,
 				"Created": c.Created, "State": map[string]any{"Running": c.Running, "FinishedAt": c.Finished},
 				"Mounts": c.Mounts, "NetworkSettings": map[string]any{"Networks": nets}})
 		case parts[2] == "stop":
@@ -596,6 +596,64 @@ func TestRecoverCutHalfwayGoesOn(t *testing.T) {
 			app := f.find("jellyfin")
 			if err != nil || app == nil || !app.Running || app.ID != "old0123456789abcdef" || len(f.ctrs) != 1 || f.together != "" || app.restart() != "always:0" {
 				t.Fatalf("dead after %d and %d changes: %v, app %+v, %d containers, %q ran at once", lives, again, err, app, len(f.ctrs), f.together)
+			}
+			if ended {
+				break
+			}
+		}
+	}
+}
+
+// The same while it goes back after a failed verification, with the previous
+// container kept or gone (it is then recreated from its image). The hub calls
+// Recover, and Rollback again if the image is still the new one.
+func TestRollbackCutHalfwayGoesOn(t *testing.T) {
+	const old = "old0123456789abcdef"
+	for _, x := range []struct {
+		kept, boot bool
+		policy     string
+		retries    int
+	}{
+		{true, false, "always", 0}, {true, true, "always", 0}, {true, true, "on-failure", 5}, {true, true, "no", 0},
+		{false, false, "always", 0}, {false, true, "always", 0},
+	} {
+		for lives := 0; ; lives++ {
+			f, c := setup(t)
+			c.second = time.Millisecond
+			f.ctrs[old].HostConfig["RestartPolicy"] = map[string]any{"Name": x.policy, "MaximumRetryCount": x.retries}
+			id, image, err := c.Recreate(context.Background(), "jellyfin", ref(t, "jellyfin/jellyfin:10.11.3"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !x.kept {
+				delete(f.ctrs, old)
+			}
+			c.now = func() time.Time { return fakeStart.Add(10 * time.Minute) }
+			f.cut(lives)
+			c.Rollback(context.Background(), id, image)
+			ended := f.revive()
+			if x.boot {
+				f.reboot()
+			}
+			if x.policy == "no" && len(f.ctrs) == 1 {
+				break // it was back; the app is down because of the reboot
+			}
+			at := fmt.Sprintf("%+v, dead after %d changes", x, lives)
+			var left []string
+			for _, x := range f.ctrs {
+				left = append(left, fmt.Sprintf("%s running %v", x.Name, x.Running))
+			}
+			rec, err := c.Recover(context.Background(), "jellyfin", fakeStart)
+			if err == nil && rec.Image != image {
+				_, err = c.Rollback(context.Background(), "jellyfin", image)
+			}
+			f.reboot()
+			app := f.find("jellyfin")
+			if err != nil || app == nil || x.kept && (app.ID != old || len(f.ctrs) != 1) || strings.TrimPrefix(app.Image, "sha256:img-") != "jellyfin/jellyfin:10.11.2" {
+				t.Fatalf("%s, left %v: %+v %v, app %+v, %d containers", at, left, rec, err, app, len(f.ctrs))
+			}
+			if f.together != "" || app.Running != (x.policy != "no") || app.restart() != fmt.Sprintf("%s:%d", x.policy, x.retries) {
+				t.Fatalf("%s, left %v: %q ran at once, app %+v", at, left, f.together, app)
 			}
 			if ended {
 				break

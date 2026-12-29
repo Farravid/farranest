@@ -668,7 +668,8 @@ func inOrder(times ...string) bool {
 	return true
 }
 
-// Recover ends a Recreate of name begun after since that nobody saw end,
+// Recover ends a Recreate or Rollback of name, whose update began after
+// since, that nobody saw end,
 // because Farranest died in it. It goes by the names swap gives, and by
 // Docker's own times for the container called name, which has no mark: only
 // the one swap created was made while the old one still ran, and only the
@@ -724,7 +725,7 @@ func (c *Client) Recover(ctx context.Context, name string, since time.Time) (upd
 			return none, fmt.Errorf("someone changed %s since, so nothing was touched. The previous container is %s", name, prev.Name)
 		}
 		if cur != nil && cur.State.Running {
-			return upd.Recovery{NewID: cur.ID, OldImageID: prev.Image}, nil
+			return upd.Recovery{NewID: cur.ID, OldImageID: prev.Image, Image: cur.Image}, nil
 		}
 		if cur != nil {
 			made = cur
@@ -736,14 +737,14 @@ func (c *Client) Recover(ctx context.Context, name string, since time.Time) (upd
 			return none, err
 		}
 		c.remove(bg, made.ID)
-		return upd.Recovery{Restored: true}, nil
+		return upd.Recovery{Restored: true, Image: prev.Image}, nil
 	}
 
 	if other == nil {
 		if cur == nil || !cur.State.Running {
 			return none, fmt.Errorf("%s is not running and nothing shows that this update stopped it, so nothing was touched", name)
 		}
-		return none, nil
+		return upd.Recovery{Image: cur.Image}, nil
 	}
 	if cur == nil {
 		return none, fmt.Errorf("there is no container called %s and no copy of it, so nothing was touched", name)
@@ -774,7 +775,7 @@ func (c *Client) Recover(ctx context.Context, name string, since time.Time) (upd
 		return none, err
 	}
 	c.remove(bg, other.id)
-	return upd.Recovery{Restored: restored}, nil
+	return upd.Recovery{Restored: restored, Image: cur.Image}, nil
 }
 
 // Rollback puts back the container Recreate kept. If it is gone, it
@@ -801,7 +802,8 @@ func (c *Client) Rollback(ctx context.Context, containerID, oldImageID string) (
 	}
 	bg := context.WithoutCancel(ctx)
 	oldName, policy := old.Name, restartOf(in)
-	if err := c.putBack(bg, name, c.stamp(), old, in); err != nil {
+	// The same time as the old one's: to Recover, both are of one update.
+	if err := c.putBack(bg, name, strings.TrimPrefix(oldName, name+"-farranest-old-"), old, in); err != nil {
 		c.setRestart(bg, old, noRestart)
 		c.rename(bg, old.ID, oldName)
 		c.setRestart(bg, in, policy)

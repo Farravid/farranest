@@ -1240,6 +1240,8 @@ new one, both on the same data. The new container has the app's policy. Going
 back (`putBack`), the one that failed gives it up before the old one gets it,
 and carries it in its name in between
 (`<app>-farranest-failed-<time>-<policy>.<retries>`), so a cut does not lose it.
+A run that dies while going back resumes the same way: it ends as `reverted`
+once the app runs the previous image, and until then it goes back again.
 
 **Special containers.** Containers that lend their network to others
 (`network_mode: service:…`) never update alone. Farranest's own containers
