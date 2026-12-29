@@ -491,6 +491,22 @@ func (s *Service) plan(ctx context.Context, o Options) (*plan, error) {
 				p.affected[n] = "asked for"
 			}
 		}
+		// What the changes don't name: totals and texts about another machine in
+		// a diagram of the rules, and links to a diagram that goes.
+		stay := finalSet(cur, nil, p.gone)
+		for n := range p.specs {
+			stay[n] = cur[n]
+		}
+		for n, d := range cur {
+			if _, ok := p.affected[n]; ok || slicesContains(p.gone, n) {
+				continue
+			}
+			if sp, ok := p.specs[n]; ok && d.By == "rules" && d.IR != string(sp.IR) {
+				p.affected[n] = "out of date"
+			} else if unlink(d.IR, stay) != nil {
+				p.affected[n] = "links to a diagram that is gone"
+			}
+		}
 	}
 	return p, nil
 }

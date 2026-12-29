@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/homelab"
+	"github.com/farravid/farranest/internal/perfiles"
 )
 
 // house is a graph with the containers given as "machine/project/name" (no
@@ -136,6 +137,123 @@ func TestNoLinksToMachinesWithoutDiagram(t *testing.T) {
 	for _, m := range Summarize(g).Machines {
 		if _, ok := all[m.Diagram]; ok != (m.Name != "traefik") || !ok && m.Diagram != "" {
 			t.Errorf("%s opens %q", m.Name, m.Diagram)
+		}
+	}
+}
+
+func relabel(g *homelab.Graph, id, label string) {
+	for i := range g.Nodes {
+		if g.Nodes[i].ID == id {
+			g.Nodes[i].Label = label
+		}
+	}
+}
+
+// drawEditable is a model that delivers what the rules draw from g's facts of
+// each diagram of the rules it may edit.
+func drawEditable(g *homelab.Graph) func(perfiles.Call, int) string {
+	return func(c perfiles.Call, _ int) string {
+		if c.Mode != "regenerate" {
+			return `{"ok": true}`
+		}
+		var ds []string
+		for _, sp := range Build(From(g), "en", nil) {
+			if strings.Contains(c.User, "\n- "+sp.Name+": ") {
+				ds = append(ds, fmt.Sprintf(`{"name":%q,"type":"architecture","ir":%s}`, sp.Name, sp.IR))
+			}
+		}
+		return `{"diagrams":[` + strings.Join(ds, ",") + `]}`
+	}
+}
+
+// Renaming the proxy's machine, which gives its diagram another name, redraws
+// the diagrams that link to the old one, with AI and without.
+func TestRenamedMachineRedrawsWhatLinksToIt(t *testing.T) {
+	for _, ai := range []bool{false, true} {
+		g := house("edge//caddy", "nas//jellyfin")
+		route(g, "ctr:1:caddy", "tv.example.com", "ctr:2:jellyfin")
+		var model *fakeModel
+		if ai {
+			model = &fakeModel{reply: drawEditable(g)}
+		}
+		s, _ := newService(t, g, model)
+		ctx := context.Background()
+		if err := s.Regenerate(ctx, Options{Scope: "auto"}); err != nil {
+			t.Fatal(err)
+		}
+		relabel(g, "machine:1", "gateway")
+		if err := s.Regenerate(ctx, Options{Scope: "auto"}); err != nil {
+			t.Fatalf("ai %t: %v", ai, err)
+		}
+		ds, _ := s.Store.All(ctx)
+		if st := s.Store.State(ctx); !contains(st.Last.Redone, "machine-nas") || len(Dangling(ds)) > 0 || strings.Contains(ds["machine-nas"].IR, "on edge") {
+			t.Errorf("ai %t: redone %v, %v", ai, st.Last.Redone, Dangling(ds))
+		}
+	}
+}
+
+// The same with a topic diagram that names none of the machine's containers.
+func TestTopicDiagramThatLinksToAGoneMachineIsEditable(t *testing.T) {
+	g := house("edge//caddy", "nas//jellyfin")
+	s, _ := newService(t, g, &fakeModel{reply: drawEditable(g)})
+	ctx := context.Background()
+	if err := s.Regenerate(ctx, Options{Scope: "auto"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Store.Save(ctx, []Diagram{{Name: "flow-access", Type: "sequence", By: "ai", IR: `{"meta":{},"participants":[{"id":"e","label":"Entry","href":"machine-edge.html"}]}`}}, nil)
+	relabel(g, "machine:1", "gateway")
+	s.Regenerate(ctx, Options{Scope: "auto"})
+	if st := s.Store.State(ctx); !contains(st.Last.Affected, "flow-access") || contains(st.Last.Affected, "machine-nas") {
+		t.Fatalf("affected %v", st.Last.Affected)
+	}
+}
+
+// A route more changes the totals of the overview and of the proxy's machine,
+// not only the diagram of where it ends.
+func TestNewRouteRedrawsTheTotals(t *testing.T) {
+	g := house("edge//caddy", "nas//jellyfin", "nas//kavita")
+	route(g, "ctr:1:caddy", "tv.example.com", "ctr:2:jellyfin")
+	s, _ := newService(t, g, nil)
+	ctx := context.Background()
+	if err := s.Regenerate(ctx, Options{Scope: "auto"}); err != nil {
+		t.Fatal(err)
+	}
+	route(g, "ctr:1:caddy", "books.example.com", "ctr:2:kavita")
+	if err := s.Regenerate(ctx, Options{Scope: "auto"}); err != nil {
+		t.Fatal(err)
+	}
+	ds, _ := s.Store.All(ctx)
+	for _, n := range []string{Overview, "machine-edge"} {
+		if !strings.Contains(ds[n].IR, "reverse proxy · 2 routes") {
+			t.Errorf("%s keeps the old total: %s", n, ds[n].IR)
+		}
+	}
+}
+
+func TestAffectedByRoutes(t *testing.T) {
+	g := house("edge//caddy", "nas//jellyfin", "zeta//other")
+	g.Nodes = append(g.Nodes, homelab.Node{ID: "dev:x", Kind: "device", Label: "printer"})
+	route(g, "ctr:1:caddy", "tv.example.com", "ctr:2:jellyfin")
+	base := From(g)
+	specs, cur := map[string]Spec{}, map[string]Diagram{}
+	for _, sp := range Build(base, "en", nil) {
+		specs[sp.Name] = sp
+		cur[sp.Name] = Diagram{Name: sp.Name, Type: sp.Type, By: "ai", IR: string(sp.IR)}
+	}
+	for to, want := range map[string]string{
+		"ctr:2:jellyfin": "[machine-edge machine-nas overview]",
+		"machine:2":      "[machine-edge machine-nas overview]",
+		"dev:x":          "[machine-edge overview]",
+	} {
+		more := *g
+		more.Nodes, more.Edges = append([]homelab.Node{}, g.Nodes...), append([]homelab.Edge{}, g.Edges...)
+		route(&more, "ctr:1:caddy", "new.example.com", to)
+		var got []string
+		for n := range Affected(From(&more), &base, false, specs, cur) {
+			got = append(got, n)
+		}
+		if fmt.Sprint(sorted(got)) != want {
+			t.Errorf("a route to %s: affected %v, want %s", to, sorted(got), want)
 		}
 	}
 }
