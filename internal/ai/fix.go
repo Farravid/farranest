@@ -12,8 +12,8 @@ import (
 )
 
 // Fixer implements upd.Fixer: after an update fails and is reverted, it asks
-// the AI for a change of the compose or .env (ARCHITECTURE.md, "Update
-// assistant"). Secrets arrive masked; logs, diagnosis and notes are
+// the AI for a change of the compose or .env (docs/architecture/updates.md). Secrets
+// arrive masked; logs, diagnosis and notes are
 // untrusted data in delimited blocks. The answer is only a proposal: Farranest
 // validates it against the files and a person merges the PR.
 type Fixer struct{ o Options }

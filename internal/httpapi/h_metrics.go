@@ -19,7 +19,7 @@ import (
 // closed set or names something Farranest watches (monitors, machines, disks,
 // mounts, backup jobs), so the series grow with the monitors: a container
 // appears only through its monitor, and goes when that monitor is archived.
-// LAN devices are only counted (ARCHITECTURE.md, "Prometheus").
+// LAN devices are only counted (docs/architecture/api.md).
 
 var monitorStatuses = []uptime.Status{uptime.StatusUp, uptime.StatusDegraded, uptime.StatusDown, uptime.StatusUnknown,
 	uptime.StatusMaintenance, uptime.StatusPaused, uptime.StatusOff, uptime.StatusRetired}

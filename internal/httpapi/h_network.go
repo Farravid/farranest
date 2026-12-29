@@ -10,7 +10,8 @@ import (
 	"github.com/farravid/farranest/internal/settings"
 )
 
-// Phase 4: devices on the LAN and farranest-scanner (ARCHITECTURE.md).
+// Phase 4: devices on the LAN and farranest-scanner
+// (docs/architecture/network-scanner.md).
 func (s *Server) networkRoutes() []Route {
 	return []Route{
 		r("GET", "/devices", "Network", "devicesList", "Devices on the network (filter: all, unknown, new, online, random; q: text)", "read").with(s.devicesList).io("", "[]Device"),

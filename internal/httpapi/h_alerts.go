@@ -131,7 +131,8 @@ func (s *Server) links(incidentID, monitorID int64, container string) map[string
 	return l
 }
 
-// AlertPayloads builds the webhook bodies documented in ARCHITECTURE.md
+// AlertPayloads builds the webhook bodies documented in
+// docs/architecture/notifications.md
 // ("Webhook for agents"): one per incident the notification is about.
 func (s *Server) AlertPayloads(ctx context.Context, n notify.Notification) []notify.WebhookEvent {
 	if n.Event == "" || len(n.AlertIDs) == 0 {

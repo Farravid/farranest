@@ -1,5 +1,5 @@
 // Package diagrams keeps the homelab map's diagrams (docs: website "Homelab
-// map"; ARCHITECTURE.md, "Homelab map diagrams"): archify pages built from
+// map"; docs/architecture/homelab-map.md): archify pages built from
 // the fact graph of internal/homelab, never from guesses. Without AI the hub
 // lays them out itself (build.go); with AI the "diagrams" agent improves
 // them (agent.go) under the same checks. Both render through the optional

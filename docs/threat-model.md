@@ -97,7 +97,7 @@ farranest-agent (other machines)       ─▶ wss://…/api/v1/agent/ws ─▶ f
   requires the `X-Farranest-CSRF` header with the session token.
 - **Granular permissions, one model**: `read`, `logs`, `restart`, `update`,
   `destructive`, `admin`. The web UI and the API check them the same way, on the
-  server; each route declares the one it requires (table in `ARCHITECTURE.md`)
+  server; each route declares the one it requires (`internal/httpapi/registry.go`)
   and a 403 says which one is missing. The `admin` and `viewer` roles are only
   templates when creating users.
 - **`restart` and `destructive` never go together by default.** Giving both to a
@@ -360,7 +360,7 @@ without an account, so its port is treated as reachable by anyone
   approval carries the fingerprint the person saw, so it can't fall on an agent
   that has another key, and machine ids are never reused. Everything a report brings has a limit per
   report, one machine has one connection, and above 10 messages per second the
-  hub stops reading from it (`ARCHITECTURE.md`, *Hub ↔ agent channel*).
+  hub stops reading from it (`docs/architecture/agent-channel.md`).
   **Remaining risk**: an approved agent can report addresses that are not its
   own. While the other machine is on, or was within the last 10 minutes, the
   audit log records the dispute and the checks of what the proxy sends to that
@@ -910,7 +910,7 @@ without an account, so its port is treated as reachable by anyone
   Farranest does not know what its script touches; and what a container needs is
   known only as far as the homelab map and its network mode show it.
 - **Changes with effect**: each tool declares its class in one table
-  (ARCHITECTURE.md, "Action classes"), and a tool that declares none asks.
+  (`docs/architecture/mcp.md`, *Action classes*), and a tool that declares none asks.
   Reversible changes (start and restart, maintenance windows, going back from the
   last update, checks, proposals another person decides; creating, editing, pausing, archiving
   and recovering monitors and services, accepting or dismissing a discovered one, stopping
@@ -999,7 +999,7 @@ without an account, so its port is treated as reachable by anyone
   never leave through the API or the MCP (only `hasKey`).
 - **Claude Code engine (subscription)**: Farranest launches the official Claude Code CLI
   inside its container for a single model response and kills it when
-  the message ends (ARCHITECTURE.md, "Claude Code engine").
+  the message ends (`docs/architecture/ai.md`, *Connections and providers*).
   - The `claude setup-token` token is stored in its connection under Settings › AI and
     is sealed like the model keys,
     never leaves through the API (`hasKey`), is only written by a person (an API

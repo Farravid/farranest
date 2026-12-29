@@ -1,6 +1,6 @@
 // Package review is the summary of what Farranest did on its own and the short
-// list of things it needs approved (ARCHITECTURE.md, «Principio: Farranest se
-// configura solo»). People and agents read and resolve it the same way.
+// list of things it needs approved (ARCHITECTURE.md). People and agents read and
+// resolve it the same way.
 package review
 
 import (

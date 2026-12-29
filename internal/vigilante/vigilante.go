@@ -1,5 +1,5 @@
 // Package vigilante diagnoses incidents with the "watchdog" agent
-// (ARCHITECTURE.md, "Vigilante"). When an incident opens it waits a minute,
+// (docs/architecture/watchdog.md). When an incident opens it waits a minute,
 // gathers the incidents that started together, and asks the agent what
 // failed and why. The agent may ask for one action on what failed (or on
 // the common cause of the group, or a remedy of the machine); that action is the pilot's

@@ -20,7 +20,7 @@ type Candidate struct {
 }
 
 // Discoverer finds a local AI server when none is configured
-// (ARCHITECTURE.md, «Farranest configures itself»).
+// (ARCHITECTURE.md).
 type Discoverer struct {
 	Candidates func(ctx context.Context) []Candidate
 	// Probe lists the models at base (GET base/v1/models).

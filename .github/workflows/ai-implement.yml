@@ -87,7 +87,8 @@ jobs:
             Read it from ${{ runner.temp }}/issue.md (the issue and the comments of
             maintainers).
 
-            1. Read AGENTS.md, ARCHITECTURE.md and .github/pull_request_template.md.
+            1. Read AGENTS.md, ARCHITECTURE.md, the docs/architecture files its table
+               gives for what you change, and .github/pull_request_template.md.
                If the issue is too vague, too large for one PR, or needs a design
                decision, comment with your questions, add triage:needs-info, remove
                ai:implement, and stop.

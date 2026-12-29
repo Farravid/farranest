@@ -748,7 +748,7 @@ type LogLine struct {
 	Stream string `json:"stream,omitempty"` // stdout | stderr | journal
 }
 
-// --- Phase 4: farranest-scanner (ARCHITECTURE.md, "Phase 4: Network") ---
+// --- Phase 4: farranest-scanner (docs/architecture/network-scanner.md) ---
 //
 // Scanner → hub: hello (Inventory.Role "scanner"), interfaces, scan.
 // Hub → scanner: config, cmd "scan.now" (the only scanner command).

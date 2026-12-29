@@ -1,6 +1,6 @@
 // Package memory keeps what fixed each problem: a note per problem of a
 // monitor, written when the pilot verified the fix and handed back by the
-// diagnosis the next time (ARCHITECTURE.md, "Memory").
+// diagnosis the next time (docs/architecture/knowledge.md).
 //
 // The code writes the symptom, the fix and the check; the agent only the cause
 // and which log line proves it. So nothing a log says becomes the note's advice,

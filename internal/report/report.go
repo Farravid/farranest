@@ -1,6 +1,6 @@
 // Package report writes the monthly report: last month's availability and
 // outages, and the state of the backups, sent once through the notification
-// channels (ARCHITECTURE.md, "Monthly report").
+// channels (docs/architecture/notifications.md).
 package report
 
 import (

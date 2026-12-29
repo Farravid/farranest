@@ -1,5 +1,5 @@
 // Package gitops updates compose files in a git host instead of the host
-// (ARCHITECTURE.md, "Phase 5: Updates"): a commit, a pull request, or a
+// (docs/architecture/updates.md): a commit, a pull request, or a
 // pull request Farranest merges itself. Push to the branch deploys, so git never
 // drifts from what runs. Only the `image:` line changes. The git host itself
 // sits behind Forge.

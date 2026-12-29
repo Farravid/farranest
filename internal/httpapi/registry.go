@@ -8,7 +8,7 @@ import (
 
 // Route is one API operation. The mux, the OpenAPI document and the tests are
 // built from the same list, so a route can't be served without being
-// documented (ARCHITECTURE.md).
+// documented (docs/architecture/api.md).
 type Route struct {
 	Method, Path string
 	// Scopes: any one of them is enough. Empty means any signed-in caller,

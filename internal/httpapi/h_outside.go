@@ -11,7 +11,8 @@ import (
 	"github.com/farravid/farranest/internal/outside"
 )
 
-// Outside tools (ARCHITECTURE.md): other people's MCP servers that the agents
+// Outside tools (docs/architecture/outside-tools.md): other people's MCP servers that
+// the agents
 // may ask. Only a person adds them and says which agent uses what.
 
 func (s *Server) outsideRoutes() []Route {

@@ -1,6 +1,5 @@
 // Package backup makes consistent copies of Farranest's own database and
-// restores one while the hub is stopped (ARCHITECTURE.md, "Backing up
-// Farranest").
+// restores one while the hub is stopped (docs/architecture/self-backup.md).
 //
 // A copy is one SQLite file made with VACUUM INTO, so it is consistent while
 // the hub keeps writing. It holds everything, settings included; secrets stay

@@ -1,5 +1,5 @@
-// Package pilot is Farranest's autopilot (ARCHITECTURE.md, phase 8, the
-// autopilot): it watches what happens, proposes reversible actions, applies
+// Package pilot is Farranest's autopilot (docs/architecture/autopilot.md): it watches
+// what happens, proposes reversible actions, applies
 // them when the person's policy allows, verifies them, writes its reasoning
 // to the audit and undoes what didn't work. It acts only through caller.Doer,
 // like any API client, and nothing it does is destructive or leaves home.

@@ -15,8 +15,8 @@ import (
 	"github.com/farravid/farranest/internal/vigilante"
 )
 
-// newAgents is the runner every AI agent calls through (ARCHITECTURE.md,
-// "Agents and profiles"): the connection of Settings › AI it chose, behind
+// newAgents is the runner every AI agent calls through (docs/architecture/ai.md): the
+// connection of Settings › AI it chose, behind
 // the AI gate (airgap and "Outgoing connections"), and its activity.
 func newAgents(set *settings.Service, prof *perfiles.Store, out *outbound.Registry) *agentes.Runner {
 	return &agentes.Runner{Store: prof, Reveal: set.Reveal,
@@ -52,8 +52,8 @@ func aiDestinations(set *settings.Service) []outbound.Destination {
 }
 
 // newVigilante gives the agents their tools (the MCP server to read, the
-// pilot to act) and wires the vigilante to the pilot (ARCHITECTURE.md,
-// "Agents and profiles" and "Watchdog"): while it has an incident
+// pilot to act) and wires the vigilante to the pilot (docs/architecture/ai.md and
+// "Watchdog"): while it has an incident
 // in hand the pilot's rule waits; a person's "no" to an action an agent
 // asked for is a correction of that agent; the brake goes to its activity.
 func newVigilante(d deps) *vigilante.Vigilante {

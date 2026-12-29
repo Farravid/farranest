@@ -1,7 +1,7 @@
 // Package inplace updates a container on the host without Compose files:
 // pull the image and recreate the container with exactly the same
 // configuration, keeping the old one stopped until the verification is over
-// (ARCHITECTURE.md, "Phase 5: Updates"). It talks to the Docker Engine
+// (docs/architecture/updates.md). It talks to the Docker Engine
 // API through the opt-in socket-proxy-updater.
 package inplace
 

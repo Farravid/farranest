@@ -14,8 +14,8 @@ import (
 	"github.com/farravid/farranest/internal/upd"
 )
 
-// Third-party apps (ARCHITECTURE.md, "Third-party apps: the compose file of the
-// host"): their compose lives only on the host, so Farranest does what the person
+// Third-party apps (docs/architecture/host-compose.md): their compose lives only on
+// the host, so Farranest does what the person
 // would do there, through the machine's agent: change the tag in the image:
 // line, docker compose pull and up -d for that service, verify, and put the
 // file and the previous image back if it fails. If it failed, the AI proposes

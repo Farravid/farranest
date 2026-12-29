@@ -1,8 +1,8 @@
 // Package pilotgate is the contract between the autopilot (internal/pilot)
 // and the flows that already act on their own (incorporating detected
 // services, patch updates). Before acting, a flow asks the gate; the pilot
-// applies the policy, the pause switch and the hourly limit (ARCHITECTURE.md,
-// phase 8, the autopilot).
+// applies the policy, the pause switch and the hourly limit
+// (docs/architecture/autopilot.md).
 package pilotgate
 
 import (

@@ -23,7 +23,6 @@ var spanishAllowed = []string{
 	"internal/oui/oui.csv.gz", // vendor names from the IEEE registry
 	"src/",                    // the web has its own i18n (src/i18n/es.ts)
 	"website/",                // docs site, checked by its own build
-	"ARCHITECTURE.md",         // maintainers' design notes, not shipped
 	"CHANGELOG.md",            // history, written by release-please
 	"public/",
 	"package-lock.json",

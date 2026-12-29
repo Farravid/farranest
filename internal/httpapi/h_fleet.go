@@ -25,7 +25,7 @@ import (
 	"github.com/farravid/farranest/internal/review"
 )
 
-// Phase 2 routes (ARCHITECTURE.md).
+// Phase 2 routes (docs/architecture/machines.md).
 
 // machineChanged: SQLite gives the id of a pending machine that gave up its
 // place to the next one, so the id alone could approve another agent.

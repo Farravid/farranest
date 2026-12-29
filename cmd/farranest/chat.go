@@ -21,7 +21,7 @@ import (
 	"github.com/farravid/farranest/internal/settings"
 )
 
-// newChat wires phase 6 (ARCHITECTURE.md, «Chat») and returns the chat and a start
+// newChat wires phase 6 (docs/architecture/chat.md) and returns the chat and a start
 // func that looks for an AI on the network; it calls the API, so it runs after AddRoutes.
 func newChat(ctx context.Context, d deps) (*chat.Service, func(context.Context)) {
 	set := d.set

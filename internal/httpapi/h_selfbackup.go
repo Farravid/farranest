@@ -14,7 +14,7 @@ import (
 
 // Copies of Farranest's own database (Settings › Backup and restore). The
 // restore is not a route: it runs as `farranest restore <file>` with the hub
-// stopped (ARCHITECTURE.md, "Backing up Farranest").
+// stopped (docs/architecture/self-backup.md).
 func (s *Server) selfBackupRoutes() []Route {
 	return []Route{
 		r("GET", "/system/backup", "System", "selfBackupDownload", "Downloads a consistent copy of Farranest's database, settings included; secrets stay encrypted with FARRANEST_SECRET_KEY", "admin").person().with(s.selfBackupDownload).stream("application/vnd.sqlite3"),

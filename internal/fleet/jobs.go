@@ -19,8 +19,8 @@ import (
 	"github.com/farravid/farranest/internal/uptime"
 )
 
-// Backups and automatic updates (ARCHITECTURE.md, "Backups and system
-// updates"). The agent reports its scheduled jobs with every run it can
+// Backups and automatic updates (docs/architecture/jobs-and-tasks.md). The agent
+// reports its scheduled jobs with every run it can
 // still read; the hub keeps each run for a year and gives each job a "job"
 // monitor that judges the last run and whether the next one is late.
 const (

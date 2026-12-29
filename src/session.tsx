@@ -6,7 +6,7 @@ export interface Session {
   boot: Bootstrap
   user: User
   isAdmin: boolean
-  /** Same permission model as API keys (ARCHITECTURE.md, «Permisos»). */
+  /** Same permission model as API keys (docs/architecture/auth.md). */
   can: (scope: Scope) => boolean
   logout: () => Promise<void>
   refresh: () => Promise<void>

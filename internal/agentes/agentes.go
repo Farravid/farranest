@@ -1,5 +1,5 @@
-// Package agentes runs every call of Farranest's AI agents (ARCHITECTURE.md,
-// "Agents and profiles"): it takes the agent's current prompt for the mode
+// Package agentes runs every call of Farranest's AI agents (docs/architecture/ai.md):
+// it takes the agent's current prompt for the mode
 // and its model from the profiles (internal/perfiles), calls the model
 // through the AI gate (airgap and "Outbound connections") and writes the
 // call in the agent's activity. The chat streams its own calls with the same

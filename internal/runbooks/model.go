@@ -1,5 +1,6 @@
-// Package runbooks runs named, deterministic actions (ARCHITECTURE.md,
-// «Runbooks»). A runbook acts only through caller.Doer: every step is an
+// Package runbooks runs named, deterministic actions
+// (docs/architecture/remediation.md). A runbook acts only through caller.Doer: every
+// step is an
 // in-process API call made as whoever launched it, so it passes the same
 // scopes, audit, idempotency and approvals as any request. There is no step
 // that runs a command.

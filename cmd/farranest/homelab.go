@@ -13,7 +13,7 @@ import (
 	"github.com/farravid/farranest/internal/proxmox"
 )
 
-// newHomelab wires phase 7 (ARCHITECTURE.md, «Homelab facts»). It starts after
+// newHomelab wires phase 7 (docs/architecture/homelab-map.md). It starts after
 // AddRoutes, because it calls the API.
 func newHomelab(d deps) *homelab.Service {
 	if d.cfg.Demo {

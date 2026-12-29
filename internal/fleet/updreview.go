@@ -17,7 +17,7 @@ import (
 	"github.com/farravid/farranest/internal/uptime"
 )
 
-// The update reviewer (ARCHITECTURE.md, "Update review").
+// The update reviewer (docs/architecture/jobs-and-tasks.md).
 // The update scripts verify with Farranest's monitors and roll back on their own;
 // this is the agent that looks before and after and says it
 // in words: what is about to be installed and whether it looks risky, what

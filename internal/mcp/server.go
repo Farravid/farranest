@@ -1,5 +1,5 @@
 // Package mcp is Farranest's MCP server over streamable HTTP (protocol
-// 2025-06-18; ARCHITECTURE.md, "MCP"). Every tool is one API route run
+// 2025-06-18; docs/architecture/mcp.md). Every tool is one API route run
 // in-process through caller.Doer as the calling key, so MCP has exactly the
 // permissions, audit, idempotency and approvals of the REST API — and no
 // other way to act.

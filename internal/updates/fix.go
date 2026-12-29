@@ -17,7 +17,8 @@ import (
 	"github.com/farravid/farranest/internal/upd"
 )
 
-// Phase 6: the update assistant (ARCHITECTURE.md, "Update assistant"). After an update fails and is reverted, the AI proposes a
+// Phase 6: the update assistant (docs/architecture/updates.md). After an update fails
+// and is reverted, the AI proposes a
 // change of the compose or .env; Farranest checks it against the files and applies
 // it only as a pull request a person merges. The PR is a new update run, so
 // the fix is deployed, verified and reverted like any update.

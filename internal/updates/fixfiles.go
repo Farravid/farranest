@@ -15,7 +15,7 @@ import (
 
 // Files of a fix proposal: what the AI sees (secrets masked), how its answer
 // is checked and applied to the real files, and the diff the person reviews
-// (ARCHITECTURE.md, "Update assistant").
+// (docs/architecture/updates.md).
 
 var (
 	envKey     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

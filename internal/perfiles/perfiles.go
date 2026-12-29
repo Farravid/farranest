@@ -1,5 +1,5 @@
-// Package perfiles holds the profiles of Farranest's AI agents (ARCHITECTURE.md,
-// "Agents and profiles"): what each one does, its modes and the instructions
+// Package perfiles holds the profiles of Farranest's AI agents
+// (docs/architecture/ai.md): what each one does, its modes and the instructions
 // it works with. There are few agents, each general, so that one instructions
 // holds everything it knows about its subject:
 //
@@ -55,7 +55,7 @@ type Mode struct {
 	// use (nil: none, one call with the facts). Effects are the tools that
 	// change something: the runner never runs them, it checks their target
 	// against the call's object and hands them to the pilot's gate
-	// (ARCHITECTURE.md, "Agent tools"). Never destructive.
+	// (docs/architecture/ai.md). Never destructive.
 	Tools   []string
 	Effects []string
 	file    string // contract file, when it is another mode's
