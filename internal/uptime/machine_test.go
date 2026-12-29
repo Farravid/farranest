@@ -489,3 +489,33 @@ func TestReopenedIncidentThatLastsIsAnnounced(t *testing.T) {
 	r.feed(OutcomeOK)
 	r.wantNotes(NotifyDown, NotifyRecovered)
 }
+
+// A flapping service that settles down inside a maintenance window: nobody was
+// told, so it is news when the window closes, also if "down" was the last
+// notice before it began to flap.
+func TestFlappingThatSettlesDownInMaintenanceAlertsAtEnd(t *testing.T) {
+	for _, toldBefore := range []bool{false, true} {
+		r := newRun(t)
+		r.p.Retries = 1
+		if toldBefore {
+			r.feed(OutcomeFail)
+			r.wantNotes(NotifyDown)
+		}
+		r.env.InMaintenance = true
+		for !r.s.Flapping || r.s.Status != StatusDown {
+			r.feed(OutcomeOK).feed(OutcomeFail)
+		}
+		r.notes = nil
+		r.now = r.now.Add(r.p.FlapWindow)
+		r.feed(OutcomeFail)
+		if r.s.Flapping {
+			t.Fatal("still flapping")
+		}
+		r.wantNotes()
+		r.env.InMaintenance = false
+		r.feed(OutcomeFail).feed(OutcomeFail)
+		r.wantNotes(NotifyDown)
+		r.feed(OutcomeOK)
+		r.wantNotes(NotifyDown, NotifyRecovered)
+	}
+}

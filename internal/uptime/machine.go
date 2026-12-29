@@ -444,10 +444,12 @@ func settleFlapping(s State, p Policy, env Env, now time.Time, eff []Effect) (St
 		return s, eff
 	}
 	s.Flapping, s.FlapNotified, s.Transitions = false, false, nil
+	s.Notified = s.Status
 	if p.Notify && !env.InMaintenance && s.SuppressedBy == 0 {
 		eff = append(eff, Effect{Kind: EffectNotify, Notify: NotifyStable, Status: s.Status})
+	} else if s.Status.Bad() {
+		s.Notified = StatusUnknown // still owed: it goes out when the window closes or the parent is back
 	}
-	s.Notified = s.Status
 	return s, eff
 }
 
