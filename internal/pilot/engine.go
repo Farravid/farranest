@@ -981,6 +981,9 @@ func (p *Pilot) blockedLocked(ctx context.Context, h *Handler, r pilotgate.Reque
 	if pilotgate.Refused(ctx, p.DB, r) {
 		return true, true, "a person already said no to this same change"
 	}
+	if pilotgate.Undid(ctx, p.DB, r, p.now()) {
+		return true, true, "this same change was already tried in this app and did not work"
+	}
 	if h.Once {
 		var n int
 		p.DB.QueryRowContext(ctx, `SELECT count(*) FROM pilot_actions WHERE action=? AND target=? AND id<>? AND state<>'skipped'`, r.Action, r.Target, self).Scan(&n)

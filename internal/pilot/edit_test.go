@@ -141,6 +141,13 @@ func TestConfigurationGoesBackWhenTheAlertStays(t *testing.T) {
 	if k := w.kinds(); len(k) != 1 || k[0] != "pilot.undone" {
 		t.Errorf("notices %v", w.notified)
 	}
+	if d := w.p.Submit(ctx, editOn(4, "incident:4")); d.Mode != pilotgate.Never || d.ID != 0 {
+		t.Errorf("the same change in the next incident: %+v", d)
+	}
+	w.now = w.now.Add(8 * 24 * time.Hour)
+	if d := w.p.Submit(ctx, editOn(5, "incident:5")); d.Mode != pilotgate.Ask {
+		t.Errorf("a week later: %+v", d)
+	}
 }
 
 func TestConfigurationSomeoneChangedLaterStays(t *testing.T) {
@@ -174,5 +181,26 @@ func TestConfigurationBackAndStillFailing(t *testing.T) {
 	}
 	if len(w.notified) != 1 || !strings.Contains(w.notified[0].Message, "I undid it. The file is back as it was, but the app still fails") {
 		t.Errorf("notices %v", w.notified)
+	}
+}
+
+// Put back at once by the check that follows the change: not made again either.
+func TestConfigurationPutBackAtOnceIsNotRepeated(t *testing.T) {
+	w, a := editWorld(t)
+	a.breaks = "A=2"
+	ctx := context.Background()
+	d := w.p.Submit(ctx, editOn(3, "incident:3"))
+	w.notified = nil
+	if err := w.p.approve(ctx, d.ID, "sam"); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.notified) != 1 || !strings.Contains(w.notified[0].Message, "but it failed: The container does not stay running (exited, exit code 78). The file is back as it was and the app runs with it") {
+		t.Errorf("notices %v", w.notified)
+	}
+	if x := w.action(t, d.ID); a.file != "A=1" || x.State != "failed" {
+		t.Fatalf("%q %+v", a.file, x)
+	}
+	if d := w.p.Submit(ctx, editOn(4, "incident:4")); d.Mode != pilotgate.Never {
+		t.Errorf("%+v", d)
 	}
 }

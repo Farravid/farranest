@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/store"
@@ -54,6 +55,39 @@ func TestRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got := pilotgate.Refused(context.Background(), st.DB, pilotgate.Request{Action: c.action, Params: json.RawMessage(c.want)}); got != c.refused {
+			t.Errorf("%s: %v", c.name, got)
+		}
+		st.Close()
+	}
+}
+
+func TestUndid(t *testing.T) {
+	const edit = `{"incidentId":1,"containerId":"1:app","edit":{"path":"/srv/app/.env","old":"A=1","new":"A=2"}}`
+	const again = `{"incidentId":9,"containerId":"1:app","edit":{"path":"/srv/app/.env","old":"A=1","new":"A=2","version":"x"}}`
+	const back = "the API answered 409: exit code 1. The file is back as it was and the app runs with it"
+	now := time.Now()
+	for _, c := range []struct {
+		name, action, state, note, result, want string
+		ago                                     time.Duration
+		undid                                   bool
+	}{
+		{"undone after the later check", pilotgate.ConfigEdit, "undone", pilotgate.UndoneByPilot, "", again, 6 * 24 * time.Hour, true},
+		{"put back at once", pilotgate.ConfigEdit, "failed", "", back, again, time.Hour, true},
+		{"more than a week ago", pilotgate.ConfigEdit, "undone", pilotgate.UndoneByPilot, "", again, 8 * 24 * time.Hour, false},
+		{"never made", pilotgate.ConfigEdit, "failed", "", "the API answered 409: another change is under way", again, time.Hour, false},
+		{"another value", pilotgate.ConfigEdit, "undone", pilotgate.UndoneByPilot, "", `{"containerId":"1:app","edit":{"path":"/srv/app/.env","old":"A=1","new":"A=3"}}`, time.Hour, false},
+		{"another app", pilotgate.ConfigEdit, "undone", pilotgate.UndoneByPilot, "", `{"containerId":"1:db","edit":{"path":"/srv/app/.env","old":"A=1","new":"A=2"}}`, time.Hour, false},
+		{"a restart", pilotgate.RunbooksOnAlert, "failed", "", back, again, time.Hour, false},
+	} {
+		st, err := store.Open(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.DB.Exec(`INSERT INTO pilot_actions(action,target,title,source,mode,state,note,result,params,created_at,verified_at) VALUES(?,'incident:1','x','agent:watchdog','ask',?,?,?,?,0,?)`,
+			c.action, c.state, c.note, c.result, edit, now.Add(-c.ago).UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+		if got := pilotgate.Undid(context.Background(), st.DB, pilotgate.Request{Action: c.action, Params: json.RawMessage(c.want)}, now); got != c.undid {
 			t.Errorf("%s: %v", c.name, got)
 		}
 		st.Close()

@@ -317,6 +317,9 @@ func (v *Vigilante) place(ctx context.Context, r pilotgate.Request) (pilotgate.R
 	if pilotgate.Refused(ctx, v.DB, r) {
 		return r, errRefused
 	}
+	if pilotgate.Undid(ctx, v.DB, r, v.now()) {
+		return r, errUndid
+	}
 	_, done := v.tried(ctx, &incident{ID: p.IncidentID, MonitorID: p.MonitorID, StartedAt: v.now()})
 	for _, d := range done {
 		if p.same(d) {
@@ -341,5 +344,7 @@ func (v *Vigilante) place(ctx context.Context, r pilotgate.Request) (pilotgate.R
 }
 
 var errRefused = errors.New("a person already said no to this same change: leave the case written for them")
+
+var errUndid = errors.New("this same change was already tried in this app and did not work, so it was undone: ask for a different one or ask for nothing")
 
 var errSame = errors.New("that is the same action that already failed: ask for a different one or ask for nothing")

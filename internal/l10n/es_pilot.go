@@ -169,6 +169,7 @@ func init() {
 		"already tried once": "ya se intentó una vez",
 		"its last automatic actions fixed nothing: it proposes until a person releases its brake": "sus últimas acciones automáticas no arreglaron nada: propone hasta que una persona le quite el freno",
 		"in maintenance: it goes on by itself when the window ends, if the alert is still open":   "en mantenimiento: sigue solo cuando acabe la ventana, si el aviso sigue abierto",
+		"this same change was already tried in this app and did not work":                         "este mismo cambio ya se probó en esta aplicación y no funcionó",
 		"a person already said no to this same change":                                            "una persona ya dijo que no a este mismo cambio",
 		// A proposal's summary in the review: its reason and the note.
 		"%s (in maintenance: it goes on by itself when the window ends, if the alert is still open)": "%s (en mantenimiento: sigue solo cuando acabe la ventana, si el aviso sigue abierto)",
