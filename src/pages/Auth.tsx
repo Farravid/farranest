@@ -4,6 +4,7 @@ import { api, ApiError, setCsrf } from '../api/client'
 import type { Bootstrap, DiscoveryProvider, User, AiConnection } from '../api/types'
 import { Field, Segmented } from '../components/ui'
 import { useI18n, type Lang } from '../i18n'
+import { errText } from '../lib/errText'
 import { FarranestMark } from '../lib/icons'
 import { navigate } from '../lib/router'
 import { resumeStep, setupStepKey, type SetupStep } from '../lib/setupStep'
@@ -158,7 +159,7 @@ export function Setup({ startAt, onFinish }: { startAt: Step; onFinish: () => Pr
     try {
       await fn()
     } catch (err) {
-      setError(err instanceof ApiError && err.message && err.message !== err.code ? err.message : t('error.generic.title'))
+      setError(errText(err, t))
     } finally {
       setBusy(false)
     }

@@ -5,8 +5,8 @@
 
 <h1 align="center">Farranest</h1>
 
-<p align="center"><strong>The dashboard for your homelab.</strong><br>
-Uptime, machines, containers, updates and backups in one self-hosted place.</p>
+<p align="center"><strong>A self-hosted dashboard for your homelab, built so a model running at home can solve its problems.</strong><br>
+Uptime, machines, containers, updates and backups in one place.</p>
 
 <p align="center">
   <a href="https://github.com/Farravid/farranest/actions/workflows/ci.yml"><img src="https://github.com/Farravid/farranest/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
@@ -18,15 +18,25 @@ Uptime, machines, containers, updates and backups in one self-hosted place.</p>
   <img src="docs/assets/screenshot-light.png" alt="Farranest Overview in demo mode: five items that need attention, the services waiting for approval, and 24 hours of uptime" width="1440">
 </picture>
 
-Farranest finds the services in your homelab, checks that they answer, tells you when one doesn't, and keeps an eye on your machines, containers, updates and backups. It runs as one small container with a SQLite database, sends no telemetry, and works without any AI.
+Farranest finds the services in your homelab, checks that they answer and tells you when one doesn't. It also watches your machines, containers, updates and backups. It does the job of Uptime Kuma, Beszel, What's Up Docker, Diun, Watchtower, WatchYourLAN, Backrest and Cronicle ([comparisons](#what-it-replaces)).
 
-- **Finds your services.** Reads Docker, your Caddyfile, Caddy and Traefik labels, Nginx Proxy Manager and systemd units. You approve what it found.
+It works without AI. Connect a model that runs at home, and it also solves problems:
+
+- **It fixes what breaks.** When an alert opens, it looks for the cause, applies a fix or proposes it to you, and checks that the service is back. If the fix does not work, it undoes what can be undone and tells you.
+- **Your data stays at home.** With a local model, your logs and names are not sent to a hosted one.
+- **You set the limit.** On a new install it only proposes. You choose which actions become automatic. The commands it wants to run always wait for you, and you can approve them from your phone.
+- **You can test your model first.** The exams that check Farranest's agents are in this repository, and you can run them on your own model. See [which one has been tested, and how to test yours](https://farravid.github.io/farranest/local-ai/).
+
+With or without a model:
+
+- **Finds your services.** It reads Docker, your Caddyfile, Caddy and Traefik labels, Nginx Proxy Manager and systemd units. You approve what it found.
 - **Alerts you can trust.** Checks retry before anything fires. Alerts go to ntfy, a signed webhook, or Telegram, Discord, Slack, email and more through shoutrrr.
 - **Machines and containers.** A small agent reports CPU, memory, disks, SMART, GPUs, containers and systemd units from each Linux machine. On Windows it measures CPU, memory, disks, network and NVIDIA GPUs.
-- **Updates with a way back.** Container updates go through a commit or pull request to your Gitea, Forgejo or GitHub repository, through the compose file on the host, or in place. They are verified afterwards and reverted if the service does not return.
+- **Updates that can go back.** Container updates go through a commit or pull request to your Gitea, Forgejo or GitHub repository, through the compose file on the host, or in place. Farranest checks the service afterwards and goes back if it does not return. Through the compose file, it also [copies the app's data first](https://farravid.github.io/farranest/configuration/#the-data-copy-before-an-update) when it can, and restores it if the update fails.
 - **Backups you can see.** Restic and other backup jobs with their history, and a monitor on each.
-- **Optional AI.** A local model, an OpenAI-compatible server, the Anthropic API, or your own Claude Code binary. With none configured, nothing is sent anywhere.
 - **API and MCP** with scoped keys. Destructive actions wait for a person to approve them.
+
+It runs as one small container with a SQLite database and sends no telemetry. A hosted model works too: an OpenAI-compatible server, the Anthropic API, or your own Claude Code binary.
 
 > [!WARNING]
 > **Do not expose Farranest to the internet.** It can restart containers, apply updates and run scripts as root on your machines. Keep it on your LAN or behind a VPN such as WireGuard or Tailscale, and put HTTPS in front of it. See [Security](https://farravid.github.io/farranest/security/).
@@ -104,7 +114,7 @@ It also works alongside Scrutiny, Dozzle, Healthchecks, NetAlertX, Portainer, Do
 
 ## Documentation
 
-<https://farravid.github.io/farranest/>: [install](https://farravid.github.io/farranest/install/), [configuration](https://farravid.github.io/farranest/configuration/), [notifications](https://farravid.github.io/farranest/notifications/), [AI](https://farravid.github.io/farranest/ai/), [homelab map](https://farravid.github.io/farranest/homelab-map/), [backups](https://farravid.github.io/farranest/backups/), [API and MCP](https://farravid.github.io/farranest/mcp/), [security](https://farravid.github.io/farranest/security/). The architecture is in [ARCHITECTURE.md](ARCHITECTURE.md).
+<https://farravid.github.io/farranest/>: [install](https://farravid.github.io/farranest/install/), [configuration](https://farravid.github.io/farranest/configuration/), [notifications](https://farravid.github.io/farranest/notifications/), [local AI](https://farravid.github.io/farranest/local-ai/), [everything about AI](https://farravid.github.io/farranest/ai/), [homelab map](https://farravid.github.io/farranest/homelab-map/), [backups](https://farravid.github.io/farranest/backups/), [API and MCP](https://farravid.github.io/farranest/mcp/), [security](https://farravid.github.io/farranest/security/). The architecture is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Contributing
 

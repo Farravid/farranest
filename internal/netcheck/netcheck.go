@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -188,17 +189,25 @@ func ShortErr(err error) string {
 }
 
 // loginPortals are pages that answer 200 for a protected service while the
-// service itself may be dead. Matched on the final host/path and the body.
-var loginPortals = []struct{ name, needle string }{
-	{"Authelia", "authelia"},
-	{"Authentik", "authentik"},
-	{"Cloudflare Access", "cloudflareaccess.com"},
-	{"oauth2-proxy", "oauth2-proxy"},
-	{"oauth2-proxy", "/oauth2/start"},
-	{"Pomerium", "pomerium"},
-	{"Keycloak", "kc-form-login"},
-	{"Tinyauth", "tinyauth"},
+// service itself may be dead. A product name counts in the addresses visited
+// and the page title only: a dashboard or a wiki names it in its links. A mark
+// of the login page itself counts anywhere in the body.
+var loginPortals = []struct {
+	name, needle string
+	inBody       bool
+}{
+	{"Authelia", "authelia", false},
+	{"Authentik", "authentik", false},
+	{"Cloudflare Access", "cloudflareaccess.com", true},
+	{"oauth2-proxy", "oauth2-proxy", false},
+	{"oauth2-proxy", "/oauth2/start", true},
+	{"Pomerium", "pomerium", false},
+	{"Keycloak", "kc-form-login", true},
+	{"Tinyauth", "tinyauth", false},
 }
+
+// Only the first: an inline SVG icon has a <title> of its own.
+var pageTitle = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 
 // detectPortal looks at every address the redirects went through (a portal
 // can send on elsewhere) and at the final body.
@@ -207,9 +216,12 @@ func detectPortal(urls []*url.URL, body []byte) string {
 	for _, u := range urls {
 		b.WriteString(u.String() + "\n")
 	}
-	hay := strings.ToLower(b.String() + string(body))
+	if m := pageTitle.FindSubmatch(body); m != nil {
+		b.Write(m[1])
+	}
+	named, page := strings.ToLower(b.String()), strings.ToLower(string(body))
 	for _, p := range loginPortals {
-		if strings.Contains(hay, p.needle) {
+		if strings.Contains(named, p.needle) || p.inBody && strings.Contains(page, p.needle) {
 			return p.name
 		}
 	}
@@ -354,7 +366,7 @@ func (c *Checker) HTTP(ctx context.Context, cfg Spec) Result {
 			o.Message = fmt.Sprintf("%s is missing from the JSON", cfg.JSONPath)
 			return o
 		}
-		if cfg.JSONExpected != "" && fmt.Sprint(v) != cfg.JSONExpected {
+		if cfg.JSONExpected != "" && fmt.Sprint(v) != cfg.JSONExpected && !jsonAsWritten(body, cfg.JSONPath, cfg.JSONExpected) {
 			o.Outcome = Fail
 			// The value itself stays out: whatever the response holds
 			// (a token, a password) would reach every viewer of the history.
@@ -367,6 +379,9 @@ func (c *Checker) HTTP(ctx context.Context, cfg Spec) Result {
 			days := left.Hours() / 24
 			o.Outcome = Degraded
 			o.Message = answersCertMsg(int(days))
+			if left < 0 { // accepted only with IgnoreTLS
+				o.Message = "Answers fine, but the certificate has expired"
+			}
 			return o
 		}
 	}
@@ -445,6 +460,19 @@ func (c *Checker) request(ctx context.Context, cfg Spec) (*http.Request, []strin
 		secret = append(secret, "Authorization")
 	}
 	return req, secret, nil
+}
+
+// jsonAsWritten compares with numbers as the response writes them: as float64,
+// 1234567 prints as 1.234567e+06.
+func jsonAsWritten(body []byte, path, want string) bool {
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.UseNumber()
+	var doc any
+	if d.Decode(&doc) != nil {
+		return false
+	}
+	v, ok := JSONLookup(doc, path)
+	return ok && fmt.Sprint(v) == want
 }
 
 // JSONLookup follows a path like "data.items[0].status" (a leading "$." is allowed).

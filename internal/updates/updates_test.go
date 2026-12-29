@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/gitops"
@@ -699,6 +700,106 @@ func TestHeldMajorLetsTheCurrentMajorGoOn(t *testing.T) {
 	if len(items) != 1 || !strings.Contains(items[0].Summary, "1.2.3 → 2.0.0") {
 		t.Errorf("the held major still asks a person: %+v", items)
 	}
+}
+
+// The «before» review reads the same notes: it is told which major could not be
+// read, and a long one does not push out the notes of the others.
+func TestBeforeReviewKnowsWhichNotesItLacks(t *testing.T) {
+	long := strings.Repeat("x", 20000)
+	for _, c := range []struct {
+		name       string
+		notes      upd.NotesFetcher
+		want, lack []string
+	}{
+		{"all read", fakeNotes{"2.0.0": "config moved", "3.0.0": "port changed"}, []string{"config moved", "port changed"}, []string{"could not be read", "too long"}},
+		{"2.0.0 has none", fakeNotes{"3.0.0": "port changed"}, []string{"could not be read: 2.0.0.", "port changed"}, []string{"too long"}},
+		{"GitHub fails", &failingNotes{down: true}, []string{"could not be read: 3.0.0."}, []string{"There are no release notes"}},
+		{"2.0.0 is very long", fakeNotes{"2.0.0": long, "3.0.0": "port changed"}, []string{"too long: 2.0.0.", "port changed"}, []string{"could not be read"}},
+		{"both are very long", fakeNotes{"2.0.0": long, "3.0.0": "port changed " + long}, []string{"too long: 2.0.0, 3.0.0.", "port changed"}, nil},
+	} {
+		w := newWorld()
+		w.tags["acme/app"] = []string{"1.2.3", "2.0.0", "3.0.0"}
+		w.created["acme/app:3.0.0"], w.digests["acme/app:3.0.0"] = w.created["acme/app:2.0.0"], "sha256:30"
+		m, _ := setup(t, w, nil)
+		m.Notes = c.notes
+		facts := m.factsBefore(context.Background(), &Item{Name: "app", Image: "acme/app:1.2.3", CurrentTag: "1.2.3",
+			Available: &Available{Tag: "3.0.0", Change: "major"}}, gitTarget("1:app", "acme/app:1.2.3"))
+		for _, s := range c.want {
+			if !strings.Contains(facts, s) {
+				t.Errorf("%s: %q is not in the facts:\n%.600s", c.name, s, facts)
+			}
+		}
+		for _, s := range c.lack {
+			if strings.Contains(facts, s) {
+				t.Errorf("%s: %q is in the facts", c.name, s)
+			}
+		}
+		if len(facts) > maxNotes+1500 {
+			t.Errorf("%s: %d characters", c.name, len(facts))
+		}
+	}
+}
+
+// While GitHub fails the assessment is not kept, and the AI is not asked; when it
+// answers again the next check reads the notes, asks the AI once and keeps that.
+func TestFailedNotesAreReadAgain(t *testing.T) {
+	for _, c := range []struct {
+		name, only string // only: the version whose notes fail; empty, all
+	}{{"every version", ""}, {"the major it crosses", "2.0.0"}} {
+		w := newWorld()
+		w.add(gitTarget("1:app", "acme/app:1.2.3"))
+		w.tags["acme/app"] = []string{"1.2.3", "2.0.0", "2.1.0"}
+		w.created["acme/app:2.1.0"], w.digests["acme/app:2.1.0"] = w.created["acme/app:2.0.0"], "sha256:21"
+		m, _ := setup(t, w, nil)
+		m.DefaultAuto = "major"
+		notes := &failingNotes{fakeNotes{"2.0.0": "config moved", "2.1.0": "Bug fixes"}, true, c.only}
+		ai := &countingAI{}
+		m.Notes, m.Assessor = notes, ai
+		ctx := context.Background()
+		for range 3 {
+			m.Check(ctx)
+		}
+		it, _, _ := m.Item(ctx, "1:app")
+		if ai.read != 0 || it.State != StAwaiting || it.Assessment == nil || it.Assessment.By != "heuristic" {
+			t.Errorf("%s, failing: AI asked %d times, %s %+v", c.name, ai.read, it.State, it.Assessment)
+		}
+		notes.down = false
+		for range 3 {
+			m.Check(ctx)
+		}
+		it, _, _ = m.Item(ctx, "1:app")
+		if ai.read != 1 || it.State != StScheduled || it.Assessment == nil || it.Assessment.By != "ai" {
+			t.Errorf("%s, back: AI asked %d times, %s %+v", c.name, ai.read, it.State, it.Assessment)
+		}
+	}
+}
+
+// countingAI counts the notes it reads; like the real one, without notes it
+// answers with the heuristic.
+type countingAI struct {
+	notesAI
+	read int
+}
+
+func (c *countingAI) Assess(ctx context.Context, image string, from, to upd.Candidate, n *upd.ReleaseNotes) (upd.Assessment, error) {
+	if n != nil {
+		c.read++
+	}
+	return c.notesAI.Assess(ctx, image, from, to, n)
+}
+
+// failingNotes is GitHub, that answers with an error while it is down.
+type failingNotes struct {
+	fakeNotes
+	down bool
+	only string // the one version that fails; empty, all
+}
+
+func (f *failingNotes) Notes(ctx context.Context, src, tag string) (*upd.ReleaseNotes, error) {
+	if f.down && (f.only == "" || f.only == tag) {
+		return nil, errors.New("github: 403")
+	}
+	return f.fakeNotes.Notes(ctx, src, tag)
 }
 
 type fakeNotes map[string]string
@@ -1439,4 +1540,57 @@ func TestPilotRunActiveWhilePROpen(t *testing.T) {
 	if m.PilotRunActive(ctx, 7) {
 		t.Fatal("a finished run is not")
 	}
+}
+
+// Undoing an old skip must not drop the one that came after it.
+func TestUndoSkipKeepsALaterOne(t *testing.T) {
+	w := newWorld()
+	w.add(gitTarget("1:app", "acme/app:1.2.3"))
+	m, _ := setup(t, w, nil)
+	l := audit.New(m.DB, events.NewHub())
+	m.RegisterUndo(l)
+	m.Audit = func(ctx context.Context, actor, action, target, summary string, undo *audit.Undo) {
+		l.Record(ctx, actor, action, target, summary, undo)
+	}
+	ctx := context.Background()
+	m.Check(ctx)
+	last := func() (id int64) {
+		m.DB.QueryRow(`SELECT max(id) FROM audit`).Scan(&id)
+		return id
+	}
+	skip := func(tag string) int64 {
+		t.Helper()
+		if _, err := m.Skip(ctx, "1:app", tag, "alex"); err != nil {
+			t.Fatal(err)
+		}
+		return last()
+	}
+	undo := func(id int64, want string) {
+		t.Helper()
+		if err := l.Undo(ctx, id, "alex"); err != nil {
+			t.Fatal(err)
+		}
+		if got := m.policy(ctx, "1:app").SkipTag; got != want {
+			t.Fatalf("skipped %q, want %q", got, want)
+		}
+	}
+	first := skip("2.0.0")
+	second := skip("2.1.0")
+	if err := l.Undo(ctx, first, "alex"); err == nil {
+		t.Error("the first undo went through")
+	}
+	if got := m.policy(ctx, "1:app").SkipTag; got != "2.1.0" {
+		t.Fatalf("skipped %q", got)
+	}
+	undo(second, "2.0.0")
+	again := last()
+	undo(first, "") // refused before, not spent
+	if err := l.Undo(ctx, again, "alex"); err == nil {
+		t.Error("undoing the undo of the second went through after another change")
+	}
+	undo(last(), "2.0.0")
+
+	// An entry from before Set was written down.
+	l.Record(ctx, "alex", "update.skip", "container:1:app", "old", audit.NewUndo("update.skip", map[string]string{"container": "1:app", "tag": "1.9.0"}))
+	undo(last(), "1.9.0")
 }

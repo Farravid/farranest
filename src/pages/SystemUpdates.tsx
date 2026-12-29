@@ -206,7 +206,7 @@ export function MachinePackagesPage({ id }: { id: number }) {
         </div>
       ) : (
         <>
-          {m.updateJobs.length > 0 && <JobList jobs={m.updateJobs} byMachine={false} />}
+          {m.updateJobs.length > 0 && <JobList jobs={m.updateJobs} />}
           <section className="panel table-wrap" style={{ marginBottom: 'var(--s-4)' }}>
             <div className="panel__header">
               <h2 className="panel__title">{t('sys.pendingTitle')}</h2>

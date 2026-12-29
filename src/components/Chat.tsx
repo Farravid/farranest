@@ -543,7 +543,7 @@ function NowLine({ chat }: { chat: Chat }) {
   )
 }
 
-export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; compact?: boolean; draft: string; setDraft: Dispatch<SetStateAction<string>> }) {
+export function ChatThread({ chat, draft, setDraft }: { chat: Chat; draft: string; setDraft: Dispatch<SetStateAction<string>> }) {
   const { t } = useI18n()
   const status = useChatStatus()
   const box = useRef<HTMLTextAreaElement>(null)
@@ -627,7 +627,7 @@ export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; com
     )
 
   return (
-    <div className="chat" data-compact={compact || undefined}>
+    <div className="chat">
       <div
         className="chat__scroll"
         ref={scroller}
@@ -655,11 +655,11 @@ export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; com
       </div>
       {chat.streaming && <NowLine chat={chat} />}
       <form className="chat__composer" onSubmit={submit}>
-        <label htmlFor={compact ? 'chat-box-drawer' : 'chat-box'} className="sr-only">
+        <label htmlFor="chat-box-drawer" className="sr-only">
           {t('chat.placeholder')}
         </label>
         <textarea
-          id={compact ? 'chat-box-drawer' : 'chat-box'}
+          id="chat-box-drawer"
           ref={box}
           className="input chat__input"
           rows={1}
@@ -669,17 +669,11 @@ export function ChatThread({ chat, compact, draft, setDraft }: { chat: Chat; com
           disabled={!enabled}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={onKey}
-          aria-describedby={compact ? undefined : 'chat-hint'}
         />
         <button type="submit" className="icon-btn chat__send" disabled={!enabled || !draft.trim()} aria-label={t('chat.send')} title={t('chat.send')}>
           <SendHorizontal />
         </button>
       </form>
-      {!compact && (
-        <p className="chat__hint faint" id="chat-hint">
-          {t('chat.hint')}
-        </p>
-      )}
     </div>
   )
 }
@@ -784,7 +778,7 @@ export function ChatDrawer() {
           <X />
         </button>
       </header>
-      <ChatThread chat={chat} compact draft={draft} setDraft={setDraft} />
+      <ChatThread chat={chat} draft={draft} setDraft={setDraft} />
     </aside>
   )
 }

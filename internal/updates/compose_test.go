@@ -47,6 +47,8 @@ type hostWorld struct {
 	failTag    string   // this version starts unhealthy
 	upFailsTag string   // docker compose can't bring this version up
 	readErr    error    // what the agent answers to compose.read
+	envErr     error    // why it can't start the app with its --env-file
+	upEnvs     []string // the --env-file files of each docker compose up
 	// hook runs once an order had its effect; its error replaces the answer.
 	hook func(op string) error
 }
@@ -91,6 +93,10 @@ func (h *hostWorld) Locate(_ context.Context, machine int64, project, wd string,
 	}
 	loc.Line = line
 	return loc, nil
+}
+
+func (h *hostWorld) EnvFiles(_ context.Context, _ upd.HostLocation, files []string) ([]string, error) {
+	return files, h.envErr
 }
 
 func (h *hostWorld) ReadFile(_ context.Context, _ int64, p string) (*upd.RepoFile, error) {
@@ -167,6 +173,7 @@ func (h *hostWorld) Up(_ context.Context, loc upd.HostLocation, from, to string)
 	}
 	r, _ := upd.ParseImageRef(image)
 	h.ups = append(h.ups, fmt.Sprintf("%s %s %s", loc.Service, r.Tag, from))
+	h.upEnvs = append(h.upEnvs, strings.Join(loc.EnvFiles, ","))
 	if h.upFails && r.Tag == "1.2.4" || r.Tag == h.upFailsTag {
 		if h.upErr != "" {
 			return errors.New(h.upErr)
@@ -280,6 +287,100 @@ func runsOf(t *testing.T, m *Manager, n int) []Run {
 			return rs
 		}
 		time.Sleep(3 * time.Millisecond)
+	}
+}
+
+func envTarget(image string) Target {
+	t := composeTarget("app", image)
+	t.Labels["com.docker.compose.project.environment_file"] = "/opt/appdata/app/prod.env"
+	return t
+}
+
+// An app started with --env-file goes on with it: when it updates, when that
+// fails and it goes back, and when a person goes back to the version before.
+func TestComposeKeepsTheEnvFile(t *testing.T) {
+	ctx := context.Background()
+	for name, failTag := range map[string]string{"goes well": "", "goes back": "1.2.4"} {
+		t.Run(name, func(t *testing.T) {
+			m, h := setupHost(t, envTarget("acme/app:1.2.3"))
+			m.DefaultAuto = "none"
+			h.failTag = failTag
+			run := apply(t, m, "1.2.4")
+			if failTag == "" {
+				back, err := m.Revert(ctx, run.ID, Actor{Name: "alex", Kind: "user"}, true)
+				if err != nil {
+					t.Fatal(err)
+				}
+				waitRun(t, m, back.ID)
+				waitIdle(t, m)
+			}
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if want := "[/opt/appdata/app/prod.env /opt/appdata/app/prod.env]"; fmt.Sprint(h.upEnvs) != want {
+				t.Errorf("--env-file of each up: %v (%v)", h.upEnvs, h.ups)
+			}
+		})
+	}
+}
+
+// What the agent can't pass on stops the update before anything is written,
+// and says why.
+func TestComposeEnvFileOutOfReach(t *testing.T) {
+	m, h := setupHost(t, envTarget("acme/app:1.2.3"))
+	m.DefaultAuto = "none"
+	ctx := context.Background()
+	m.Check(ctx) // the agent is changed for an older one after the check
+	h.mu.Lock()
+	h.envErr = &gitops.NeedsPersonError{Reason: "the agent is too old"}
+	h.mu.Unlock()
+	run, err := m.Apply(ctx, "1:app", "1.2.4", Actor{Name: "alex", Kind: "user"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRun(t, m, run.ID)
+	waitIdle(t, m)
+	run, _ = m.Run(ctx, run.ID)
+	if run.State != RFailed || run.Diagnosis == nil || !strings.Contains(*run.Diagnosis, "too old") {
+		t.Errorf("%s %v", run.State, run.Diagnosis)
+	}
+	m.Check(ctx)
+	if it, _, _ := m.Item(ctx, "1:app"); it.State != StError || it.Error == nil || !strings.Contains(*it.Error, "too old") {
+		t.Errorf("after a check: %s %v", it.State, it.Error)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.ups) != 0 || len(h.snapLog) != 0 || h.files[hostCompose] != testCompose {
+		t.Errorf("touched: %v %v", h.ups, h.snapLog)
+	}
+}
+
+// Another image under the same tag, on a machine that is not Farranest's: there
+// is no in place there, and the reason is the compose file.
+func TestDigestSaysWhyTheComposeIsNoUse(t *testing.T) {
+	app := envTarget("acme/app:latest")
+	app.ID, app.MachineID, app.Local = "2:app", 2, false
+	app.Digests = []string{"docker.io/acme/app@sha256:old"}
+	m, h := setupHost(t, app)
+	m.DefaultAuto = "none"
+	h.files[hostCompose] = strings.Replace(testCompose, "1.2.3", "latest", 1)
+	h.created["acme/app:latest"] = time.Now().Add(-30 * 24 * time.Hour)
+	h.digests["acme/app:latest"] = "sha256:fresh"
+	h.envErr = &gitops.NeedsPersonError{Reason: "the agent is too old"}
+	ctx := context.Background()
+	m.Check(ctx)
+	if _, err := m.Apply(ctx, "2:app", "latest", Actor{Name: "alex", Kind: "user"}, true); err == nil || !strings.Contains(err.Error(), "too old") {
+		t.Errorf("%v", err)
+	}
+}
+
+// With --env-file, Compose doesn't read the .env: the AI is not shown it.
+func TestFixReadsTheEnvFileGiven(t *testing.T) {
+	const c = "services:\n  app:\n    env_file: app.env\n"
+	if got := envFiles("/a/compose.yml", []byte(c), "app", "/a/prod.env"); fmt.Sprint(got) != "[/a/app.env /a/prod.env]" {
+		t.Error(got)
+	}
+	if got := envFiles("/a/compose.yml", []byte(c), "app"); fmt.Sprint(got) != "[/a/app.env /a/.env]" {
+		t.Error(got)
 	}
 }
 

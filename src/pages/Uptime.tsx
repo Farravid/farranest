@@ -30,6 +30,7 @@ import { useAttention } from '../components/Shell'
 import { EmptyState, ErrorState, LiveDot, Menu, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Key, type T } from '../i18n'
 import { actorName } from '../lib/actor'
+import { errText } from '../lib/errText'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
 import { ManagedNote } from './ConfigFile'
@@ -47,7 +48,7 @@ export function useMonitorActions(m: Monitor) {
   const { confirm, toast } = useFeedback()
   const fail = (e: unknown) =>
     toast({
-      text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'),
+      text: errText(e, t),
       tone: 'error',
     })
   return {

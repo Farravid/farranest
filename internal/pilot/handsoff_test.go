@@ -55,6 +55,7 @@ func TestHandsOffAsks(t *testing.T) {
 func TestHandsOffBetweenDecidingAndActing(t *testing.T) {
 	w := incidentWorld(t)
 	ctx := context.Background()
+	w.doer.resp["GET /api/v1/containers"] = `[{"id":"1:app","image":"app:1","state":"running"}]`
 	d := w.p.Decide(ctx, onIncident(pilotgate.RunbooksOnAlert, 3, "incident:3", runbookParams{RunbookID: "restart", Target: "1:app"}))
 	w.mark(t)
 	run := "POST /api/v1/runbooks/restart/run"

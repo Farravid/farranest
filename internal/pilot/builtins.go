@@ -481,6 +481,13 @@ func applyTune(ctx context.Context, p *Pilot, a *Action) (any, string, error) {
 	if err := a.param(&in); err != nil || in.MonitorID == 0 {
 		return nil, "", errors.New("the check is missing")
 	}
+	cur, err := p.monitorValue(ctx, in.MonitorID, in.Field)
+	if err != nil {
+		return nil, "", err
+	}
+	if cur != in.From {
+		return nil, "", thresholdChanged{}
+	}
 	if err := p.patchMonitor(ctx, in.MonitorID, in.Field, in.To); err != nil {
 		return nil, "", err
 	}
@@ -492,7 +499,39 @@ func undoTune(ctx context.Context, p *Pilot, a *Action) error {
 	if !a.memo(&in) {
 		return ErrNotUndoable
 	}
+	cur, err := p.monitorValue(ctx, in.MonitorID, in.Field)
+	switch {
+	case err != nil:
+		return err
+	case cur == in.From:
+		return errBack
+	case cur != in.To:
+		return fmt.Errorf("the threshold is no longer the one I set (it is %g), so I left it as it is", cur)
+	}
 	return p.patchMonitor(ctx, in.MonitorID, in.Field, in.From)
+}
+
+// thresholdChanged answers an approval that came after somebody else changed
+// the value: skipped, not failed, in the words of ErrChanged.
+type thresholdChanged struct{}
+
+func (thresholdChanged) Error() string { return ErrChanged.Error() }
+func (thresholdChanged) Is(target error) bool {
+	return target == ErrChanged || target == pilotgate.ErrSkipped
+}
+
+func (p *Pilot) monitorValue(ctx context.Context, id int64, field string) (float64, error) {
+	var m monRow
+	if err := p.read(ctx, fmt.Sprintf("/api/v1/monitors/%d", id), &m); err != nil {
+		return 0, err
+	}
+	switch field {
+	case "window":
+		return float64(m.Window), nil
+	case "retries":
+		return float64(m.Retries), nil
+	}
+	return m.Above, nil
 }
 
 func (p *Pilot) patchMonitor(ctx context.Context, id int64, field string, v float64) error {
@@ -514,6 +553,14 @@ func verifyTune(ctx context.Context, p *Pilot, a *Action) (bool, string, error) 
 		return true, "", nil
 	}
 	if n := FalseAlarms(list, in.MonitorID, *a.AppliedAt); n >= 2 {
+		// Undoing it would write over what a person set since.
+		cur, err := p.monitorValue(ctx, in.MonitorID, in.Field)
+		if err != nil {
+			return true, "", nil
+		}
+		if cur != in.To {
+			return false, fmt.Sprintf("Kept giving %d false alarms in 24 h, but the threshold is no longer the one I set (it is %g), so I left it as it is", n, cur), nil
+		}
 		return false, "", fmt.Errorf("kept giving %d false alarms in 24 h", n)
 	}
 	return false, "No false alarms in the last 24 h", nil

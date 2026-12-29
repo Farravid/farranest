@@ -1001,16 +1001,19 @@ func (b *builder) services(ms []*mfacts) {
 				n.Status = monitorStatus(mon.Status)
 				n.StatusText = strp(mon.Message)
 			}
-			// The device or machine its URL points at.
-			for _, d := range b.f.Devices {
-				if d.IP == host || strings.EqualFold(d.Hostname, host) {
-					if b.nodes[devNode(d.MAC)] != nil {
-						b.edge("routes_to", n.ID, devNode(d.MAC), "", b.src("home", s.URL))
+			// The device or machine its URL points at. A card with no address
+			// points at none: nameless devices would all match it.
+			if host != "" {
+				for _, d := range b.f.Devices {
+					if d.IP == host || strings.EqualFold(d.Hostname, host) {
+						if b.nodes[devNode(d.MAC)] != nil {
+							b.edge("routes_to", n.ID, devNode(d.MAC), "", b.src("home", s.URL))
+						}
 					}
 				}
-			}
-			if mf := named(ms, host); mf != nil {
-				b.edge("routes_to", n.ID, mf.id, "", b.src("home", s.URL))
+				if mf := named(ms, host); mf != nil {
+					b.edge("routes_to", n.ID, mf.id, "", b.src("home", s.URL))
+				}
 			}
 			continue
 		}

@@ -6,6 +6,7 @@ import type { MapDiagram, MapFailure, MapState } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Skeleton } from '../components/ui'
 import { useI18n } from '../i18n'
+import { errText } from '../lib/errText'
 import { diagramLabel, orderDiagrams, pageUrl, tokenRefreshDelay } from '../lib/map'
 import { Link } from '../lib/router'
 import { useSession } from '../session'
@@ -15,7 +16,6 @@ const COMPOSE = 'docker compose --profile map up -d'
 
 type Scope = 'changed' | 'one' | 'all'
 
-const errText = (err: unknown, fallback: string) => (err instanceof ApiError && err.message && err.message !== err.code ? err.message : fallback)
 
 /** The token the diagram pages are loaded with, renewed five minutes before it expires. Null in preview mode. */
 function useMapToken() {
@@ -262,7 +262,7 @@ function RegenerateDialog({ state, current, label, onClose }: { state: MapState;
       invalidate('/map', true)
       ref.current?.close()
     } catch (err) {
-      setError(errText(err, t('error.generic.title')))
+      setError(errText(err, t))
     } finally {
       setBusy(false)
     }

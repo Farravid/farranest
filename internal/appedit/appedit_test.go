@@ -16,6 +16,7 @@ import (
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/maskedit"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/store"
 	"github.com/farravid/farranest/internal/upd"
@@ -78,11 +79,17 @@ func (m *machine) LookContainer(context.Context, string) (agentproto.LookContain
 	return d, nil
 }
 
+func (m *machine) LookFile(_ context.Context, _, path string) (agentproto.LookFile, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return agentproto.LookFile{Path: path, Kind: "compose", Content: m.file, Version: m.file}, nil
+}
+
 func (m *machine) EditPreview(_ context.Context, _ string, q agentproto.EditArgs) (agentproto.EditPreview, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	p := agentproto.EditPreview{Path: q.Path, Kind: "compose", Service: "web", Version: m.file, Free: m.free, Keys: []string{"services.web.ports"}, State: m.file + q.New + m.state,
-		Diff: []agentproto.DiffLine{{Op: "-", Text: q.Old}, {Op: "+", Text: q.New}}}
+		Diff: maskedit.Diff(m.file, strings.Replace(m.file, q.Old, q.New, 1))}
 	if !m.free {
 		p.Why = []string{"it changes more than limits, restarts and health check times"}
 	}
@@ -501,6 +508,7 @@ type repo struct {
 	proposed []upd.RepoFile
 	status   upd.ChangeStatus
 	restored bool
+	leave    func() // called once the pull request is open
 }
 
 func (g *repo) Locate(context.Context, string, []string, string, string) (*upd.Location, error) {
@@ -511,6 +519,9 @@ func (g *repo) ReadFile(context.Context, string, string, string) (*upd.RepoFile,
 }
 func (g *repo) ProposeFiles(_ context.Context, _, _, _ string, f []upd.RepoFile, _, _ string) (upd.Change, error) {
 	g.proposed = f
+	if g.leave != nil {
+		g.leave()
+	}
 	return upd.Change{Mode: "pr", PRNumber: 3, PRURL: "https://git.home.arpa/3"}, nil
 }
 func (g *repo) Status(context.Context, upd.Change) (upd.ChangeStatus, error) { return g.status, nil }
@@ -522,8 +533,9 @@ func (g *repo) RestoreFiles(_ context.Context, _ upd.Change, expect map[string]s
 func TestFileInGit(t *testing.T) {
 	h := newHouse(t)
 	g := &repo{content: "services:\n  web:\n    mem_limit: 24m\n"}
+	h.app.file, h.app.running = g.content, g.content
 	h.Git = func() Git { return g }
-	in := Input{Path: "/srv/web/compose.yaml", Old: "24m", New: "96m", Version: "a"}
+	in := Input{Path: "/srv/web/compose.yaml", Old: "24m", New: "96m", Version: g.content}
 	var ask *ApprovalError
 	if _, err := h.Apply(context.Background(), "1:web", in, "sam", false); !errors.As(err, &ask) || ask.Preview.Repo != "alex/homelab" {
 		t.Fatalf("a pull request without a person: %v", err)
@@ -532,7 +544,7 @@ func TestFileInGit(t *testing.T) {
 	if err != nil || e.Status != Proposed || e.PRURL == "" || len(g.proposed) != 1 || !strings.Contains(string(g.proposed[0].Content), "96m") {
 		t.Fatalf("%+v %v %+v", e, err, g.proposed)
 	}
-	h.app.is(t, "a", "a") // the machine is not touched
+	h.app.is(t, g.content, g.content) // the machine is not touched
 	raw, _ := json.Marshal(undoData{e.ID})
 	if err := h.undo(context.Background(), raw); err == nil {
 		t.Error("undone while it is open")
@@ -540,6 +552,53 @@ func TestFileInGit(t *testing.T) {
 	g.status.Merged = true
 	if err := h.undo(context.Background(), raw); err != nil || !g.restored || h.row(t).Status != Reverted {
 		t.Errorf("%v %+v", err, h.row(t))
+	}
+}
+
+// The pull request changes what was approved on the machine's file, or there is
+// none.
+func TestGitChangesTheSamePlace(t *testing.T) {
+	const (
+		tail = "    image: app:1\n    init: true\n    tty: true\n    read_only: true\n"
+		onA  = "services:\n  a:\n" + tail + "    restart: always\n  b:\n    image: db:1\n"
+	)
+	for name, c := range map[string]struct {
+		git  string
+		same bool
+	}{
+		"as on the machine": {onA, true},
+		"other changes far": {"# Home\nname: home\n" + onA + "  c:\n    image: c:1\nvolumes:\n  data:\n", true},
+		"only in b":         {"services:\n  a:\n    image: app:1\n    restart: no\n  b:\n    image: db:1\n    restart: always\n", false},
+		// Three lines around it do not tell one app from the other.
+		"only in b, alike": {"services:\n  a:\n    image: app:1\n  c:\n" + tail + "    restart: always\n  b:\n    image: db:1\n", false},
+	} {
+		h := newHouse(t)
+		g := &repo{content: c.git}
+		h.app.file = onA
+		h.Git = func() Git { return g }
+		in := h.seen(Input{Path: "/srv/web/compose.yaml", Old: "restart: always", New: "restart: unless-stopped", Version: onA})
+		e, err := h.Apply(context.Background(), "1:web", in, "sam", true)
+		if c.same && (err != nil || e.Status != Proposed || len(g.proposed) != 1) {
+			t.Errorf("%s: %+v %v", name, e, err)
+		}
+		if !c.same && (err == nil || len(g.proposed) != 0) {
+			t.Errorf("%s: opened, %v", name, err)
+		}
+	}
+}
+
+// Whoever asked closes the page as the pull request opens: it is known anyway.
+func TestAskerLeavesAsThePullRequestOpens(t *testing.T) {
+	h := newHouse(t)
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+	h.Git = func() Git { return &repo{content: "a", leave: leave} }
+	in := h.seen(Input{Path: "/srv/web/compose.yaml", Old: "a", New: "b", Version: "a"})
+	if _, err := h.Apply(ctx, "1:web", in, "sam", true); err != nil {
+		t.Fatal(err)
+	}
+	if e := h.row(t); e.Status != Proposed || e.PRURL == "" || e.AuditID == 0 {
+		t.Errorf("%+v", e)
 	}
 }
 

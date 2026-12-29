@@ -19,11 +19,16 @@ type seen struct {
 	Up       bool   `json:"up"`
 	Since    string `json:"since,omitempty"`
 	Restarts int    `json:"restarts,omitempty"`
+	// Unread: it could not be read, so there is nothing to compare by yet.
+	Unread bool `json:"unread,omitempty"`
 }
 
 // ErrChanged is the result of a prepared action whose resource is no longer as
 // it was.
 var ErrChanged = errors.New("it changed since this was prepared, so nothing was done")
+
+// errUnread asks the person who approves to look and decide again.
+var errUnread = NotNow{Msg: "When this was prepared, its state could not be read, so nothing was done: it may have changed since. Farranest has read it now. Look at how it is and, if it is still needed, approve it again"}
 
 // changed: starting again on its own (a crash loop, which its restart count
 // shows) is the failure the action is for, not a change.
@@ -107,8 +112,11 @@ func (p *Pilot) look(ctx context.Context, r pilotgate.Request) (*seen, error) {
 	return &seen{}, nil
 }
 
-// remember keeps what a waiting action's resource is like.
-func (p *Pilot) remember(ctx context.Context, id int64, s *seen) {
+// remember keeps what a waiting action's resource is like, or that look failed.
+func (p *Pilot) remember(ctx context.Context, id int64, s *seen, err error) {
+	if err != nil {
+		s = &seen{Unread: true}
+	}
 	if s == nil {
 		return
 	}
@@ -131,6 +139,10 @@ func (p *Pilot) unchanged(ctx context.Context, a *Action) (bool, error) {
 	}
 	if err != nil {
 		return false, fmt.Errorf("could not check that it is still as it was: %w", err)
+	}
+	if was.Unread {
+		p.remember(ctx, a.ID, now, nil)
+		return false, errUnread
 	}
 	// An update replaces the container: that it started again meanwhile is no reason to ask twice.
 	if a.Action == pilotgate.UpdatesPatch {

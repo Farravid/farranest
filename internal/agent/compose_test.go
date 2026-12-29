@@ -134,6 +134,19 @@ func TestComposeUp(t *testing.T) {
 		t.Fatalf("calls: %v", *calls)
 	}
 
+	// Started with --env-file: without it, its variables would be empty.
+	*calls = nil
+	prod := filepath.Join(app, "prod.env")
+	os.WriteFile(prod, []byte("A=1\n"), 0o600)
+	args.EnvFiles = []string{prod}
+	if _, err := c.Up(context.Background(), args); err != nil {
+		t.Fatal(err)
+	}
+	if len(*calls) != 2 || !strings.Contains(strings.Join((*calls)[0], " "), " --env-file "+prod+" -f ") || !strings.Contains(strings.Join((*calls)[1], " "), " --env-file "+prod+" -f ") {
+		t.Fatalf("env file calls: %v", *calls)
+	}
+	args.EnvFiles = nil
+
 	*calls = nil
 	d := "sha256:" + strings.Repeat("a", 64)
 	args.Retag = &agentproto.ComposeRetag{From: "nextcloud@" + d, To: "nextcloud:35.0.1-apache"}
@@ -149,6 +162,7 @@ func TestComposeUp(t *testing.T) {
 		{Project: "nextcloud", WorkingDir: app, Files: []string{yml}, Service: "-app"},
 		{Project: "nextcloud", WorkingDir: "/etc", Files: []string{yml}, Service: "app"},
 		{Project: "nextcloud", WorkingDir: app, Service: "app"},
+		{Project: "nextcloud", WorkingDir: app, Files: []string{yml}, EnvFiles: []string{"/etc/prod.env"}, Service: "app"},
 	} {
 		*calls = nil
 		if _, err := c.Up(context.Background(), bad); err == nil || len(*calls) != 0 {

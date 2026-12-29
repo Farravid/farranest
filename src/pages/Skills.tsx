@@ -7,6 +7,7 @@ import { useFeedback } from '../components/feedback'
 import { ErrorState, Field, Skeleton, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { Block, SectionHead } from './settingsKit'
+import { errText } from '../lib/errText'
 
 /** Creates one (no skill) or edits one; saving a built-in one makes a copy of yours. */
 function SkillForm({ skill, onDone }: { skill?: Skill; onDone: () => void }) {
@@ -24,7 +25,7 @@ function SkillForm({ skill, onDone }: { skill?: Skill; onDone: () => void }) {
       onDone()
       toast({ text: done })
     } catch (x) {
-      setErr(x instanceof ApiError && x.message !== x.code ? x.message : t('error.generic.title'))
+      setErr(errText(x, t))
     } finally {
       setBusy(false)
     }

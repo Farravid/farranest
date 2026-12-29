@@ -13,7 +13,7 @@ import (
 const Masked = "‹hidden›"
 
 var (
-	secretKey = regexp.MustCompile(`(?i)PASS|PWD|PSK|(?:^|_)PW(?:_|$)|SECRET|TOKEN|KEY|CREDENTIAL|AUTH|SALT|PRIVATE|DSN|DATABASE_URL|URI|WEBHOOK|COOKIE|SESSION`)
+	secretKey = regexp.MustCompile(`(?i)PASS|PWD|PSK|PW(?:_|$)|CREDS(?:_|$)|CONNECTION_?STRING|JWT|BEARER|MNEMONIC|_PAT$|PLEX_CLAIM|SECRET|TOKEN|KEY|CREDENTIAL|AUTH|SALT|PRIVATE|DSN|DATABASE_URL|URI|WEBHOOK|COOKIE|SESSION`)
 	// Values that are secret whatever the variable is called: the userinfo of
 	// a URL (redis://:pw@host, https://token@host) …
 	urlUserinfo = regexp.MustCompile(`((?:[A-Za-z][A-Za-z0-9+.-]*:|^|[\s"'=])//)[^\s/'"\[\]]+@`)
