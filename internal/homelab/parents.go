@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -80,26 +81,40 @@ func (s *Service) parents(ctx context.Context, g *Graph, f Facts) {
 			continue
 		}
 		var ps []int64
-		var pn []string
 		for p := range want[child] {
 			ps = append(ps, p)
 		}
 		sort.Slice(ps, func(i, j int) bool { return ps[i] < ps[j] })
+		// One at a time: a loop through one parent (two containers naming each
+		// other) makes the API reject the whole list.
+		var added []int64
+		var pn []string
 		for _, p := range ps {
-			pn = append(pn, names[p])
+			next := append(slices.Clone(added), p)
+			st, body, err := s.Doer.Do(ctx, caller.System("admin"), "PATCH", fmt.Sprintf("/api/v1/monitors/%d", child), map[string]any{"parentIds": next}, nil)
+			var e struct {
+				Error string `json:"error"`
+			}
+			json.Unmarshal(body, &e)
+			state := "added"
+			switch {
+			case err == nil && st < 300:
+				added, pn = next, append(pn, names[p])
+			case err == nil && e.Error == "dependency_cycle":
+				state = "cycle" // remembered, so it is not asked again
+			default:
+				s.log().Warn("homelab map: could not add the dependency to Uptime", "monitor", child, "parent", p, "status", st, "err", err)
+				continue
+			}
+			s.DB.ExecContext(ctx, `INSERT OR REPLACE INTO homelab_parents(child,parent,state,at) VALUES(?,?,?,?)`, child, p, state, s.now().UnixMilli())
 		}
-		st, _, err := s.Doer.Do(ctx, caller.System("admin"), "PATCH", fmt.Sprintf("/api/v1/monitors/%d", child), map[string]any{"parentIds": ps}, nil)
-		if err != nil || st >= 300 {
-			s.log().Warn("homelab map: could not add the dependency to Uptime", "monitor", child, "status", st, "err", err)
+		if len(added) == 0 {
 			continue
-		}
-		for _, p := range ps {
-			s.DB.ExecContext(ctx, `INSERT OR REPLACE INTO homelab_parents(child,parent,state,at) VALUES(?,?,?,?)`, child, p, "added", s.now().UnixMilli())
 		}
 		if s.Review != nil {
 			s.Review.Added(ctx, "monitor", child, fmt.Sprintf("%s depends on %s", names[child], strings.Join(pn, ", ")),
 				fmt.Sprintf("According to its Docker configuration, %s needs: %s. If one of those goes down, Farranest sends a single notice instead of one per service.", names[child], strings.Join(pn, ", ")),
-				review.NewAction("homelab.parents", parentsAction{Child: child, Parents: ps, Previous: []int64{}}))
+				review.NewAction("homelab.parents", parentsAction{Child: child, Parents: added, Previous: []int64{}}))
 		}
 	}
 }
