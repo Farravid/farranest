@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/gitops"
 	"github.com/farravid/farranest/internal/notify"
@@ -1439,4 +1440,57 @@ func TestPilotRunActiveWhilePROpen(t *testing.T) {
 	if m.PilotRunActive(ctx, 7) {
 		t.Fatal("a finished run is not")
 	}
+}
+
+// Undoing an old skip must not drop the one that came after it.
+func TestUndoSkipKeepsALaterOne(t *testing.T) {
+	w := newWorld()
+	w.add(gitTarget("1:app", "acme/app:1.2.3"))
+	m, _ := setup(t, w, nil)
+	l := audit.New(m.DB, events.NewHub())
+	m.RegisterUndo(l)
+	m.Audit = func(ctx context.Context, actor, action, target, summary string, undo *audit.Undo) {
+		l.Record(ctx, actor, action, target, summary, undo)
+	}
+	ctx := context.Background()
+	m.Check(ctx)
+	last := func() (id int64) {
+		m.DB.QueryRow(`SELECT max(id) FROM audit`).Scan(&id)
+		return id
+	}
+	skip := func(tag string) int64 {
+		t.Helper()
+		if _, err := m.Skip(ctx, "1:app", tag, "alex"); err != nil {
+			t.Fatal(err)
+		}
+		return last()
+	}
+	undo := func(id int64, want string) {
+		t.Helper()
+		if err := l.Undo(ctx, id, "alex"); err != nil {
+			t.Fatal(err)
+		}
+		if got := m.policy(ctx, "1:app").SkipTag; got != want {
+			t.Fatalf("skipped %q, want %q", got, want)
+		}
+	}
+	first := skip("2.0.0")
+	second := skip("2.1.0")
+	if err := l.Undo(ctx, first, "alex"); err == nil {
+		t.Error("the first undo went through")
+	}
+	if got := m.policy(ctx, "1:app").SkipTag; got != "2.1.0" {
+		t.Fatalf("skipped %q", got)
+	}
+	undo(second, "2.0.0")
+	again := last()
+	undo(first, "") // refused before, not spent
+	if err := l.Undo(ctx, again, "alex"); err == nil {
+		t.Error("undoing the undo of the second went through after another change")
+	}
+	undo(last(), "2.0.0")
+
+	// An entry from before Set was written down.
+	l.Record(ctx, "alex", "update.skip", "container:1:app", "old", audit.NewUndo("update.skip", map[string]string{"container": "1:app", "tag": "1.9.0"}))
+	undo(last(), "1.9.0")
 }

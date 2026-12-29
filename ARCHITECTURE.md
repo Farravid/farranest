@@ -1731,7 +1731,8 @@ the copy.
   Approval decisions authenticate inside (a person's session, or an ntfy
   button token).
 - Audit entries carry `actorKind` (`user`, `apikey`, `system`) and `actor`.
-  Undo from the audit is person-only; 409 `not_undoable` or `superseded`. The
+  Undo from the audit is person-only; 409 `not_undoable` or `superseded`. Undoing
+  a skipped version is refused if another one was skipped since. The
   chat counts as the person: `undo_change` is `PersonOnly` in `mcp.Tools`, so keys
   and agents neither see it nor can call it. `GET /audit` filters by `id`, `target`
   (one thing, or a kind: `monitor`), `action` (one, or a family), `q`, `since` and `until`.

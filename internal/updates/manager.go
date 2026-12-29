@@ -1140,7 +1140,7 @@ func (m *Manager) Skip(ctx context.Context, id, tag, actor string) (Item, error)
 	if it == nil {
 		return Item{}, ErrNotFound
 	}
-	was := skipUndo{id, m.policy(ctx, id).SkipTag}
+	was := skipUndo{id, m.policy(ctx, id).SkipTag, &tag}
 	if err := m.saveSkip(ctx, id, tag); err != nil {
 		return Item{}, err
 	}

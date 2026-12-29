@@ -261,6 +261,7 @@ func init() {
 		"This is a database: a %s needs a person's approval":                                                              "Es una base de datos: un %s necesita que lo apruebe una persona",
 		"This is a database: patch releases of %s only; you decide the major changes.":                                    "Es una base de datos: solo parches de %s; los cambios mayores los decides tú.",
 		"This proposal is already being applied or has a PR":                                                              "Esta propuesta ya se está aplicando o tiene un PR",
+		"The skipped version was changed again since: undo that change first":                                             "La versión omitida se ha cambiado después: deshaz antes ese cambio",
 		"This proposal is no longer pending":                                                                              "Esta propuesta ya no está pendiente",
 		"To review: %s":                                                                                                   "Para revisar: %s",
 		"Update %s from %s to %s":                                                                                         "Actualizar %s de %s a %s",
