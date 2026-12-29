@@ -520,3 +520,31 @@ func TestJobThatFailedAlertsWithTheDefaults(t *testing.T) {
 		h.want("one failed copy", "Down: copy")
 	})
 }
+
+// An update reads whether the app came back while its window holds the notices.
+func TestRealStatusInsideAWindow(t *testing.T) {
+	inHouse(t, func(h *house) {
+		id := h.add(Config{Name: "app", Interval: 60}).ID
+		h.wait(2 * time.Minute)
+		win, err := h.OpenWindow(context.Background(), Window{Name: "w", MonitorIDs: []int64{id}, StartsAt: time.Now(), EndsAt: time.Now().Add(time.Hour), Quiet: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.set(OutcomeFail, "app")
+		h.wait(10 * time.Minute)
+		if v, _ := h.View(id); v.Status != StatusMaintenance {
+			t.Fatalf("view: %s", v.Status)
+		}
+		if st, ok := h.RealStatus(id); !ok || st != StatusDown {
+			t.Fatalf("real status: %s", st)
+		}
+		h.want("inside the window", "")
+		if _, err := h.CloseWindow(context.Background(), win); err != nil {
+			t.Fatal(err)
+		}
+		h.wait(2 * time.Minute)
+		if h.told() == "" {
+			t.Fatal("still down when the window closes: nobody was told")
+		}
+	})
+}

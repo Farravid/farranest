@@ -1298,7 +1298,7 @@ export const es = {
   'upd.confirm.pr_automerge': "Farranest abrirá un pull request en {repo} con el cambio de {path} y lo fusionará él mismo; el push desplegará {tag}",
   'upd.confirm.inplace': "Farranest descargará {tag} y recreará {name} con la misma configuración. Guarda la imagen anterior para volver atrás.",
   'upd.confirm.compose': "Farranest cambiará solo la línea de la imagen de {name} en {path} (en su máquina) y hará docker compose pull y up -d de ese servicio para pasar a {tag}. Guarda una copia del fichero para volver atrás.",
-  'upd.confirm.verifyGit': "Después vigila durante {d}: si el contenedor no está sano, un monitor cae o aparecen errores nuevos en los logs, hace un commit que deshace el cambio y te avisa",
+  'upd.confirm.verifyGit': "Después vigila durante {d}: si el contenedor no está sano, su monitor sigue caído al final o aparecen errores nuevos en los logs, hace un commit que deshace el cambio y te avisa",
   'upd.confirm.verifyInplace': "Después vigila durante {d}: si algo falla, vuelve solo a la imagen anterior y te avisa",
   'upd.confirm.verifyCompose': "Después vigila durante {d}: si algo falla, deja el compose como estaba, vuelve a la versión anterior y te avisa.",
   'upd.confirm.verifyComposeAi': "Después la IA propone un arreglo para que lo revises.",

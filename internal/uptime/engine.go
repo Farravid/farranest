@@ -2095,6 +2095,20 @@ func (e *Engine) View(id int64) (View, bool) {
 	return e.viewLocked(r, u), true
 }
 
+// RealStatus is what the monitor's checks say, also inside a maintenance
+// window, where its View only says «maintenance».
+func (e *Engine) RealStatus(id int64) (Status, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.mons[id]
+	if r == nil {
+		return "", false
+	}
+	st := r.state
+	st.InMaintenance = false
+	return st.Visible(r.cfg.Inactive()), true
+}
+
 type Summary struct {
 	Total         int      `json:"total"`
 	Up            int      `json:"up"`

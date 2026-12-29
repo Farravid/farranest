@@ -50,7 +50,8 @@ type Manager struct {
 	ListedAt func(machine int64) time.Time
 	// Doer runs runbooks (pre-update hook) and maintenance windows.
 	Doer caller.Doer
-	// MonitorStatus is a monitor's current status (up, degraded, down…).
+	// MonitorStatus is a monitor's current status (up, degraded, down…), the
+	// real one also inside a maintenance window.
 	MonitorStatus func(id int64) (string, bool)
 	Notify        func(n notify.Notification)
 	Publish       func(event string, data any)

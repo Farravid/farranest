@@ -1300,7 +1300,7 @@ export const en: Record<keyof typeof es, string> = {
   'upd.confirm.pr_automerge': "Farranest will open a pull request on {repo} with the change to {path} and merge it itself; the push will deploy {tag}",
   'upd.confirm.inplace': "Farranest will pull {tag} and recreate {name} with the same configuration. It keeps the previous image to roll back.",
   'upd.confirm.compose': "Farranest will change only the image line of {name} in {path} (on its machine) and run docker compose pull and up -d for that service to move to {tag}. It keeps a copy of the file to roll back.",
-  'upd.confirm.verifyGit': "Then it watches for {d}: if the container isn’t healthy, a monitor goes down or new errors show up in the logs, it commits a revert and tells you",
+  'upd.confirm.verifyGit': "Then it watches for {d}: if the container isn’t healthy, its monitor is still down at the end or new errors show up in the logs, it commits a revert and tells you",
   'upd.confirm.verifyInplace': "Then it watches for {d}: if something fails, it goes back to the previous image on its own and tells you",
   'upd.confirm.verifyCompose': "Then it watches for {d}: if anything fails, it puts the compose back, returns to the previous version and tells you.",
   'upd.confirm.verifyComposeAi': "Then the AI proposes a fix for you to review.",

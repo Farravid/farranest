@@ -162,9 +162,15 @@ on request (409 `self`): the updater proxy would receive its own stop order.
 5. **Apply** inside a maintenance window, in the configured windows (local
    time, checked every 5 min). Up to 3 updates at once, from different compose
    projects; within a project one at a time; a network provider alone.
-6. **Verify** for `verifySeconds` (default 10 min): container state and
-   healthcheck, its monitors, and new log errors (fails if the rate exceeds
-   `max(3/min, 2×` the previous rate`)`). Then the **after** review; `broken` fails the run.
+6. **Verify** for `verifySeconds` (default 10 min). A container that stops,
+   disappears or is `unhealthy` fails at once. Its monitor counts only at the
+   end, after one more check, because an app may take minutes to start: the
+   maintenance window stays open until then, and `Engine.RealStatus` reads the
+   status under it. If the monitor is still down when the window closes, its
+   notice goes out. The window has an end of its own, so a run that a restart
+   cuts never leaves the monitor silent; a resumed run opens another one. New
+   log errors fail it at the end too (rate over `max(3/min, 2×` the previous
+   rate`)`). Then the **after** review; `broken` fails the run.
 7. **On failure**: revert (or keep, see [host-compose.md](host-compose.md)), alert, webhook
    `update.failed`. A failure caused by something external and passing
    (registry rate limit, network, timeout, forge 5xx, agent offline, or a

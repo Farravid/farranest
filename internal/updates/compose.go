@@ -229,7 +229,7 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 // is, and the AI tries a fix forward. With a copy, only when it is too old to
 // put back (staleCopy).
 func (x *exec) keepNew(ctx context.Context, reason string) {
-	if x.problem(ctx) == "" {
+	if x.problem(ctx) == "" && !x.monitorDown() {
 		x.noAutoFix = true
 	}
 	x.run.KeptNew = true
