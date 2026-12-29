@@ -48,7 +48,7 @@ The read proxy also answers `GET /containers/{id}/json`, which includes each con
 | Variable | Default | What it does |
 |---|---|---|
 | `FARRANEST_UPDATES_AUTO` | `patch` | The biggest change applied by itself to a container without update labels: `none`, `digest`, `patch`, `minor` or `major`. `none` only notifies. |
-| `FARRANEST_CLAUDE_BIN` | `claude` in `PATH` | Path to your Claude Code binary. See [AI](../ai/#claude-code-bring-your-own-binary). |
+| `FARRANEST_CLAUDE_BIN` | `claude` in `PATH` | Path to your Claude Code binary. See [Claude Code](../ai-connections/#claude-code-bring-your-own-binary). |
 
 ### Outgoing proxy
 

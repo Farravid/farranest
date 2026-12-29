@@ -570,7 +570,7 @@ without an account, so its port is treated as reachable by anyone
     `internal/redact` does not recognise is not protected, as when reading;
   - it says that a change needs a person unless every setting that changes, once Docker
     Compose has read both versions, is in a short list (limits, restart and
-    healthcheck times of that service) and its new value is in the range that `ai.md` gives. Taking a limit away needs a person, and so
+    healthcheck times of that service) and its new value is in the range that `ai-assistant.md` gives. Taking a limit away needs a person, and so
     does an unknown key. `.env` files and an app's own
     files always do. The hub asks again when it applies, so nothing the model says
     avoids the card;

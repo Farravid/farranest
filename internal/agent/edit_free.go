@@ -15,7 +15,7 @@ type machineSize struct{ memory, cpus float64 }
 // much it may use, whether it starts again by itself and how patiently its
 // health is checked. None of them opens, exposes, mounts, runs or loses
 // anything. Each says which values are usual: another one, or none, needs a
-// person, and so does a key that is not here. ai.md on the website has the
+// person, and so does a key that is not here. ai-assistant.md on the website has the
 // same list.
 var freeKeys = map[string]func(any, machineSize) bool{
 	"mem_limit": memorySize, "mem_reservation": memorySize, "memswap_limit": memorySize, "shm_size": memorySize,
