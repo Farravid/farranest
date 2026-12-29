@@ -123,6 +123,11 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 	var deleted []string
 	var problems []string
 	summary := ""
+	// Asked for one diagram, what no diagram showed before is not its to fix.
+	var owed []string
+	if p.opts.Scope == "one" {
+		owed = Missing(p.facts, Visible(irFiles(p.current)))
+	}
 	for pass := 1; pass <= 2; pass++ {
 		msg := s.message(p, editable, refs, problems, put)
 		rep, err := s.ask(ctx, perfiles.Call{Agent: "diagrams", Mode: "regenerate", User: msg, Link: "/infrastructure/map",
@@ -190,7 +195,11 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 		} else if len(final) > MaxDiagrams {
 			problems = append(problems, fmt.Sprintf("there would be %d diagrams and the most is %d", len(final), MaxDiagrams))
 		}
-		problems = append(problems, Missing(p.facts, Visible(irFiles(final)))...)
+		for _, m := range Missing(p.facts, Visible(irFiles(final))) {
+			if !slicesContains(owed, m) {
+				problems = append(problems, m)
+			}
+		}
 		problems = append(problems, Dangling(final)...)
 		sort.Strings(problems)
 		if len(problems) == 0 {

@@ -257,3 +257,41 @@ func TestAffectedByRoutes(t *testing.T) {
 		}
 	}
 }
+
+// Asked for one diagram, the AI does not answer for the changes still pending
+// elsewhere: a new app, or a machine that is no longer there.
+func TestOneDiagramWithAPendingChange(t *testing.T) {
+	for name, change := range map[string]func(*homelab.Graph){
+		"a new app": func(g *homelab.Graph) {
+			g.Nodes = append(g.Nodes, house("edge/food/mealie").Nodes[1])
+		},
+		"a renamed machine": func(g *homelab.Graph) { relabel(g, "machine:1", "gateway") },
+	} {
+		g := house("edge//caddy", "nas//jellyfin")
+		route(g, "ctr:1:caddy", "tv.example.com", "ctr:2:jellyfin")
+		s, _ := newService(t, g, &fakeModel{reply: drawEditable(g)})
+		now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+		s.Now = func() time.Time { return now }
+		ctx := context.Background()
+		if err := s.Regenerate(ctx, Options{Scope: "all"}); err != nil {
+			t.Fatal(err)
+		}
+		before, _ := s.Store.All(ctx)
+		change(g)
+		now = now.Add(time.Hour)
+		s.Agents = &fakeModel{reply: func(c perfiles.Call, _ int) string {
+			if c.Mode != "regenerate" {
+				return `{"ok": true}`
+			}
+			return fmt.Sprintf(`{"diagrams":[{"name":"machine-nas","type":"architecture","ir":%s}]}`, before["machine-nas"].IR)
+		}}
+		if err := s.Regenerate(ctx, Options{Scope: "one", Diagram: "machine-nas"}); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		ds, _ := s.Store.All(ctx)
+		if !ds["machine-nas"].GeneratedAt.Equal(now) || len(ds) != len(before) || !s.Pending(ctx) {
+			t.Errorf("%s: drawn at %v, %d diagrams, pending %t", name, ds["machine-nas"].GeneratedAt, len(ds), s.Pending(ctx))
+		}
+	}
+}

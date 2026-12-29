@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -475,6 +476,8 @@ func (s *Service) plan(ctx context.Context, o Options) (*plan, error) {
 			}
 		}
 		p.affected[o.Diagram] = "asked for"
+		// The changes stay pending, and with them the diagrams that go.
+		p.gone = slices.DeleteFunc(p.gone, func(n string) bool { return n != o.Diagram })
 	case "all":
 		for n := range p.specs {
 			p.affected[n] = "all"
