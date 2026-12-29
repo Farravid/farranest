@@ -30,6 +30,7 @@ type network struct {
 	mu      sync.Mutex
 	gw      net.IP
 	answers bool
+	pings   int
 }
 
 func (n *network) set(gw net.IP, answers bool) {
@@ -46,6 +47,7 @@ func (n *network) check() *SelfCheck {
 		ping: func(context.Context, string) netcheck.Outcome {
 			n.mu.Lock()
 			defer n.mu.Unlock()
+			n.pings++
 			if n.answers {
 				return netcheck.OK
 			}
@@ -117,9 +119,7 @@ func TestStartBeforeTheRouter(t *testing.T) {
 		h.self = n.check()
 		h.restart()
 		h.wait(3 * time.Hour)
-		if got := h.told(); strings.Contains(got, "Down: ") || !strings.Contains(got, "Farranest has lost its network") {
-			t.Fatalf("the router is starting: %q", got)
-		}
+		h.want("the router is starting", "Farranest has lost its network")
 	})
 }
 
@@ -134,6 +134,10 @@ func TestRouterOffForAWhile(t *testing.T) {
 		h.add(Config{Name: "wiki"})
 		h.add(Config{Name: "nas"})
 		h.wait(time.Hour)
+		if n.mu.Lock(); n.pings > 14 {
+			t.Errorf("%d pings in an hour with network, want one every five minutes", n.pings)
+		}
+		n.mu.Unlock()
 		for range 3 { // each outage counts from its own start
 			n.set(gwA, false)
 			h.set(OutcomeFail, "git", "wiki")
@@ -141,11 +145,27 @@ func TestRouterOffForAWhile(t *testing.T) {
 			n.set(gwA, true)
 			h.set(OutcomeOK, "git", "wiki")
 			h.wait(20 * time.Minute)
+			h.want("the router was off", "Farranest has lost its network|Farranest has its network back")
 		}
-		got := h.told()
-		if strings.Contains(got, "Down: ") || !strings.Contains(got, "Farranest has lost its network") {
-			t.Fatalf("the router was off: %q", got)
-		}
+	})
+}
+
+// A service fails just as the router stops answering pings for good.
+func TestNetworkIsBackOnceTheGatewayIsForgotten(t *testing.T) {
+	inHouse(t, func(h *house) {
+		n := &network{gw: gwA, answers: true}
+		h.self = n.check()
+		h.refuse()
+		h.restart()
+		h.add(Config{Name: "git"})
+		h.add(Config{Name: "wiki"})
+		h.wait(time.Hour)
+		n.set(gwA, false)
+		h.set(OutcomeFail, "git")
+		h.wait(30 * time.Minute)
+		h.want("it may be the network", "Farranest has lost its network")
+		h.wait(time.Hour)
+		h.want("the gateway is forgotten", "Farranest has its network back|Down: git")
 	})
 }
 

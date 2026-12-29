@@ -380,7 +380,9 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
   or TLS check of another machine goes well (`SelfCheck.Reached`);
   a service on Farranest's own machine proves nothing. If Farranest is isolated the observation is
   inconclusive and one "Farranest lost the network" notice goes out, not one per
-  service.
+  service. It has its network back when the target or the gateway answers again,
+  or the gateway is forgotten: a check that goes well only prompts the question,
+  because with the router off the machines at home still answer.
 - **No false greens.** HTTP recognizes login pages of Authelia, Authentik,
   Cloudflare Access, oauth2-proxy, Pomerium, Keycloak, Tinyauth and Cosmos,
   also in intermediate redirects. A product name counts in the addresses

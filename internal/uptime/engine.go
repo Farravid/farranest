@@ -371,13 +371,18 @@ func (e *Engine) look(ctx context.Context, cfg Config) Observation {
 		} else {
 			e.markSelf(true)
 		}
-	} else if obs.Outcome == OutcomeOK && cfg.CheckFrom == 0 {
-		e.markSelf(true)
+	} else if obs.Outcome == OutcomeOK && cfg.CheckFrom == 0 && e.Self != nil {
 		switch cfg.Type {
 		case "http", "tcp", "ping", "tls":
-			if e.Self != nil {
-				e.Self.Reached(ctx, targetHost(cfg.Target), started)
-			}
+			e.Self.Reached(ctx, targetHost(cfg.Target), started)
+		}
+		e.mu.Lock()
+		down := e.selfDown
+		e.mu.Unlock()
+		// With the router off, what is at home still answers: that alone does not
+		// bring the network back.
+		if down && e.Self.OK(ctx) {
+			e.markSelf(true)
 		}
 	}
 	return obs
