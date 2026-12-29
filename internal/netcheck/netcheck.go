@@ -354,7 +354,7 @@ func (c *Checker) HTTP(ctx context.Context, cfg Spec) Result {
 			o.Message = fmt.Sprintf("%s is missing from the JSON", cfg.JSONPath)
 			return o
 		}
-		if cfg.JSONExpected != "" && fmt.Sprint(v) != cfg.JSONExpected {
+		if cfg.JSONExpected != "" && fmt.Sprint(v) != cfg.JSONExpected && !jsonAsWritten(body, cfg.JSONPath, cfg.JSONExpected) {
 			o.Outcome = Fail
 			// The value itself stays out: whatever the response holds
 			// (a token, a password) would reach every viewer of the history.
@@ -445,6 +445,19 @@ func (c *Checker) request(ctx context.Context, cfg Spec) (*http.Request, []strin
 		secret = append(secret, "Authorization")
 	}
 	return req, secret, nil
+}
+
+// jsonAsWritten compares with numbers as the response writes them: as float64,
+// 1234567 prints as 1.234567e+06.
+func jsonAsWritten(body []byte, path, want string) bool {
+	d := json.NewDecoder(bytes.NewReader(body))
+	d.UseNumber()
+	var doc any
+	if d.Decode(&doc) != nil {
+		return false
+	}
+	v, ok := JSONLookup(doc, path)
+	return ok && fmt.Sprint(v) == want
 }
 
 // JSONLookup follows a path like "data.items[0].status" (a leading "$." is allowed).

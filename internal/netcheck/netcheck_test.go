@@ -4,6 +4,9 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 	"time"
@@ -66,5 +69,25 @@ func TestSameOrigin(t *testing.T) {
 	u := func(s string) *url.URL { p, _ := url.Parse(s); return p }
 	if !sameOrigin(u("https://a.example.com/x"), u("HTTPS://A.example.com:443/y")) || sameOrigin(u("https://a.example.com/"), u("http://a.example.com/")) {
 		t.Fatal("sameOrigin")
+	}
+}
+
+func TestJSONExpectedNumbers(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		io.WriteString(w, `{"build":1234567,"version":1.0}`)
+	}))
+	defer srv.Close()
+	for _, c := range []struct {
+		path, want string
+		out        Outcome
+	}{
+		{"build", "1234567", OK},
+		{"build", "1234568", Fail},
+		{"version", "1", OK},
+	} {
+		r := New().HTTP(context.Background(), Spec{Target: srv.URL, ExpectedStatus: "200", JSONPath: c.path, JSONExpected: c.want, Timeout: 5})
+		if r.Outcome != c.out {
+			t.Errorf("%s=%s: %v %s", c.path, c.want, r.Outcome, r.Message)
+		}
 	}
 }
