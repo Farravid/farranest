@@ -2199,6 +2199,7 @@ export const es = {
   "rp.explore": "Explorar",
   "rp.browse": "Instantánea del {when}",
   "rp.emptyDir": "Carpeta vacía",
+  "rp.truncated": "Solo se ven las primeras {n} entradas de una carpeta, y esta puede tener más. Para restaurar una que no esté aquí, restaura la carpeta entera.",
   "rp.restoreN": "Restaurar {n} seleccionados",
   "rp.restore": "Restaurar",
   "rp.restoreTitle": "¿Restaurar {n} rutas?",

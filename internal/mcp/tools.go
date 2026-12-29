@@ -612,7 +612,7 @@ var baseTools = []tool{
 			return call{Method: "GET", Path: "/api/v1/backups/repos/" + id(a, "repoId") + "/snapshots"}
 		}},
 	{Name: "browse_snapshot", Title: "See what is in a snapshot", Scopes: admin, Class: Look, Idempotent: true,
-		Description: "Lists a folder of a snapshot (to find what to restore).",
+		Description: "Lists a folder of a snapshot (to find what to restore). It gives at most the first 2,000 entries: with truncated, the folder may have more, so what is missing from the list may still be in the snapshot.",
 		Params: []param{{Name: "repoId", Type: "integer", Desc: "Repository id.", Required: true, Min: 1},
 			{Name: "snapshot", Type: "string", Desc: "Snapshot id (from repo_snapshots).", Required: true},
 			{Name: "path", Type: "string", Desc: "Folder (default /)."}},

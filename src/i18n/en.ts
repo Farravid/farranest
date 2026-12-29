@@ -2201,6 +2201,7 @@ export const en: Record<keyof typeof es, string> = {
   "rp.explore": "Explore",
   "rp.browse": "Snapshot of {when}",
   "rp.emptyDir": "Empty folder",
+  "rp.truncated": "Only the first {n} entries of a folder are shown, and this one may have more. To restore one that is not here, restore the whole folder.",
   "rp.restoreN": "Restore {n} selected",
   "rp.restore": "Restore",
   "rp.restoreTitle": "Restore {n} paths?",

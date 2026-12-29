@@ -263,8 +263,6 @@ func (rs *Restic) Stats(ctx context.Context, a agentproto.ResticArgs) (agentprot
 
 // --- ls ---
 
-const lsMax = 2000
-
 // parseLs keeps the direct children of dir from restic ls --json lines.
 func parseLs(b []byte, dir string) ([]agentproto.ResticNode, error) {
 	out := []agentproto.ResticNode{}
@@ -287,7 +285,7 @@ func parseLs(b []byte, dir string) ([]agentproto.ResticNode, error) {
 			continue
 		}
 		out = append(out, agentproto.ResticNode{Name: n.Name, Type: n.Type, Path: n.Path, Size: n.Size, Mtime: n.Mtime.UnixMilli()})
-		if len(out) == lsMax {
+		if len(out) == agentproto.ResticLsMax {
 			break
 		}
 	}
