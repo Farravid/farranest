@@ -256,7 +256,7 @@ func (m *Manager) Check(ctx context.Context) {
 	for _, id := range gone {
 		m.DB.ExecContext(ctx, `DELETE FROM update_items WHERE container_id=?`, id)
 	}
-	m.withdrawGone(ctx, seen)
+	m.withdrawGone(ctx)
 	m.publish("update", map[string]any{"checked": true})
 	if set.Enabled && !m.airgapped() {
 		m.autoApply(ctx, targets)
@@ -1258,9 +1258,19 @@ func (m *Manager) syncReview(ctx context.Context, it *Item) {
 // withdrawGone closes the «Update?» of containers that no longer exist: Apply
 // and Skip can't find them, so nobody could answer it. The policy forgets the
 // question, or a container that comes back would not be asked about again.
-func (m *Manager) withdrawGone(ctx context.Context, seen map[string]bool) {
+func (m *Manager) withdrawGone(ctx context.Context) {
 	if m.Review == nil {
 		return
+	}
+	// Read again: asking the registries took a while, and a container may
+	// have come back since.
+	targets, err := m.Inventory.Targets(ctx)
+	if err != nil {
+		return
+	}
+	seen := map[string]bool{}
+	for _, t := range targets {
+		seen[t.ID] = true
 	}
 	rows, err := m.DB.QueryContext(ctx, `SELECT id, resource_id FROM review_items WHERE kind='approval' AND resource='update' AND state='open'`)
 	if err != nil {

@@ -193,6 +193,16 @@ func TestSelectPatternWithPrefix(t *testing.T) {
 		{"v after the prefix", "app-v1.10.0", `app-v.+`, []string{"app-v1.9.0", "app-v1.11.0"}, []string{"app-v1.11.0"}},
 		{"build counter", "b999", `b\d+`, []string{"b1000", "b998"}, []string{"b1000"}},
 		{"timestamp", "RELEASE.2024-09-22T00-33-43Z", `RELEASE\..+Z`, []string{"RELEASE.2024-08-29T01-40-52Z", "RELEASE.2024-10-02T17-50-41Z"}, []string{"RELEASE.2024-10-02T17-50-41Z"}},
+		{"long timestamp", "main-1727000000", `main-\d+`, []string{"main-1726000000", "main-1727900000"}, []string{"main-1727900000"}},
+		{"bare timestamp", "20240922153000", `\d+`, []string{"20240822153000", "20241022153000"}, []string{"20241022153000"}},
+		{"java 8", "8u392-b08-jre", `8u\d+-b\d+-jre`, []string{"8u382-b05-jre", "8u402-b06-jre"}, []string{"8u402-b06-jre"}},
+		{"architecture in front", "arm64v8-5.9.0-ls300", `arm64v8-.+`, []string{"arm64v8-5.8.1-ls299", "arm64v8-5.10.0-ls1"}, []string{"arm64v8-5.10.0-ls1"}},
+		{"commit hash behind", "version-1.40.2.8395-c67dce28e", `version-.+`, []string{"version-1.41.0.8992-8463ad060", "version-1.9.0.1-fffffff9a"}, []string{"version-1.41.0.8992-8463ad060"}},
+		{"date and hash", "main-20240922-abc1234", `main-.+`, []string{"main-20241022-def5678", "main-20240801-fff9999"}, []string{"main-20241022-def5678"}},
+		{"only a hash", "main-1a2b3c4", `main-.+`, []string{"main-9f8e7d6"}, nil},
+		{"number in the build name", "cu121-1.10.1", `cu\d+-.+`, []string{"cu124-1.9.4", "cu124-1.11.0", "cu121-1.10.2"}, []string{"cu121-1.10.2"}},
+		{"second version goes down", "py3.10-2.0.1", `py.+`, []string{"py3.11-1.9.0", "py3.11-2.0.1"}, []string{"py3.11-2.0.1"}},
+		{"a date is not a version", "cpu-1.10.1", `cpu-.+`, []string{"cpu-20230101", "cpu-1.11", "cpu-1.11.0-rc1"}, nil},
 		{"no version, no order", "bookworm", `[a-z]+`, []string{"bullseye", "trixie"}, nil},
 	}
 	for _, c := range cases {

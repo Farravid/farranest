@@ -5,6 +5,7 @@ package versions
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -65,24 +66,6 @@ func Parse(tag string) (Version, bool) {
 	}
 	v.setSuffix(rest)
 	return v, true
-}
-
-// parsePrefixed also reads a version behind a word (cpu-1.10.1, release-2024-07).
-// Versions with different prefixes are different builds: not comparable.
-func parsePrefixed(tag string) (prefix string, v Version, ok bool) {
-	if v, ok = Parse(tag); ok {
-		return "", v, true
-	}
-	i := strings.IndexAny(tag, "0123456789")
-	if i <= 0 {
-		return "", Version{}, false
-	}
-	if tag[i-1] == 'v' {
-		i--
-	}
-	v, ok = Parse(tag[i:])
-	v.Raw = tag
-	return tag[:i], v, ok
 }
 
 var digitsRe = regexp.MustCompile(`\d+`)
@@ -164,6 +147,76 @@ func comparePre(a, b string) int {
 		}
 	}
 	return cmpInt(len(pa), len(pb))
+}
+
+// --- tags that Parse can't read ---
+
+var (
+	wordRe  = regexp.MustCompile(`[0-9A-Za-z]+`)
+	hashRe  = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+	plainRe = regexp.MustCompile(`^[a-z]?\d+$|^[a-z]+$`) // b1234567, 20240922: not a hash
+	groupRe = regexp.MustCompile(`\d+(?:\.\d+)*`)
+)
+
+// shape splits a tag such as cpu-1.10.1 or 8u392-b08-jre into its text, with
+// the numbers taken out, and those numbers: [[1 10 1]], [[8] [392] [08]].
+// A commit hash counts as text that is always the same: it has no order.
+func shape(tag string) (string, [][]string) {
+	tag = wordRe.ReplaceAllStringFunc(tag, func(w string) string {
+		if hashRe.MatchString(w) && !plainRe.MatchString(w) {
+			return "@"
+		}
+		return w
+	})
+	var groups [][]string
+	for _, g := range groupRe.FindAllString(tag, -1) {
+		groups = append(groups, strings.Split(g, "."))
+	}
+	return groupRe.ReplaceAllString(tag, "#"), groups
+}
+
+// cmpGroup compares two dotted numbers of any length (20240922153000 is one);
+// a missing part is 0.
+func cmpGroup(a, b []string) int {
+	at := func(g []string, i int) string {
+		if i >= len(g) {
+			return ""
+		}
+		return strings.TrimLeft(g[i], "0")
+	}
+	for i := 0; i < max(len(a), len(b)); i++ {
+		x, y := at(a, i), at(b, i)
+		if c := cmpInt(len(x), len(y)); c != 0 {
+			return c
+		}
+		if c := strings.Compare(x, y); c != 0 {
+			return c
+		}
+	}
+	return 0
+}
+
+func cmpGroups(a, b [][]string) int {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if c := cmpGroup(a[i], b[i]); c != 0 {
+			return c
+		}
+	}
+	return 0
+}
+
+// newerGroups: whether b, of the same shape, is a newer version of a. A dotted
+// number is a version: none may go down (py3.10-2.0 → py3.11-1.9), and a lone
+// number before the first one names the build (cu121-1.10.1), so it can't change.
+func newerGroups(a, b [][]string) bool {
+	first := slices.IndexFunc(a, func(g []string) bool { return len(g) > 1 })
+	for i := range a {
+		c := cmpGroup(b[i], a[i])
+		if len(b[i]) < len(a[i]) || i < first && c != 0 || len(a[i]) > 1 && c < 0 {
+			return false
+		}
+	}
+	return cmpGroups(b, a) > 0
 }
 
 // --- constraints ---

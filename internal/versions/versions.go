@@ -460,20 +460,28 @@ func Select(current upd.ImageRef, s upd.Strategy, tags []string) []string {
 		if err != nil {
 			return nil
 		}
-		// Only versions are compared, never text: by text, 1.9 goes after
-		// 1.10, and the «update» was a downgrade.
-		prefix, cur, ok := parsePrefixed(current.Tag)
-		if !ok {
-			return nil
+		if cur, ok := Parse(current.Tag); ok {
+			var newer []Version
+			for _, t := range tags {
+				if v, ok := Parse(t); ok && re.MatchString(t) && v.Family == cur.Family && Compare(v, cur) > 0 {
+					newer = append(newer, v)
+				}
+			}
+			return sortDesc(newer)
 		}
-		var newer []Version
+		// Never by text: there 1.9 goes after 1.10, and cpu-1.10.1 was
+		// «updated» to cpu-1.9.4.
+		text, cur := shape(current.Tag)
+		groups := map[string][][]string{}
+		var out []string
 		for _, t := range tags {
-			p, v, ok := parsePrefixed(t)
-			if ok && p == prefix && v.Family == cur.Family && re.MatchString(t) && Compare(v, cur) > 0 {
-				newer = append(newer, v)
+			if s, g := shape(t); s == text && re.MatchString(t) && newerGroups(cur, g) && groups[t] == nil {
+				groups[t] = g
+				out = append(out, t)
 			}
 		}
-		return sortDesc(newer)
+		slices.SortStableFunc(out, func(a, b string) int { return cmpGroups(groups[b], groups[a]) })
+		return out
 	}
 	return nil
 }
