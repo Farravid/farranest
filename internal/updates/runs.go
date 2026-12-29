@@ -1419,7 +1419,13 @@ func (x *exec) rollback(ctx context.Context, reason string) {
 			return
 		}
 		x.addStep("revert", "running", "Go back to the previous image")
-		if _, err := ip.Rollback(ctx, x.t.Name, x.run.OldImageID); err != nil {
+		back, err := ip.Rollback(ctx, x.t.Name, x.run.OldImageID)
+		if err != nil && back != "" {
+			x.m.log().Warn("the failed container was not deleted", "run", x.run.ID, "err", err)
+			x.reverted(ctx, fmt.Sprintf("%s. The previous image was restored, but the failed container (%s-farranest-failed-…) could not be deleted: delete it by hand.", reason, x.t.Name))
+			return
+		}
+		if err != nil {
 			x.revertFailed(ctx, reason, err.Error())
 			return
 		}

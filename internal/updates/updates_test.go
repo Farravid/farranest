@@ -1504,3 +1504,20 @@ func TestRevertOfADigestLasts(t *testing.T) {
 		t.Fatalf("a later image must come: %d runs", len(rs))
 	}
 }
+
+// The app is back; only the failed container could not be deleted.
+func TestInPlaceRollbackThatLeavesTheFailedContainer(t *testing.T) {
+	w := newWorld()
+	w.digests["acme/web:latest"] = "sha256:new"
+	w.add(Target{ID: "1:web", Name: "web", Local: true, Image: "acme/web:latest", Digests: []string{"docker.io/acme/web@sha256:old"}})
+	for range 400 {
+		w.breakLogs = append(w.breakLogs, LogLine{Line: "FATAL: could not open database"})
+	}
+	w.rollbackErr = errors.New("rolled back, but the failed container could not be removed: Docker answered 500: busy")
+	m, _ := setup(t, w, func(s *settings.Updates) { s.MinAgeDays = 0 })
+	m.Check(context.Background())
+	run := waitRun(t, m, mustRuns(t, m)[0].ID)
+	if run.State != RReverted || !strings.Contains(*run.Diagnosis, "web-farranest-failed-") {
+		t.Fatalf("%+v", run)
+	}
+}
