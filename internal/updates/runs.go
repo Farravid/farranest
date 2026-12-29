@@ -553,7 +553,7 @@ func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assess
 	now := m.now()
 	run := &Run{ContainerID: it.ContainerID, Name: it.Name, From: Version{Tag: it.CurrentTag, Digest: it.CurrentDigest}, To: to, Mode: mode,
 		Actor: actor.Name, ActorKind: actor.Kind, State: RPlanned, StartedAt: now, Assessment: a, NotesURL: notes, RevertOf: revertOf, FixID: fixID,
-		PilotID: actor.PilotID, ChangeKind: change, Database: db}
+		PilotID: actor.PilotID, ChangeKind: change, Database: db, Group: groupKey(t)}
 	pol := m.policy(ctx, it.ContainerID)
 	run.VerifySeconds = int(m.verifyWindow(pol, set) / m.unit())
 	agent := revertOf == nil && fixID == 0 && m.Agents != nil
@@ -742,14 +742,17 @@ func (m *Manager) ctx() context.Context {
 	return context.Background()
 }
 
-// keyFor reads the run's container from the inventory; a run whose container
-// is gone fails at once in execute, so its own id is a fine group.
+// keyFor reads the run's container from the inventory. Halfway through a
+// change, or just after a restart, it may not be there.
 func (m *Manager) keyFor(ctx context.Context, id int64) string {
 	if run, err := m.Run(ctx, id); err == nil {
 		if t, err := m.target(ctx, run.ContainerID); err == nil {
 			return groupKey(t)
 		}
-		return run.ContainerID
+		if run.Group != "" {
+			return run.Group
+		}
+		return run.ContainerID // from before runs had a group
 	}
 	return fmt.Sprintf("run:%d", id)
 }
