@@ -283,6 +283,12 @@ func (f *Fleet) hasFeature(machine int64, feature string) (string, bool) {
 	return m.name, slices.Contains(m.features, feature)
 }
 
+// Knows says whether the machine's agent told it has a feature.
+func (f *Fleet) Knows(machine int64, feature string) bool {
+	_, ok := f.hasFeature(machine, feature)
+	return ok
+}
+
 func (f *Fleet) approvedMachine(id int64) (string, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

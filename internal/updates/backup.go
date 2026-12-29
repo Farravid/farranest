@@ -118,6 +118,7 @@ func (x *exec) backup(ctx context.Context, h upd.HostCompose, loc upd.HostLocati
 		x.step(stepBackup, "failed", fmt.Sprintf("No backup (%s): it goes on as before there were backups", err))
 		return true
 	}
+	s.LeftOut = slices.DeleteFunc(s.LeftOut, systemMount)
 	if x.run.Database != nil && (s.LeftOut == nil || len(s.LeftOut) > 0) {
 		if len(s.Paths) > 0 {
 			x.run.Snapshot = &s
@@ -131,6 +132,17 @@ func (x *exec) backup(ctx context.Context, h upd.HostCompose, loc upd.HostLocati
 		left := strings.Join(s.LeftOut, ", ")
 		x.step(stepBackup, "failed", fmt.Sprintf("The copy does not include %s", left))
 		x.fail(ctx, fmt.Sprintf("The copy would not include %s, which is outside the agent's compose.roots, and the major version of a database is not changed without a complete copy. The version was not changed. Add its folder to compose.roots, or mount it read-only if the database does not write there", left))
+		return false
+	}
+	if len(s.Paths) == 0 && s.LeftOut == nil && bigChange(x.run.ChangeKind) {
+		x.step(stepBackup, "failed", oldAgentCopy)
+		x.fail(ctx, "There is nothing Farranest can copy, and the machine's agent is too old to say whether the app has data elsewhere: a major change is not made without a backup. The version was not changed. Update the agent (reinstall it on the machine) and apply it again")
+		return false
+	}
+	if len(s.Paths) == 0 && len(s.LeftOut) > 0 && bigChange(x.run.ChangeKind) {
+		left := strings.Join(s.LeftOut, ", ")
+		x.step(stepBackup, "failed", fmt.Sprintf("No backup: what it mounts is outside the agent's compose.roots (%s)", left))
+		x.fail(ctx, fmt.Sprintf("Its data cannot be backed up, because %s is outside the agent's compose.roots, and a major change is not made without a backup. The version was not changed. Add its folder to compose.roots, or mount it read-only if the app does not write there", left))
 		return false
 	}
 	if len(s.Paths) == 0 && len(s.LeftOut) > 0 {
@@ -153,6 +165,18 @@ func (x *exec) backup(ctx context.Context, h upd.HostCompose, loc upd.HostLocati
 	}
 	x.step(stepBackup, "ok", fmt.Sprintf("%s backed up from %s", sizeWord(s.Bytes), strings.Join(s.Paths, ", ")))
 	return true
+}
+
+// systemMount: p belongs to the machine's system, not to an app, although the
+// app could write to it. The agent leaves out sockets, devices and read-only
+// mounts by itself.
+func systemMount(p string) bool {
+	switch p {
+	case "/etc/localtime", "/etc/timezone", "/etc/hosts", "/etc/hostname", "/etc/resolv.conf", "/etc/machine-id":
+		return true
+	}
+	return slices.ContainsFunc([]string{"/dev", "/proc", "/sys", "/run/dbus", "/run/udev", "/usr/share/zoneinfo"},
+		func(dir string) bool { return p == dir || strings.HasPrefix(p, dir+"/") })
 }
 
 func (x *exec) backupFailed() bool {

@@ -1141,9 +1141,18 @@ Containers write in those folders, so the file is opened through `os.Root` and
 refused if, once open, it is not at the path that was checked (a file or a
 folder of the path swapped for a link meanwhile); outside the roots, a missing
 path and an existing one get the same answer. `compose.up` runs only `docker compose -p <project>
---project-directory <dir> -f <files> pull|up -d --no-deps <service>` and, to
+--project-directory <dir> --env-file <files> -f <files> pull|up -d --no-deps <service>` and, to
 revert, `docker image tag <image>@<digest> <image>:<tag>`. Running Docker
 needs the `docker` group, which is root-equivalent on that machine.
+
+An app started with `--env-file` says so in its container's
+`com.docker.compose.project.environment_file` label. Without those files Compose
+would leave its variables empty and still start it, so `hostLocate` puts them in
+`HostLocation.EnvFiles`, and every `compose.up` (update, revert, fix) carries
+them. If one is outside `compose.roots` or not readable, or the agent does not
+announce `compose.env` (an older one would ignore the field), the compose file
+counts as one Farranest cannot change: nothing is written and the update says
+why. An app without the label is started as always.
 
 `compose.write` writes only if every file still has the sha256 it was read
 with, saves the previous content under the agent's state directory and writes
@@ -1173,7 +1182,8 @@ holds each path and the mount point it is under, and the restore changes
 nothing if either is another one now: a copy made while a disk was not mounted
 holds the empty folder under it. It also returns the writable mounts it left
 out, and no message says that the data are back as they were unless that list
-is empty. Copies from agents that did not record them
+is empty. The hub drops from that list what belongs to the machine's system
+(`/etc/localtime`, `/sys`…, `systemMount`). Copies from agents that did not record them
 skip that check, but an empty one is not put back over a folder with data. A folder is emptied and filled again, not replaced, because it
 may be a mount point; first the restore makes and removes a folder there with
 the owner and attributes it will need, so a filesystem that refuses them is
@@ -1185,7 +1195,8 @@ Docker mounts from elsewhere (NFS), which is empty while its app is stopped. The
 restore checks the same again. It also refuses more than 20 GB or when free
 space is short. With a snapshot, a failed verification restores the compose
 file and the data and brings the previous version back. Without one, a **major
-does not start**; anything smaller goes on, and the step says why there is no
+does not start**, also when all its data is outside `compose.roots`, or an older
+agent does not say so; only an app without data goes on. Anything smaller goes on, and the step says why there is no
 copy. The update agent is told before the update that a copy will be tried,
 how it went in the container's last update, and what a failure costs with it
 and without it. The snapshot is deleted when
@@ -1362,12 +1373,14 @@ commands that look harmless.
    Codeberg, any OCI v2; ETag cache; a 429 is `rate_limited` with a retry time,
    never an alert). Off until a person enables it; airgap cuts it.
 2. **Release notes** from the image's `org.opencontainers.image.source`.
+   If reading them fails, the risk is not saved and the next check tries again.
 3. **Risk**: a heuristic (breaking, migration, deprecation, new env vars,
    major jump) plus, with AI, the same classification in JSON. Notes are
    untrusted; the AI can only raise the heuristic's risk.
 4. **Before review** by the updates agent for automatic tag changes:
    `proceed` or `wait` (with an explanation; a person can
-   still apply).
+   still apply). It is told which release notes could not be read or were cut;
+   the versions of a jump share the space for them.
 5. **Apply** inside a maintenance window, in the configured windows (local
    time, checked every 5 min). Up to 3 updates at once, from different compose
    projects; within a project one at a time; a network provider alone.
@@ -1722,7 +1735,8 @@ the copy.
   Approval decisions authenticate inside (a person's session, or an ntfy
   button token).
 - Audit entries carry `actorKind` (`user`, `apikey`, `system`) and `actor`.
-  Undo from the audit is person-only; 409 `not_undoable` or `superseded`. The
+  Undo from the audit is person-only; 409 `not_undoable` or `superseded`. Undoing
+  a skipped version is refused if another one was skipped since. The
   chat counts as the person: `undo_change` is `PersonOnly` in `mcp.Tools`, so keys
   and agents neither see it nor can call it. `GET /audit` filters by `id`, `target`
   (one thing, or a kind: `monitor`), `action` (one, or a family), `q`, `since` and `until`.

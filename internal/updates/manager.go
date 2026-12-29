@@ -737,6 +737,7 @@ func (m *Manager) assess(ctx context.Context, ref upd.ImageRef, from Version, to
 		return &cached.A, up
 	}
 	var notes *upd.ReleaseNotes
+	failed := false
 	if m.Notes != nil && to.Change != "digest" {
 		src := ""
 		if mf != nil {
@@ -745,10 +746,19 @@ func (m *Manager) assess(ctx context.Context, ref upd.ImageRef, from Version, to
 		n, err := m.Notes.Notes(ctx, src, to.Tag)
 		if err != nil {
 			m.log().Debug("release notes", "image", ref.Name(), "err", err)
+			failed = true
 		}
 		notes = n
 		if notes != nil && to.Change == "major" {
-			notes = m.crossedNotes(ctx, ref, src, to.Tag, notes)
+			all, missing, err := m.crossedNotes(ctx, ref, src, to.Tag, notes)
+			failed = err != nil
+			if len(missing) > 0 {
+				notes = nil // so nobody clears the jump without a person
+			} else if len(all) > 1 {
+				joined := *notes
+				joined.Body = joinNotes(all)
+				notes = &joined
+			}
 		}
 	}
 	var a upd.Assessment
@@ -764,6 +774,11 @@ func (m *Manager) assess(ctx context.Context, ref upd.ImageRef, from Version, to
 			a.Risk = "high"
 		}
 	}
+	if failed {
+		// Not saved, or it would stay as "no release notes" once GitHub answers.
+		// Without notes the AI isn't called, so asking again costs none.
+		return &a, nil
+	}
 	cached.A = a
 	if notes != nil {
 		cached.URL = notes.URL
@@ -778,35 +793,43 @@ func (m *Manager) assess(ctx context.Context, ref upd.ImageRef, from Version, to
 	return &a, up
 }
 
+// versionNotes are the release notes of one version.
+type versionNotes struct{ tag, text string }
+
+func joinNotes(all []versionNotes) string {
+	var b strings.Builder
+	for _, n := range all {
+		fmt.Fprintf(&b, "## %s\n%s\n\n", n.tag, n.text)
+	}
+	return b.String()
+}
+
 // crossedNotes puts before the notes of `to` those of the first release of
 // every major the jump crosses (2.0.0 for 1.9 → 3.1): breaking changes are
-// told there, not in the newest release. If one can't be read there are no
-// notes at all, so nobody clears the jump without a person.
-func (m *Manager) crossedNotes(ctx context.Context, ref upd.ImageRef, src, to string, last *upd.ReleaseNotes) *upd.ReleaseNotes {
-	if m.MajorStarts == nil {
-		return last
-	}
-	tags, err := m.Registry.Tags(ctx, ref)
-	if err != nil {
-		return nil
-	}
-	starts := m.MajorStarts(ref, to, tags)
-	if len(starts) == 0 {
-		return last
-	}
-	var b strings.Builder
-	for _, t := range starts {
-		n, err := m.Notes.Notes(ctx, src, t)
-		if err != nil || n == nil {
-			m.log().Debug("release notes: an intermediate major is missing", "image", ref.Name(), "tag", t, "err", err)
-			return nil
+// told there, not in the newest release. missing says what could not be read,
+// and err is set if any of it was a failure rather than notes nobody wrote.
+func (m *Manager) crossedNotes(ctx context.Context, ref upd.ImageRef, src, to string, last *upd.ReleaseNotes) (all []versionNotes, missing []string, err error) {
+	if m.MajorStarts != nil {
+		tags, tagsErr := m.Registry.Tags(ctx, ref)
+		if tagsErr != nil {
+			err = tagsErr
+			missing = append(missing, "any major version in between")
+		} else {
+			for _, t := range m.MajorStarts(ref, to, tags) {
+				n, notesErr := m.Notes.Notes(ctx, src, t)
+				if notesErr != nil {
+					err = notesErr
+				}
+				if notesErr != nil || n == nil {
+					m.log().Debug("release notes: an intermediate major is missing", "image", ref.Name(), "tag", t, "err", notesErr)
+					missing = append(missing, t)
+					continue
+				}
+				all = append(all, versionNotes{t, n.Title + "\n" + n.Body})
+			}
 		}
-		fmt.Fprintf(&b, "## %s\n%s\n%s\n\n", t, n.Title, n.Body)
 	}
-	fmt.Fprintf(&b, "## %s\n%s\n%s\n", to, last.Title, last.Body)
-	out := *last
-	out.Body = b.String()
-	return &out
+	return append(all, versionNotes{to, last.Title + "\n" + last.Body}), missing, err
 }
 
 // locate finds the compose file in a repo, if GitOps is configured.
@@ -1149,7 +1172,7 @@ func (m *Manager) Skip(ctx context.Context, id, tag, actor string) (Item, error)
 	if it == nil {
 		return Item{}, ErrNotFound
 	}
-	was := skipUndo{id, m.policy(ctx, id).SkipTag}
+	was := skipUndo{id, m.policy(ctx, id).SkipTag, &tag}
 	if err := m.saveSkip(ctx, id, tag); err != nil {
 		return Item{}, err
 	}

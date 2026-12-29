@@ -209,7 +209,7 @@ func newUpdates(ctx context.Context, d deps) *updates.Manager {
 	}
 	// Third-party apps: the compose on their machine, through its agent. The
 	// machine's owner allows it with compose.roots in agent.yml.
-	hc := &hostcompose.Client{Call: d.fl.Call}
+	hc := &hostcompose.Client{Call: d.fl.Call, Knows: d.fl.Knows}
 	m.Host = func() upd.HostCompose { return hc }
 	// The updater proxy is only contacted once the person turns "in place" on.
 	var once sync.Once

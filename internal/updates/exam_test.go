@@ -212,8 +212,9 @@ func lowRisk(asked *string) perfiles.Runner {
 	})
 }
 
-// What decides these cases is past the notes the review reads: only the
-// assessment before it, which reads more, can tell.
+// What decides these cases is late in notes too long for the review: only the
+// assessment before it, which reads more, is sure to tell. The review may get
+// it too, since the versions of a jump share the space.
 const pastTheCut = "past-the-cut"
 
 // The cases reach the agent the way production gathers them.
@@ -239,8 +240,8 @@ func TestExamBeforeFacts(t *testing.T) {
 				for k, q := range c.Quotes {
 					switch {
 					case c.Type == pastTheCut:
-						if strings.Contains(facts, q) || !strings.Contains(assessed, q) {
-							t.Errorf("the quote %q is not past the cut, or not even the assessment reads it", k)
+						if !strings.Contains(assessed, q) {
+							t.Errorf("not even the assessment reads the quote %q", k)
 						}
 					case !strings.Contains(facts, q) && !(k == "compose" && strings.Contains(string(all), q)):
 						t.Errorf("the agent does not get the quote %q", k)
