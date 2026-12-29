@@ -99,19 +99,26 @@ func Build(f Facts, lang string, brands []string) []Spec {
 	for _, id := range brands {
 		b.brands[id] = true
 	}
-	var specs []Spec
-	children := map[string]bool{}
+	children := withDiagram(f)
+	specs := []Spec{b.overview(f, children)}
 	for _, m := range f.Machines {
-		if len(specs) == MaxDiagrams-1 {
-			break
+		if children[m.Slug] {
+			specs = append(specs, b.machine(f, m, children))
 		}
-		if len(m.Containers)+len(m.Units) == 0 {
-			continue
-		}
-		children[m.Slug] = true
-		specs = append(specs, b.machine(f, m))
 	}
-	return append([]Spec{b.overview(f, children)}, specs...)
+	return specs
+}
+
+// withDiagram says which machines, by slug, have a diagram of their own: the
+// first ones that run something, as many as fit next to the overview.
+func withDiagram(f Facts) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range f.Machines {
+		if len(m.Containers)+len(m.Units) > 0 && len(out) < MaxDiagrams-1 {
+			out[m.Slug] = true
+		}
+	}
+	return out
 }
 
 // MachineDiagram is the name of a machine's diagram.
@@ -420,7 +427,7 @@ func (b builder) overview(f Facts, children map[string]bool) Spec {
 
 // machine: one machine's containers by compose project, each framed, with
 // the routes that reach them and what they depend on.
-func (b builder) machine(f Facts, m Machine) Spec {
+func (b builder) machine(f Facts, m Machine, children map[string]bool) Spec {
 	name := MachineDiagram(m.Slug)
 	a := arch{SchemaVersion: 1, DiagramType: "architecture", Meta: b.meta(b.t("%s: what runs on it", m.Name), name, Overview)}
 	add := func(c comp) { a.Components = append(a.Components, c) }
@@ -445,8 +452,12 @@ func (b builder) machine(f Facts, m Machine) Spec {
 	if f.Proxy != nil && routed > 0 && f.Proxy.Machine != m.Slug {
 		proxyID = "proxy"
 		sub := b.t("on %s · %d routes here", f.Proxy.Machine, routed)
+		href := ""
+		if children[f.Proxy.Machine] {
+			href = MachineDiagram(f.Proxy.Machine) + ".html"
+		}
 		add(comp{ID: proxyID, Type: "security", Label: f.Proxy.Name, Sublabel: sub, Brand: b.brand(f.Proxy.Image, f.Proxy.Name),
-			Href: MachineDiagram(f.Proxy.Machine) + ".html", Pos: [2]float64{margin + hw + 90, margin}, Size: [2]float64{textW(f.Proxy.Name, sub, 180), nodeH}})
+			Href: href, Pos: [2]float64{margin + hw + 90, margin}, Size: [2]float64{textW(f.Proxy.Name, sub, 180), nodeH}})
 	}
 
 	// Frames: compose projects (several containers), then the loose ones,

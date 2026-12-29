@@ -117,3 +117,25 @@ func TestBuildUniqueIDs(t *testing.T) {
 		checkLayout(t, sp)
 	}
 }
+
+// Past the machines that have a diagram, nothing links to one.
+func TestNoLinksToMachinesWithoutDiagram(t *testing.T) {
+	var ctrs []string
+	for i := range 9 {
+		ctrs = append(ctrs, fmt.Sprintf("lxc%d//app%d", i, i))
+	}
+	g := house(append(ctrs, "traefik//traefik")...)
+	route(g, "ctr:10:traefik", "app.example.com", "ctr:1:app0")
+	all := map[string]Diagram{}
+	for _, sp := range Build(From(g), "en", nil) {
+		all[sp.Name] = Diagram{Name: sp.Name, Type: sp.Type, IR: string(sp.IR)}
+	}
+	if d := Dangling(all); len(all) != MaxDiagrams || len(d) > 0 {
+		t.Fatalf("%d diagrams, %v", len(all), d)
+	}
+	for _, m := range Summarize(g).Machines {
+		if _, ok := all[m.Diagram]; ok != (m.Name != "traefik") || !ok && m.Diagram != "" {
+			t.Errorf("%s opens %q", m.Name, m.Diagram)
+		}
+	}
+}
