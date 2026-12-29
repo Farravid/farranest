@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// Pull requests and :edge images come from dev; releases and the docs site
-// from main (RELEASING.md). release-please must name main, because the default
+// Pull requests, :edge images and the docs site come from dev; releases from
+// main (RELEASING.md). release-please must name main, because the default
 // branch is dev.
 func TestBranchModel(t *testing.T) {
 	want := map[string][]string{
@@ -17,7 +17,7 @@ func TestBranchModel(t *testing.T) {
 		".github/workflows/e2e-install.yml": {"branches: [dev, main]"},
 		".github/workflows/images.yml":      {"branches: [dev]"},
 		".github/workflows/release.yml":     {"branches: [main]", "target-branch: main"},
-		".github/workflows/docs.yml":        {"branches: [main]"},
+		".github/workflows/docs.yml":        {"branches: [dev]"},
 		".github/actions/claude/action.yml": {"base_branch: dev"},
 	}
 	for f, subs := range want {

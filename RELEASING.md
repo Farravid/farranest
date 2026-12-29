@@ -60,7 +60,7 @@ Check also that the enrollment command names those binaries: on a hub running X,
 gh release download vX --pattern checksums.txt --output -
 ```
 
-The docs site deploys from `main` (`docs.yml`) when the merge changed `website/`; check that run too with `gh run list --workflow docs.yml --branch main --limit 1`.
+The docs site deploys from `dev` (`docs.yml`) with each change of `website/`, so it is already published; check its last run with `gh run list --workflow docs.yml --branch dev --limit 1`.
 
 ## 5. Bring the release back into dev
 

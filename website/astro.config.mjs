@@ -18,7 +18,7 @@ export default defineConfig({
       },
       favicon: '/favicon.svg',
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/Farravid/farranest' }],
-      editLink: { baseUrl: 'https://github.com/Farravid/farranest/edit/main/website/' },
+      editLink: { baseUrl: 'https://github.com/Farravid/farranest/edit/dev/website/' },
       customCss: [
         '@fontsource/atkinson-hyperlegible-next/latin-400.css',
         '@fontsource/atkinson-hyperlegible-next/latin-400-italic.css',

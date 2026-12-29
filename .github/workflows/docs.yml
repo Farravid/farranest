@@ -3,9 +3,10 @@ name: Docs
 on:
   pull_request:
     paths: ['website/**', '.github/workflows/docs.yml']
-  # The site documents the released version, so it deploys from main only.
+  # The README people see is the one of dev, the default branch, and it links
+  # here: the site deploys from the same branch, so those links always exist.
   push:
-    branches: [main]
+    branches: [dev]
     paths: ['website/**', '.github/workflows/docs.yml']
   workflow_dispatch:
 
@@ -34,10 +35,8 @@ jobs:
       - run: npm run build
         working-directory: website
 
-  # Written but off. GitHub Free does not offer Pages for private repositories,
-  # and actionlint rejects a literal `if: false`, so the job waits for the repo
-  # variable DOCS_DEPLOY, which is unset. When the repository is public: enable
-  # Pages (Settings -> Pages -> Source: GitHub Actions) and set DOCS_DEPLOY=true.
+  # Only where Pages is on: a fork has no DOCS_DEPLOY variable. The github-pages
+  # environment must allow the branch above.
   deploy:
     if: github.event_name != 'pull_request' && vars.DOCS_DEPLOY == 'true'
     needs: build
