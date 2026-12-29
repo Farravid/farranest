@@ -190,10 +190,14 @@ func (w *retiredWorld) restartPilot() {
 	w.pilot.Init()
 }
 
+// check is a scheduled check: those asked for by hand do not add up.
 func (w *retiredWorld) check(id int64) {
-	if _, err := w.c.srv.Engine.CheckNow(context.Background(), id); err != nil {
-		w.c.t.Fatalf("check %d: %v", id, err)
+	eng := w.c.srv.Engine
+	cfg, _, ok := eng.Snapshot(id)
+	if !ok {
+		w.c.t.Fatalf("no monitor %d", id)
 	}
+	eng.Apply(id, eng.Probe(context.Background(), cfg))
 }
 
 // remove is docker compose down: the HTTP check is the first to notice.

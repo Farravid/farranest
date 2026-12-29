@@ -366,11 +366,18 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
 
 - **Confirmation.** A failure makes the monitor suspect and schedules retries
   (`retryInterval`, doubled, capped at `interval`). Only `retries` consecutive
-  failures make it down. A success resets the count.
+  failures make it down. A success resets the count. "Check now" and the
+  scheduled check share the one under way, a failure asked for by hand within
+  `retryInterval` of the last one is shown but neither counted nor stored, and
+  a result for a configuration that changed meanwhile is not applied.
 - **Farranest's own network.** Before counting a network/DNS failure, the
   engine checks Farranest's connectivity: `general.selfCheckTarget` or, without
   one, a ping to the gateway, which counts only if it has answered before (many
-  routers drop pings). If Farranest is isolated the observation is
+  routers drop pings). It is pinged every five minutes, and the one that
+  answered is kept in `kv` (`uptime.gateway`), because Farranest may start
+  before the router. It is forgotten when it stops answering while an HTTP,
+  TCP, ping or TLS check of another machine goes well (`SelfCheck.Reached`);
+  a service on Farranest's own machine proves nothing. If Farranest is isolated the observation is
   inconclusive and one "Farranest lost the network" notice goes out, not one per
   service.
 - **No false greens.** HTTP recognizes login pages of Authelia, Authentik,
@@ -384,7 +391,9 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
   down with `suppressedBy`: the incident is recorded, no notice. When the
   parent recovers, its children are checked again for `releaseWait` (90 s,
   `releasedAt` in the saved state) and `announceReleased` sends one notice
-  with those that still fail and have no other parent down. While a parent
+  with those that still fail and have no other parent down. If the parent is
+  not up (paused, deleted, degraded, or down and no longer a parent) each one
+  gets its own notice, unless the person already heard of that state. While a parent
   fails without confirmation the child waits up to 10 min
   (`parentSuspectWait`) before confirming.
 - **Flapping.** More than `flapThreshold` changes in `flapWindow` set

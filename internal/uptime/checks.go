@@ -11,6 +11,7 @@ import (
 
 	"github.com/farravid/farranest/internal/dockerapi"
 	"github.com/farravid/farranest/internal/netcheck"
+	"github.com/farravid/farranest/internal/outbound"
 )
 
 // Checker probes targets for real (the demo replaces it with a simulator).
@@ -94,9 +95,14 @@ type SelfCheck struct {
 	// seen is the gateway that has answered a ping: one that never did (many
 	// routers drop them) says nothing of the network when it does not answer.
 	seen string
-	// gateway and ping are replaced by tests.
+	// silent: when that gateway last failed to answer, zero once it does.
+	silent time.Time
+	// keep saves seen: Farranest may start before the router does.
+	keep func(gw string)
+	// gateway, ping and leaves are replaced by tests.
 	gateway func() net.IP
 	ping    func(ctx context.Context, ip string) netcheck.Outcome
+	leaves  func(ctx context.Context, host, gw string) bool
 }
 
 func (s *SelfCheck) OK(ctx context.Context) bool {
@@ -129,20 +135,92 @@ func (s *SelfCheck) probe(ctx context.Context) bool {
 	return gw == "" || gw != s.seen || o != netcheck.Fail
 }
 
-// Learn pings the gateway until it has answered once, so that an outage later
-// on can be told apart from a router that ignores pings.
+// Learn pings the gateway, so that an outage later on can be told apart from a
+// router that ignores pings. It is called every few minutes: the gateway can
+// change, or stop answering.
 func (s *SelfCheck) Learn(ctx context.Context) {
 	if s.Target != nil && s.Target() != "" {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.seen != "" {
-		return
-	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	s.pingGateway(ctx)
+}
+
+// Reached forgets a gateway that no longer answers pings although the network
+// works: a check of host that began at started went well. Otherwise every
+// outage from then on would be taken for one of Farranest's network.
+func (s *SelfCheck) Reached(ctx context.Context, host string, started time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.silent.IsZero() || !started.After(s.silent) {
+		return
+	}
+	leaves := s.leaves
+	if leaves == nil {
+		leaves = leavesMachine
+	}
+	lookup, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if !leaves(lookup, host, s.seen) {
+		return
+	}
+	limited, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	// The network may have come back since, and the gateway with it.
+	if gw, o := s.pingGateway(limited); gw == s.seen && o == netcheck.Fail && ctx.Err() == nil {
+		s.last = time.Time{}
+		s.learned("")
+	}
+}
+
+func (s *SelfCheck) learned(gw string) {
+	s.silent = time.Time{}
+	if gw == s.seen {
+		return
+	}
+	s.seen = gw
+	if s.keep != nil {
+		s.keep(gw)
+	}
+}
+
+// leavesMachine says whether host is reached through the interface that leads
+// to the gateway. A service on this machine, or in one of its containers,
+// answers without any network.
+func leavesMachine(ctx context.Context, host, gw string) bool {
+	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", host)
+	if err != nil {
+		return false
+	}
+	out := sourceFor(gw)
+	for _, ip := range ips {
+		if src := sourceFor(ip.String()); src == nil || !src.Equal(out) || src.Equal(ip) {
+			return false
+		}
+	}
+	return len(ips) > 0
+}
+
+// targetHost is the host of a URL, host:port or host.
+func targetHost(target string) string {
+	host := outbound.Host(target)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		return h
+	}
+	return strings.Trim(host, "[]")
+}
+
+// sourceFor is the local address used to talk to ip. Dialing UDP sends nothing.
+func sourceFor(ip string) net.IP {
+	c, err := net.Dial("udp4", net.JoinHostPort(ip, "9"))
+	if err != nil {
+		return nil
+	}
+	defer c.Close()
+	return c.LocalAddr().(*net.UDPAddr).IP
 }
 
 func (s *SelfCheck) pingGateway(ctx context.Context) (gw string, o netcheck.Outcome) {
@@ -160,8 +238,11 @@ func (s *SelfCheck) pingGateway(ctx context.Context) (gw string, o netcheck.Outc
 		return "", ""
 	}
 	gw = ip.String()
-	if o = ping(ctx, gw); o == netcheck.OK {
-		s.seen = gw
+	switch o = ping(ctx, gw); {
+	case o == netcheck.OK:
+		s.learned(gw)
+	case o == netcheck.Fail && gw == s.seen:
+		s.silent = time.Now()
 	}
 	return gw, o
 }

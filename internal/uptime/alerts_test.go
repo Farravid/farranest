@@ -22,6 +22,9 @@ type house struct {
 	st   *store.Store
 	sent *sentNotices
 	stop context.CancelFunc
+	// Used by the next start: the engine reads them from its loops.
+	self  *SelfCheck
+	probe Prober
 
 	mu     sync.Mutex
 	out    map[string]Outcome // OutcomeOK when unset
@@ -50,7 +53,7 @@ func inHouse(t *testing.T, f func(h *house)) {
 }
 
 func (h *house) start() {
-	h.Engine = &Engine{DB: h.st.DB, Hub: events.NewHub(), Notifier: h.sent, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	h.Engine = &Engine{DB: h.st.DB, Hub: events.NewHub(), Notifier: h.sent, Self: h.self, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		PublicURL: func() string { return "" },
 		Probe: func(_ context.Context, cfg Config) Observation {
 			h.mu.Lock()
@@ -62,6 +65,9 @@ func (h *house) start() {
 			}
 			return Observation{At: time.Now(), Outcome: o, Message: "x"}
 		}}
+	if h.probe != nil {
+		h.Probe = h.probe
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	h.stop = cancel
 	if err := h.Start(ctx); err != nil {
