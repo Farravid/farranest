@@ -1219,20 +1219,6 @@ function Fig({ label, value, sub }: { label: string; value: string; sub?: string
   )
 }
 
-export function Kpi({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className="kpi">
-      <div className="kpi__label">{label}</div>
-      <div className="kpi__value">{value}</div>
-      {sub && (
-        <div className="faint num" style={{ fontSize: 'var(--text-xs)', marginTop: 2 }}>
-          {sub}
-        </div>
-      )}
-    </div>
-  )
-}
-
 // ---------------- Containers ----------------
 
 export function useContainerActions() {

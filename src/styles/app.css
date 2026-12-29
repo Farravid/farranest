@@ -1046,28 +1046,6 @@ a.ov-map__name:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-.kpi {
-  padding: var(--s-3) var(--s-4);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  border: 1px solid var(--line);
-}
-.kpi__label {
-  font-size: var(--text-xs);
-  color: var(--text-2);
-}
-.kpi__value {
-  font-size: var(--text-lg);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  margin-top: 2px;
-}
-.kpi__value small {
-  font-size: var(--text-sm);
-  color: var(--text-3);
-  font-weight: 500;
-  margin-left: 2px;
-}
 .kv {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -1586,11 +1564,6 @@ mark {
   color: var(--text);
   border-radius: 4px;
   box-shadow: 0 0 0 1px var(--accent);
-}
-
-.kpis--flat .kpi {
-  border: 0;
-  background: var(--bg-sunken);
 }
 
 /* ---------- runbooks: a run's steps ---------- */
