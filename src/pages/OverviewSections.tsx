@@ -11,6 +11,7 @@ import { useAttention } from '../components/Shell'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
+import { errText } from '../lib/errText'
 import { Link, navigate } from '../lib/router'
 import { REVIEW_KEYS } from '../lib/eventKeys'
 import { removedLink } from '../lib/ignored'
@@ -359,7 +360,7 @@ export function WaitingForYou({ focus }: { focus?: number }) {
         const changed = (e as ApiError).code === 'machine_changed'
         if (changed) invalidate('/machines')
         toast(changed ? { text: t('machines.changed', { name: r.title }), tone: 'error' } : { text: r.resource === 'pilot' ? (e as ApiError).message : t('review.alreadyDecided', { name: r.title }) })
-      } else toast({ text: r.resource === 'pilot' && e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      } else toast({ text: r.resource === 'pilot' ? errText(e, t) : t('error.generic.title'), tone: 'error' })
     } finally {
       setBusy(false)
     }

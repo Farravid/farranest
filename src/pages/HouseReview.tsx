@@ -1,11 +1,12 @@
 import { AlertTriangle, Check, ChevronRight, RotateCw, SearchCheck, Sparkles } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
-import { ApiError, api } from '../api/client'
+import { api } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { HouseFinding, HouseReviewState } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, PageHeader, Skeleton } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
+import { errText } from '../lib/errText'
 import { Link } from '../lib/router'
 import { useSession } from '../session'
 
@@ -32,7 +33,7 @@ export function HouseReviewPage() {
       invalidate('/house-review')
       if (done) toast({ text: done })
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(e, t), tone: 'error' })
     } finally {
       setBusy(false)
     }

@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { AlertTriangle, ArrowLeft, ArrowRightLeft, Pencil, Play, ScrollText } from 'lucide-react'
-import { act, api, ApiError } from '../api/client'
+import { act, api } from '../api/client'
 import { useQuery } from '../api/store'
 import type { BackupGroup, BackupStore, BackupsView, Job, JobRun, Machine, MetricSeries, Status, TaskDef } from '../api/types'
 import { SeriesChart } from '../components/charts'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
+import { errText } from '../lib/errText'
 import { Link, navigate, usePath } from '../lib/router'
 import { jobPath } from '../lib/routes'
 import { useReadOnly, useSession } from '../session'
@@ -181,35 +182,15 @@ function JobRow({ j }: { j: Job }) {
   )
 }
 
-export function JobList({ jobs, byMachine = true }: { jobs: Job[]; byMachine?: boolean }) {
-  const { t } = useI18n()
-  const groups = useMemo(() => {
-    const g = new Map<string, Job[]>()
-    for (const j of jobs) g.set(byMachine ? j.machineName : '', [...(g.get(byMachine ? j.machineName : '') ?? []), j])
-    return [...g.entries()]
-  }, [jobs, byMachine])
+export function JobList({ jobs }: { jobs: Job[] }) {
   return (
-    <>
-      {groups.map(([name, js]) => (
-        <section className="panel" key={name} style={{ marginBottom: 'var(--s-4)' }} aria-label={name || undefined}>
-          {name && (
-            <div className="panel__header">
-              <h2 className="panel__title">
-                <Link to={`/infrastructure/machines/${js[0].machineId}`}>{name}</Link>
-              </h2>
-              <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
-                {t(js.length === 1 ? 'bk.jobsN1' : 'bk.jobsN', { n: js.length })}
-              </span>
-            </div>
-          )}
-          <div className="jlist">
-            {js.map((j) => (
-              <JobRow key={j.id} j={j} />
-            ))}
-          </div>
-        </section>
-      ))}
-    </>
+    <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
+      <div className="jlist">
+        {jobs.map((j) => (
+          <JobRow key={j.id} j={j} />
+        ))}
+      </div>
+    </section>
   )
 }
 
@@ -591,7 +572,7 @@ export function JobDetailPage({ id }: { id: number }) {
       toast({ text: t('bk.runDone', { name: jobTitle(j) }) })
       q.reload()
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(e, t), tone: 'error' })
     }
   }
   const adopt = async () => {
@@ -600,7 +581,7 @@ export function JobDetailPage({ id }: { id: number }) {
       sessionStorage.setItem(ADOPT_KEY, JSON.stringify(prop))
       navigate('/automation/tasks/new?adopt=1')
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(e, t), tone: 'error' })
     }
   }
   const runs = j.runs

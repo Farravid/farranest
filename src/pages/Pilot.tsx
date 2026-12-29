@@ -1,11 +1,12 @@
 import { ChevronRight, Pause, Play, Send } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { ApiError, api } from '../api/client'
+import { api } from '../api/client'
 import { invalidate } from '../api/store'
 import type { PilotActionState, PilotMode, PilotPolicy, PilotStatus } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { Field, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
+import { errText } from '../lib/errText'
 import { useSavePilot } from '../lib/savePilot'
 import { useSession } from '../session'
 
@@ -129,7 +130,7 @@ export function PilotSettings({ st }: { st: PilotStatus }) {
       invalidate('/pilot')
       toast({ text: r?.sent === false ? t('pilot.digest.notSent') : t('pilot.digest.sent') })
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(e, t), tone: 'error' })
     } finally {
       setSending(false)
     }

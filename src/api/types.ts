@@ -63,25 +63,6 @@ export interface Service {
   loginSet?: string
 }
 
-export interface Discovered {
-  id: number
-  name: string
-  url: string
-  group: string
-  icon: string
-  source: Source
-  sourceRef: string
-  image?: string
-  ports: string[]
-  firstSeen: string
-  /** Internal URL to check (Caddy upstream) when the public one sits behind forward_auth. */
-  checkUrl?: string
-  /** Why there is no HTTP check: a Docker port published only on the host's loopback. */
-  noCheck?: string
-  protected?: boolean
-  unit?: string
-}
-
 export interface DiscoveryProvider {
   kind: 'docker' | 'systemd' | ProxyKind
   enabled: boolean
@@ -374,20 +355,6 @@ export interface WeatherWidget {
   units: 'metric' | 'imperial'
   current?: { temp: number; code: number; wind: number; humidity: number }
   daily?: { date: string; min: number; max: number; code: number }[]
-}
-
-export interface MachineSummary {
-  id: number
-  name: string
-  status: Status
-  cpu: number
-  mem: number
-  disk: number
-  cpuSeries: number[]
-}
-export interface MachinesWidget {
-  available: boolean
-  machines: MachineSummary[]
 }
 
 /** What a person marked so that nothing changes it, or what it runs on, without asking. */
@@ -1031,13 +998,6 @@ export interface DeviceTimeline {
   events: { at: string; kind: 'away' | 'back' | 'ip'; ip: string; prevIp: string }[]
 }
 
-export interface DevicesWidget {
-  total: number
-  online: number
-  unknown: number
-  new: Device[]
-}
-
 // ---------- Phase 5: updates (ARCHITECTURE.md, «Container updates») ----------
 export type UpdateChange = 'digest' | 'patch' | 'minor' | 'major' | 'other'
 export type UpdateState =
@@ -1486,8 +1446,6 @@ export interface UpdateFix {
 
 // ---------- Phase 8: autopilot ----------
 export type PilotMode = 'auto' | 'ask' | 'never'
-export const PILOT_ACTIONS = ['services.accept', 'services.classify', 'devices.name', 'thresholds.tune', 'updates.patch', 'runbooks.on_alert', 'guests.start', 'updates.revert', 'monitors.fix', 'config.edit', 'command.run', 'monitors.archive'] as const
-export type PilotActionId = (typeof PILOT_ACTIONS)[number]
 
 export interface PilotPolicy {
   id: string
