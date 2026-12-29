@@ -197,7 +197,6 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
             } catch (err) {
               return failed(err)
             }
-            invalidate('/discovered')
             toast({ text: t('discovery.scanStarted') })
           },
         },

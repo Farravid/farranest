@@ -865,7 +865,6 @@ function Discovery() {
     setScanning(true)
     try {
       await api.post('/discovery/scan')
-      invalidate('/discovered')
       q.reload()
       toast({ text: t('discovery.scanStarted') })
     } catch (err) {
@@ -1680,7 +1679,7 @@ function Audit() {
     try {
       await api.post(`/audit/${e.id}/undo`)
       q.change(e.id, { undoneAt: new Date().toISOString() })
-      ;['/audit', '/services', '/monitors', '/discovered', '/maintenance', '/settings', '/uptime'].forEach((k) => invalidate(k))
+      ;['/audit', '/services', '/monitors', '/maintenance', '/settings', '/uptime'].forEach((k) => invalidate(k))
       toast({ text: t('toast.undone') })
     } catch (err) {
       // E.g. an older settings change while a newer one is still in place.

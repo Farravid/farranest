@@ -2,7 +2,7 @@
 export const EVENT_KEYS: Record<string, string[]> = {
   monitor: ['/monitors', '/monitors?*', '/services', '/services?*', '/uptime/summary', '/backups', '/jobs*', '/packages'],
   incident: ['/incidents*', '/uptime/summary'],
-  discovered: ['/discovered', '/ignored', '/discovery/providers'],
+  discovered: ['/ignored', '/discovery/providers'],
   services: ['/services', '/services?*', '/ignored'],
   audit: ['/audit'],
   settings: ['/settings', '/skills', '/notes', '/learned-skills', '/outbound', '/widgets', '/chat/status', '/proxmox', '/status-page', '/settings/updates', '/settings/network', '/settings/notifications'],
@@ -13,7 +13,7 @@ export const EVENT_KEYS: Record<string, string[]> = {
   runbook: ['/runbooks*'],
   approval: ['/approvals*', '/review', '/tasks*'],
   handsoff: ['/hands-off'],
-  device: ['/devices*', '/widgets/devices'],
+  device: ['/devices*'],
   scanner: ['/network/scanner'],
   update: ['/updates*', '/widgets/updates', '/services', '/services?*'],
   chat: ['/chat/conversations'],
@@ -29,4 +29,4 @@ export const EVENT_KEYS: Record<string, string[]> = {
 }
 
 /** What a decision in Review changes: undoing "added" also leaves it ignored. */
-export const REVIEW_KEYS = ['/review', '/services', '/monitors', '/machines', '/containers', '/approvals', '/devices', '/widgets/devices', '/pilot', '/ignored']
+export const REVIEW_KEYS = ['/review', '/services', '/monitors', '/machines', '/containers', '/approvals', '/devices', '/pilot', '/ignored']

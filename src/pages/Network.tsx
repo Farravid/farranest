@@ -267,7 +267,6 @@ export function DeviceDetail({ id }: { id: string }) {
       setQueryData(`/devices/${mac(d.mac)}`, next)
       setForm(null)
       invalidate('/devices')
-      invalidate('/widgets/devices')
       invalidate('/review')
       toast({ text: t('device.saved', { name: deviceName(next, t) }), undo: { action: 'device.update', target: `device:${d.mac}` } })
     } catch (err) {
@@ -286,7 +285,6 @@ export function DeviceDetail({ id }: { id: string }) {
         return
       }
       invalidate('/devices')
-      invalidate('/widgets/devices')
       toast({ text: t('device.deleted', { name: deviceName(d, t) }) })
       navigate('/infrastructure/network')
     } catch (err) {
