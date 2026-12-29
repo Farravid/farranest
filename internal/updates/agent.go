@@ -260,7 +260,7 @@ func (m *Manager) runNotes(ctx context.Context, image, from, to, change string) 
 	all := []versionNotes{{to, n.Title + "\n" + n.Body}}
 	if change == "major" {
 		var missing []string
-		if all, missing = m.crossedNotes(ctx, ref, src, to, n); len(missing) > 0 {
+		if all, missing, _ = m.crossedNotes(ctx, ref, src, to, n); len(missing) > 0 {
 			gaps = notesUnread(missing...)
 		}
 	}

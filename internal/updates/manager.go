@@ -728,6 +728,7 @@ func (m *Manager) assess(ctx context.Context, ref upd.ImageRef, from Version, to
 		return &cached.A, up
 	}
 	var notes *upd.ReleaseNotes
+	failed := false
 	if m.Notes != nil && to.Change != "digest" {
 		src := ""
 		if mf != nil {
@@ -736,10 +737,12 @@ func (m *Manager) assess(ctx context.Context, ref upd.ImageRef, from Version, to
 		n, err := m.Notes.Notes(ctx, src, to.Tag)
 		if err != nil {
 			m.log().Debug("release notes", "image", ref.Name(), "err", err)
+			failed = true
 		}
 		notes = n
 		if notes != nil && to.Change == "major" {
-			all, missing := m.crossedNotes(ctx, ref, src, to.Tag, notes)
+			all, missing, err := m.crossedNotes(ctx, ref, src, to.Tag, notes)
+			failed = err != nil
 			if len(missing) > 0 {
 				notes = nil // so nobody clears the jump without a person
 			} else if len(all) > 1 {
@@ -761,6 +764,11 @@ func (m *Manager) assess(ctx context.Context, ref upd.ImageRef, from Version, to
 		if to.Change == "major" {
 			a.Risk = "high"
 		}
+	}
+	if failed {
+		// Not saved, or it would stay as "no release notes" once GitHub answers.
+		// Without notes the AI isn't called, so asking again costs none.
+		return &a, nil
 	}
 	cached.A = a
 	if notes != nil {
@@ -789,17 +797,22 @@ func joinNotes(all []versionNotes) string {
 
 // crossedNotes puts before the notes of `to` those of the first release of
 // every major the jump crosses (2.0.0 for 1.9 → 3.1): breaking changes are
-// told there, not in the newest release. missing says what could not be read.
-func (m *Manager) crossedNotes(ctx context.Context, ref upd.ImageRef, src, to string, last *upd.ReleaseNotes) (all []versionNotes, missing []string) {
+// told there, not in the newest release. missing says what could not be read,
+// and err is set if any of it was a failure rather than notes nobody wrote.
+func (m *Manager) crossedNotes(ctx context.Context, ref upd.ImageRef, src, to string, last *upd.ReleaseNotes) (all []versionNotes, missing []string, err error) {
 	if m.MajorStarts != nil {
-		tags, err := m.Registry.Tags(ctx, ref)
-		if err != nil {
+		tags, tagsErr := m.Registry.Tags(ctx, ref)
+		if tagsErr != nil {
+			err = tagsErr
 			missing = append(missing, "any major version in between")
 		} else {
 			for _, t := range m.MajorStarts(ref, to, tags) {
-				n, err := m.Notes.Notes(ctx, src, t)
-				if err != nil || n == nil {
-					m.log().Debug("release notes: an intermediate major is missing", "image", ref.Name(), "tag", t, "err", err)
+				n, notesErr := m.Notes.Notes(ctx, src, t)
+				if notesErr != nil {
+					err = notesErr
+				}
+				if notesErr != nil || n == nil {
+					m.log().Debug("release notes: an intermediate major is missing", "image", ref.Name(), "tag", t, "err", notesErr)
 					missing = append(missing, t)
 					continue
 				}
@@ -807,7 +820,7 @@ func (m *Manager) crossedNotes(ctx context.Context, ref upd.ImageRef, src, to st
 			}
 		}
 	}
-	return append(all, versionNotes{to, last.Title + "\n" + last.Body}), missing
+	return append(all, versionNotes{to, last.Title + "\n" + last.Body}), missing, err
 }
 
 // locate finds the compose file in a repo, if GitOps is configured.

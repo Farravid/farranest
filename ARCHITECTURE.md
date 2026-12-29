@@ -1371,6 +1371,7 @@ commands that look harmless.
    Codeberg, any OCI v2; ETag cache; a 429 is `rate_limited` with a retry time,
    never an alert). Off until a person enables it; airgap cuts it.
 2. **Release notes** from the image's `org.opencontainers.image.source`.
+   If reading them fails, the risk is not saved and the next check tries again.
 3. **Risk**: a heuristic (breaking, migration, deprecation, new env vars,
    major jump) plus, with AI, the same classification in JSON. Notes are
    untrusted; the AI can only raise the heuristic's risk.

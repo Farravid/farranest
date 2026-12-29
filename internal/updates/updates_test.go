@@ -740,14 +740,63 @@ func TestBeforeReviewKnowsWhichNotesItLacks(t *testing.T) {
 	}
 }
 
+// While GitHub fails the assessment is not kept, and the AI is not asked; when it
+// answers again the next check reads the notes, asks the AI once and keeps that.
+func TestFailedNotesAreReadAgain(t *testing.T) {
+	for _, c := range []struct {
+		name, only string // only: the version whose notes fail; empty, all
+	}{{"every version", ""}, {"the major it crosses", "2.0.0"}} {
+		w := newWorld()
+		w.add(gitTarget("1:app", "acme/app:1.2.3"))
+		w.tags["acme/app"] = []string{"1.2.3", "2.0.0", "2.1.0"}
+		w.created["acme/app:2.1.0"], w.digests["acme/app:2.1.0"] = w.created["acme/app:2.0.0"], "sha256:21"
+		m, _ := setup(t, w, nil)
+		m.DefaultAuto = "major"
+		notes := &failingNotes{fakeNotes{"2.0.0": "config moved", "2.1.0": "Bug fixes"}, true, c.only}
+		ai := &countingAI{}
+		m.Notes, m.Assessor = notes, ai
+		ctx := context.Background()
+		for range 3 {
+			m.Check(ctx)
+		}
+		it, _, _ := m.Item(ctx, "1:app")
+		if ai.read != 0 || it.State != StAwaiting || it.Assessment == nil || it.Assessment.By != "heuristic" {
+			t.Errorf("%s, failing: AI asked %d times, %s %+v", c.name, ai.read, it.State, it.Assessment)
+		}
+		notes.down = false
+		for range 3 {
+			m.Check(ctx)
+		}
+		it, _, _ = m.Item(ctx, "1:app")
+		if ai.read != 1 || it.State != StScheduled || it.Assessment == nil || it.Assessment.By != "ai" {
+			t.Errorf("%s, back: AI asked %d times, %s %+v", c.name, ai.read, it.State, it.Assessment)
+		}
+	}
+}
+
+// countingAI counts the notes it reads; like the real one, without notes it
+// answers with the heuristic.
+type countingAI struct {
+	notesAI
+	read int
+}
+
+func (c *countingAI) Assess(ctx context.Context, image string, from, to upd.Candidate, n *upd.ReleaseNotes) (upd.Assessment, error) {
+	if n != nil {
+		c.read++
+	}
+	return c.notesAI.Assess(ctx, image, from, to, n)
+}
+
 // failingNotes is GitHub, that answers with an error while it is down.
 type failingNotes struct {
 	fakeNotes
 	down bool
+	only string // the one version that fails; empty, all
 }
 
 func (f *failingNotes) Notes(ctx context.Context, src, tag string) (*upd.ReleaseNotes, error) {
-	if f.down {
+	if f.down && (f.only == "" || f.only == tag) {
 		return nil, errors.New("github: 403")
 	}
 	return f.fakeNotes.Notes(ctx, src, tag)
