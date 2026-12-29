@@ -499,7 +499,9 @@ without an account, so its port is treated as reachable by anyone
   **Masking** (`internal/redact`) happens on the machine, before the answer
   leaves it, and before the text of a log search is compared, so a search does
   not tell what a hidden secret holds. It covers every value of a `.env`; in
-  compose, configuration and unit files, values whose name looks secret,
+  compose, configuration and unit files, values whose name looks secret
+  (`PASS`, `TOKEN`, `KEY`, `DBPW`, `SMTP_CREDS`, `ConnectionStrings__…`, `JWT`,
+  `BEARER`, `MNEMONIC`, `…_PAT`, `PLEX_CLAIM` among them),
   including lists and blocks under it; anywhere, JSON too (also escaped inside
   a log), passwords in URLs, `Authorization`, `Cookie` and key headers, private
   keys (also one split over log lines), well-known token formats,
@@ -973,8 +975,11 @@ without an account, so its port is treated as reachable by anyone
 - **Update fixes**: the compose and the `.env` files reach the AI with
   secrets masked: every `.env` value; in the compose, variables whose name
   looks secret, URL credentials (`redis://:pw@host`) and the argument after a
-  flag such as `--db-pass` or curl's `-u`. A value under any other name or
-  shape still goes out. Its response is validated (each change must match exactly
+  flag such as `--db-pass` or curl's `-u`, plus what the masking of a
+  configuration file finds further inside a line (`environment:
+  [DB_PASSWORD=x]`, a health check). The review before an update gets the
+  service's block masked the same way. A value under any other name or shape
+  still goes out. Its response is validated (each change must match exactly
   once, without touching masked lines or reintroducing `‹hidden›`, only new
   variables). With the compose in git it is opened as a PR that a person
   merges; with the compose on the host a person applies it: the automatic fix

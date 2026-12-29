@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/redact"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/upd"
@@ -489,5 +490,71 @@ func TestLateFixSaveKeepsChangedFiles(t *testing.T) {
 	d, err := m.loadFix(ctx, `WHERE id=?`, fix.ID)
 	if err != nil || len(d.After) != 2 {
 		t.Fatalf("changed files after a late save: %v %v", d.After, err)
+	}
+}
+
+// Passwords written inside a line, where the first name of the line is not
+// secret, reach neither the AI nor what is kept of its proposal.
+func TestFixHidesSecretsWithinALine(t *testing.T) {
+	m, fw, fx, failed := failedRun(t)
+	ctx := context.Background()
+	user := Actor{Name: "sam", Kind: "user"}
+	fw.mu.Lock()
+	fw.files["stacks/app/compose.yaml"] = testCompose +
+		"    x-list: [\"POSTGRES_PASSWORD=hunter2\"]\n" +
+		"    x-map: {POSTGRES_PASSWORD: hunter2}\n" +
+		"    healthcheck:\n      test: [\"CMD-SHELL\", \"PGPASSWORD=hunter2 pg_isready\"]\n"
+	fw.mu.Unlock()
+	fix, err := m.ProposeFix(ctx, failed.ID, user)
+	if err != nil || fix.State != FixProposed {
+		t.Fatalf("%+v %v", fix, err)
+	}
+	if sent := fmt.Sprint(fx.got.Files); strings.Contains(sent, "hunter2") || !strings.Contains(sent, "image: acme/app:1.2.3") {
+		t.Fatalf("sent to the AI: %s", sent)
+	}
+	var raw string
+	m.DB.QueryRow(`SELECT data FROM update_fixes WHERE id=?`, fix.ID).Scan(&raw)
+	// The stored proposal keeps the real files apart from what is shown.
+	if shown := fmt.Sprint(fix.Files); strings.Contains(shown, "hunter2") || strings.Contains(raw, "hunter2") {
+		t.Fatalf("shown or stored: %s\n%s", shown, raw)
+	}
+	if _, err := m.OpenFixPR(ctx, fix.ID, user, true); err != nil {
+		t.Fatal(err)
+	}
+	waitRun(t, m, *mustFix(t, m, fix.ID).PRRunID)
+	fw.mu.Lock()
+	defer fw.mu.Unlock()
+	got := string(fw.proposed[0].Content)
+	if strings.Count(got, "hunter2") != 4 || !strings.Contains(got, "CACHE_DIR") {
+		t.Fatalf("the PR must carry the real file with the fix:\n%s", got)
+	}
+}
+
+func mustFix(t *testing.T, m *Manager, id int64) Fix {
+	t.Helper()
+	f, err := m.GetFix(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+// The review before an update sends a service's block alone. A service whose
+// name looks secret is not hidden whole.
+func TestReviewHidesSecretsWithinALine(t *testing.T) {
+	a := &fakeAgent{answers: map[string]string{"before": `{"verdict":"wait","text":"no","checks":[]}`}}
+	m, h := setupHost(t, composeTarget("keycloak", "acme/keycloak:1.2.3"))
+	h.tags["acme/keycloak"] = []string{"1.2.3", "1.2.4"}
+	h.files["/opt/appdata/keycloak/compose.yaml"] = "services:\n  keycloak:\n    image: acme/keycloak:1.2.3\n" +
+		"    environment: [\"POSTGRES_PASSWORD=hunter2\"]\n    x-map: {POSTGRES_PASSWORD: hunter2}\n" +
+		"    healthcheck:\n      test: [\"CMD-SHELL\", \"PGPASSWORD=hunter2 pg_isready\"]\n"
+	m.Agents = perfiles.Func(a.ask)
+	m.Check(context.Background())
+	m.Check(context.Background())
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	sent := a.facts["before"]
+	if strings.Contains(sent, "hunter2") || !strings.Contains(sent, "image: acme/keycloak:1.2.3") {
+		t.Fatalf("sent to the AI:\n%s", sent)
 	}
 }

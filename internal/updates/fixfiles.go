@@ -31,7 +31,9 @@ func maskFor(kind, s string) string {
 	if kind == "env" {
 		return redact.Env(s)
 	}
-	return redact.Compose(s)
+	// Compose goes by the name a line starts with; Config also finds the ones
+	// further in («environment: [A_PASSWORD=x]», a health check).
+	return redact.Config(redact.Compose(s))
 }
 
 // envFiles lists the env files a service of a compose uses: its env_file

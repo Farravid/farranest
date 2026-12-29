@@ -13,7 +13,6 @@ import (
 
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/perfiles"
-	"github.com/farravid/farranest/internal/redact"
 	"github.com/farravid/farranest/internal/upd"
 )
 
@@ -205,7 +204,7 @@ func (m *Manager) factsBefore(ctx context.Context, it *Item, t Target) string {
 	if it.Compose != nil && m.host() != nil {
 		if f, err := m.host().ReadFile(ctx, t.MachineID, it.Compose.Path); err == nil {
 			if blk := serviceBlock(string(f.Content), it.Compose.Service); blk != "" {
-				b.WriteString("\nIts service in the compose file (secrets hidden):\n" + untrusted(it.Compose.Path, redact.Compose(blk)) + "\n")
+				b.WriteString("\nIts service in the compose file (secrets hidden):\n" + untrusted(it.Compose.Path, maskBlock(blk)) + "\n")
 			}
 			var keys []string
 			for _, p := range envFiles(it.Compose.Path, f.Content, it.Compose.Service) {
@@ -263,6 +262,13 @@ func envKeys(s string) []string {
 			out = append(out, m[2])
 		}
 	}
+	return out
+}
+
+// maskBlock hides the secrets of a serviceBlock. It goes under «services:», or
+// a service called «keycloak» or «auth» would be taken for a secret.
+func maskBlock(blk string) string {
+	_, out, _ := strings.Cut(maskFor("compose", "services:\n"+blk), "\n")
 	return out
 }
 
