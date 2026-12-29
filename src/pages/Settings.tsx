@@ -1500,10 +1500,6 @@ function Users() {
 
 /* ---------- Personal › About ---------- */
 
-const SPONSORS_URL = 'https://github.com/sponsors/Farravid'
-// Ko-fi has no page yet: set its URL here (and in README.md and .github/FUNDING.yml) and the link appears.
-const KOFI_URL = ''
-
 function About() {
   const { t } = useI18n()
   const { boot } = useSession()
@@ -1524,18 +1520,6 @@ function About() {
           <a className="btn btn--sm" href="https://github.com/Farravid/farranest/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">
             AGPL-3.0
           </a>
-        </Row>
-        <Row label={t('about.support')} hint={t('about.supportHint')}>
-          <span className="row">
-            <a className="btn btn--sm" href={SPONSORS_URL} target="_blank" rel="noopener noreferrer">
-              {t('about.supportLink')}
-            </a>
-            {KOFI_URL && (
-              <a className="btn btn--sm" href={KOFI_URL} target="_blank" rel="noopener noreferrer">
-                Ko-fi
-              </a>
-            )}
-          </span>
         </Row>
       </div>
     </>

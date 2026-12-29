@@ -14,7 +14,7 @@ Self-hosted dashboard for homelabs: Go 1.27 hub and agent, React 19 web UI, SQLi
 ## Run and test
 
 - Run: `npm ci && npm run build`, then `FARRANEST_DEMO=1 FARRANEST_COOKIE_SECURE=false FARRANEST_DATA_DIR=./data go run ./cmd/farranest`. Demo mode simulates data and checks; sign in as `admin` / `farranest-demo`.
-- Check before a PR: `go vet ./...`, `go test ./...`, `npm run build`, `npm test`, `npm run lint:css` (Node 24); for docs, `npm run build` in `website/`.
+- Check before a PR: `go vet ./...`, `go test ./...`, `npm run build`, `npm test`, `npm run lint:css` (Node 24); for docs, `npm run build` and `node scripts/check-links.mjs` in `website/`.
 - The image build runs `go test ./...` without network. A test needing network or Docker skips itself with `testing.Short()` or a build tag.
 - Cap memory on small machines: `systemd-run --user --scope -p MemoryMax=4G -- go test ./...`.
 - `Engine.Views()` queries the database for every monitor: call it once per request, never per item.

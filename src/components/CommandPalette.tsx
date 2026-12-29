@@ -159,7 +159,7 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
       ['/automation/review', SearchCheck, t('sub.automation.review'), 'repaso casa house review revisar findings hallazgos'],
       ['/automation/activity', History, t('sub.automation.activity'), 'actividad activity historial history registro journal log runbook reinicios restarts deshacer undo'],
       ['/settings/appearance', Settings, t('settings.general'), 'tema theme idioma language'],
-      ['/settings/about', Settings, t('settings.about'), 'version versión licencia license support apoyo sponsor'],
+      ['/settings/about', Settings, t('settings.about'), 'version versión licencia license'],
       ['/settings/account', Settings, t('settings.account'), 'totp password contraseña'],
       ['/settings/alerts', Settings, t('settings.notifications'), 'ntfy webhook'],
       ['/settings/discovery', Radar, t('settings.discovery'), 'docker systemd proxy caddy traefik nginx'],

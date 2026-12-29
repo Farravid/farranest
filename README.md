@@ -1,99 +1,73 @@
-<p align="center">
-  <img src="website/src/assets/logo-light.svg#gh-light-mode-only" alt="" width="72">
-  <img src="website/src/assets/logo-dark.svg#gh-dark-mode-only" alt="" width="72">
-</p>
+<div align="center">
+<picture><source media="(prefers-color-scheme: dark)" srcset="website/src/assets/logo-dark.svg"><img src="website/src/assets/logo-light.svg" alt="" width="88"></picture>
 
-<h1 align="center">Farranest</h1>
+# Farranest
 
-<p align="center"><strong>A self-hosted dashboard for your homelab, built so a model running at home can solve its problems.</strong><br>
-Uptime, machines, containers, updates and backups in one place.</p>
+**A self-hosted dashboard for your homelab, built so a model running at home can solve its problems.**
 
-<p align="center">
-  <a href="https://github.com/Farravid/farranest/actions/workflows/ci.yml"><img src="https://github.com/Farravid/farranest/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License: AGPL-3.0"></a>
-</p>
+<a href="#install"><img src="docs/readme/button-install.svg" height="40" alt="Install"></a>&nbsp;<a href="#try-the-demo"><img src="docs/readme/button-demo.svg" height="40" alt="Try the demo"></a>&nbsp;<a href="https://farravid.github.io/farranest/"><img src="docs/readme/button-docs.svg" height="40" alt="Documentation"></a>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshot-dark.png">
-  <img src="docs/assets/screenshot-light.png" alt="Farranest Overview in demo mode: five items that need attention, the services waiting for approval, and 24 hours of uptime" width="1440">
-</picture>
+[Local AI](#home) · [Your limits](#limit) · [Updates](#updates) · [Backups](#backups) · [Map](#map) · [What it replaces](#what-it-replaces)
 
-Farranest finds the services in your homelab, checks that they answer and tells you when one doesn't. It also watches your machines, containers, updates and backups. It does the job of Uptime Kuma, Beszel, What's Up Docker, Diun, Watchtower, WatchYourLAN, Backrest and Cronicle ([comparisons](#what-it-replaces)).
+[![CI](https://github.com/Farravid/farranest/actions/workflows/ci.yml/badge.svg)](https://github.com/Farravid/farranest/actions/workflows/ci.yml) [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
 
-It works without AI. Connect a model that runs at home, and it also solves problems:
+</div>
 
-- **It fixes what breaks.** When an alert opens, it looks for the cause, applies a fix or proposes it to you, and checks that the service is back. If the fix does not work, it undoes what can be undone and tells you.
-- **Your data stays at home.** With a local model, your logs and names are not sent to a hosted one.
-- **You set the limit.** On a new install it only proposes. You choose which actions become automatic. The commands it wants to run always wait for you, and you can approve them from your phone.
-- **You can test your model first.** The exams that check Farranest's agents are in this repository, and you can run them on your own model. See [which one has been tested, and how to test yours](https://farravid.github.io/farranest/local-ai/).
+<p><a id="night" href="https://farravid.github.io/farranest/ai-watchdog/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/1-night-dark.svg"><img src="docs/readme/1-night-light.svg" width="100%" align="top" alt="03:00. Something broke at 3 AM and Farranest already fixed it, with the autopilot set to automatic. Immich answers with an error 500. Farranest finds the cause, a Redis container killed from outside, restarts it, and checks that Immich keeps answering. Three and a half minutes, shown sped up."></picture></a><a id="home" href="https://farravid.github.io/farranest/local-ai/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/2-home-dark.svg"><img src="docs/readme/2-home-light.svg" width="100%" align="top" alt="With a local model, your data stays home. Inside a house, Farranest sends logs to your model and gets the cause back. Below, the connection in Settings: a local OpenAI-compatible server."></picture></a><a id="limit" href="https://farravid.github.io/farranest/local-ai/#when-a-fix-does-not-work-and-how-to-undo"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/3-limit-dark.svg"><img src="docs/readme/3-limit-light.svg" width="100%" align="top" alt="You set the limit. Commands and config changes always wait for your OK. On a phone, Farranest shows the exact command it wants to run on a machine, what it is for and what it can affect. You approve it there."></picture></a><a id="updates" href="https://farravid.github.io/farranest/configuration/#where-an-update-is-applied"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/4-undone-dark.svg"><img src="docs/readme/4-undone-light.svg" width="100%" align="top" alt="The update failed. It’s already undone. Steps of a Nextcloud update: maintenance window, Git commit, deploy, a check that finds new errors in the logs, the roll back to the earlier version, and the notice."></picture></a><a id="one-place" href="https://farravid.github.io/farranest/introduction/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/5-one-place-dark.svg"><img src="docs/readme/5-one-place-light.svg" width="100%" align="top" alt="Everything in one place: the Overview, the monitors, a machine with its CPU, memory and temperature, and the containers with their updates."></picture></a><a id="backups" href="https://farravid.github.io/farranest/backups/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/6-backups-dark.svg"><img src="docs/readme/6-backups-light.svg" width="100%" align="top" alt="A backup failed. Now you know. The list of backup jobs with their last run; the copy to a USB disk is marked as failed."></picture></a><a id="map" href="https://farravid.github.io/farranest/homelab-map/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/7-map-dark.svg"><img src="docs/readme/7-map-light.svg" width="100%" align="top" alt="Your homelab, drawn for you: a map with the router, the machines and the apps on each one. And every new device on the network, in a list with its address."></picture></a><a id="replaces" href="https://farravid.github.io/farranest/compare/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/8-eight-dark.svg"><img src="docs/readme/8-eight-light.svg" width="100%" align="top" alt="The job of eight tools, in one dashboard: Uptime Kuma, Beszel, What’s Up Docker, Diun, Watchtower, WatchYourLAN, Backrest and Cronicle."></picture></a><a id="morning" href="https://farravid.github.io/farranest/install/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/9-morning-dark.svg"><img src="docs/readme/9-morning-light.svg" width="100%" align="top" alt="08:00. Good morning. Farranest: self-hosted and open source."></picture></a></p>
 
-With or without a model:
+## What it does
 
-- **Finds your services.** It reads Docker, your Caddyfile, Caddy and Traefik labels, Nginx Proxy Manager and systemd units. You approve what it found.
-- **Alerts you can trust.** Checks retry before anything fires. Alerts go to ntfy, a signed webhook, or Telegram, Discord, Slack, email and more through shoutrrr.
-- **Machines and containers.** A small agent reports CPU, memory, disks, SMART, GPUs, containers and systemd units from each Linux machine. On Windows it measures CPU, memory, disks, network and NVIDIA GPUs.
-- **Updates that can go back.** Container updates go through a commit or pull request to your Gitea, Forgejo or GitHub repository, through the compose file on the host, or in place. Farranest checks the service afterwards and goes back if it does not return. Through the compose file, it also [copies the app's data first](https://farravid.github.io/farranest/configuration/#the-data-copy-before-an-update) when it can, and restores it if the update fails.
+Farranest finds the services in your homelab, checks that they answer and tells you when one doesn't. It works without AI. Connect a model that runs at home, and it also solves problems.
+
+- **Fixes what breaks.** When an alert opens, it looks for the cause, applies a fix or proposes it to you, and checks that the service is back. If the fix does not work, it undoes what it can and tells you.
+- **You set the limit.** A new install only proposes. You choose which actions become automatic. Commands and configuration changes always wait for you, and you can approve them from your phone.
+- **Your data stays at home.** With a local model, your logs and names are not sent to a hosted one. A hosted model works too, if you [connect one](https://farravid.github.io/farranest/ai-connections/).
+- **Finds your services.** It reads Docker, Caddy, Traefik, Nginx Proxy Manager and systemd. You approve what it found.
+- **Alerts** after retries, through ntfy, a signed webhook, Telegram, Discord, Slack, email [and more](https://farravid.github.io/farranest/notifications/).
+- **Machines and containers.** CPU, memory, disks, SMART, GPUs, containers and systemd units on Linux; the main metrics on Windows.
+- **Updates that can go back.** Farranest checks the service after each update and returns to the earlier version if it does not come back. When it can, it [copies the app's data first](https://farravid.github.io/farranest/configuration/#the-data-copy-before-an-update).
 - **Backups you can see.** Restic and other backup jobs with their history, and a monitor on each.
-- **API and MCP** with scoped keys. Destructive actions wait for a person to approve them.
+- **Network and map.** New devices on your LAN, and an [optional map](https://farravid.github.io/farranest/homelab-map/) of how everything is connected.
+- **API and MCP** with scoped keys, for your own agents.
 
-It runs as one small container with a SQLite database and sends no telemetry. A hosted model works too: an OpenAI-compatible server, the Anthropic API, or your own Claude Code binary.
+You can [test your own model](https://farravid.github.io/farranest/local-ai/) with the exams in this repository before you trust it.
 
 > [!WARNING]
 > **Do not expose Farranest to the internet.** It can restart containers, apply updates and run scripts as root on your machines. Keep it on your LAN or behind a VPN such as WireGuard or Tailscale, and put HTTPS in front of it. See [Security](https://farravid.github.io/farranest/security/).
 
-## Install
+## Try the demo
 
-You need Linux with Docker and the `compose` plugin (amd64 or arm64).
-
-```sh
-git clone -b main https://github.com/Farravid/farranest.git
-cd farranest
-openssl rand -base64 32 > secrets/farranest_secret_key.txt
-chmod 600 secrets/farranest_secret_key.txt
-sudo chown 65532:65532 secrets/farranest_secret_key.txt
-docker compose up -d
-```
-
-`docker compose up -d` pulls the published images from `ghcr.io/farravid`. To build them from this checkout instead, run `docker compose up -d --build`.
-
-Open <http://127.0.0.1:8080> on that host (from another computer, use an SSH tunnel: `ssh -L 8080:127.0.0.1:8080 <host>`) and follow the setup wizard: create the admin account, press *Test connection* on the Docker step, and add an ntfy topic or skip alerts and AI for now. Finish with *Go to Overview*; the [install guide](https://farravid.github.io/farranest/install/#run-the-hub) explains each step. The compose file publishes Farranest on loopback only; put a reverse proxy with HTTPS in front of it to reach it from other machines on your LAN or VPN. Keep a copy of the key (a password manager is fine): stored secrets cannot be read without it. The container runs as user 65532 and reads the file through a bind mount, so that user must own it; `chown` plus `chmod 600` keeps every other user on the host out. After the `chown` you need `sudo` to read it yourself.
-
-To look around first, run the demo, with simulated data and nothing leaving the container:
+Simulated data, and nothing leaves the container. Open <http://127.0.0.1:8080> and sign in as `admin` with the password `farranest-demo`.
 
 ```sh
 docker run --rm -p 127.0.0.1:8080:8080 -e FARRANEST_DEMO=1 \
   -e FARRANEST_COOKIE_SECURE=false ghcr.io/farravid/farranest:latest
 ```
 
-Proxy examples for Caddy, Traefik and Nginx Proxy Manager, and every setting, are in the [documentation](https://farravid.github.io/farranest/install/).
+## Install
 
-## Add machines
+You need Linux with Docker and the `compose` plugin (amd64 or arm64).
 
-On the machine that runs Farranest, from the `farranest` folder:
+1. Download it, create its key and start it:
 
-```sh
-sudo sh deploy/agent/install.sh --local
-```
+   ```sh
+   git clone -b main https://github.com/Farravid/farranest.git
+   cd farranest
+   openssl rand -base64 32 > secrets/farranest_secret_key.txt
+   chmod 600 secrets/farranest_secret_key.txt
+   sudo chown 65532:65532 secrets/farranest_secret_key.txt
+   docker compose up -d
+   ```
 
-The script downloads `farranest-agent` from the latest GitHub release, checks its SHA-256 and starts it as a systemd service; it pairs with the hub through a local socket, with no token. If that download fails (no internet access, or no release yet), the script prints the commands that install the agent built into your hub image instead:
+2. Save a copy of that key, for example in a password manager. Without it, the secrets Farranest stores cannot be read.
+3. Open <http://127.0.0.1:8080> on that host and follow the wizard. From another computer, use `ssh -L 8080:127.0.0.1:8080 <host>` until you have a [reverse proxy](https://farravid.github.io/farranest/reverse-proxy/).
+4. Install the agent on the same host, from the `farranest` folder, to see its metrics:
 
-```sh
-docker compose cp farranest:/usr/local/share/farranest/agents/farranest-agent-linux-amd64 ./farranest-agent
-sudo sh deploy/agent/install.sh --local --binary ./farranest-agent
-```
+   ```sh
+   sudo sh deploy/agent/install.sh --local
+   ```
 
-Use `linux-arm64` on an arm64 host. Within a minute the host shows up as running under **Infrastructure → Machines**, with its metrics.
-
-On any other machine, Linux or Windows, first set the address other machines use to reach Farranest (**Settings → Alerts → This server → Farranest address**, normally the HTTPS address of your reverse proxy). Then open **Infrastructure → Machines → Add machine**. It gives you a one-time command with a token that installs the agent; on Windows it only measures. On Linux the agent answers a closed list of commands; the only scripts it runs are the scheduled tasks you allow with `--tasks`. See [Add machines](https://farravid.github.io/farranest/add-machines/).
-
-## How it fits together
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
-  <img src="docs/assets/architecture-light.svg" alt="Farranest architecture: a browser or API client on your LAN or VPN reaches the hub through an HTTPS reverse proxy. The hub keeps its state in SQLite, reaches Docker only through socket proxies, receives reports from the local agent and the LAN scanner over Unix sockets and from agents on other machines over an encrypted WebSocket, and sends alerts, commits and optional AI prompts out.">
-</picture>
-
-The hub never mounts `docker.sock`: each Docker capability (read, start/stop/restart, prune, update in place) goes through its own socket proxy, and the in-place updater is off until you enable it. More in [Architecture](https://farravid.github.io/farranest/architecture/) and [ARCHITECTURE.md](ARCHITECTURE.md).
+The [install guide](https://farravid.github.io/farranest/install/) explains each step. For your other machines, Linux or Windows, see [Add machines](https://farravid.github.io/farranest/add-machines/).
 
 ## What it replaces
 
@@ -112,23 +86,27 @@ Farranest does the job people install these tools for. Each comparison also list
 
 It also works alongside Scrutiny, Dozzle, Healthchecks, NetAlertX, Portainer, Dockge and start pages such as Homepage. See [Compare](https://farravid.github.io/farranest/compare/), including [similar panels](https://farravid.github.io/farranest/compare/similar/).
 
+## How it fits together
+
+One small container with a SQLite database, and no telemetry. It never mounts `docker.sock`: each Docker permission goes through its own socket proxy.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
+  <img src="docs/assets/architecture-light.svg" alt="Farranest architecture: a browser or API client on your LAN or VPN reaches the hub through an HTTPS reverse proxy. The hub keeps its state in SQLite, reaches Docker only through socket proxies, receives reports from the local agent and the LAN scanner over Unix sockets and from agents on other machines over an encrypted WebSocket, and sends alerts, commits and optional AI prompts out.">
+</picture>
+
+More in [Architecture](https://farravid.github.io/farranest/architecture/) and [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## Documentation
 
-<https://farravid.github.io/farranest/>: [install](https://farravid.github.io/farranest/install/), [install with an AI agent](https://farravid.github.io/farranest/install-with-agent/), [configuration](https://farravid.github.io/farranest/configuration/), [notifications](https://farravid.github.io/farranest/notifications/), [local AI](https://farravid.github.io/farranest/local-ai/), [everything about AI](https://farravid.github.io/farranest/ai/), [homelab map](https://farravid.github.io/farranest/homelab-map/), [backups](https://farravid.github.io/farranest/backups/), [API and MCP](https://farravid.github.io/farranest/mcp/), [security](https://farravid.github.io/farranest/security/). The architecture is in [ARCHITECTURE.md](ARCHITECTURE.md).
+Start with [your first hour](https://farravid.github.io/farranest/first-hour/). Then: [install with an AI agent](https://farravid.github.io/farranest/install-with-agent/) · [configuration](https://farravid.github.io/farranest/configuration/) · [notifications](https://farravid.github.io/farranest/notifications/) · [local AI](https://farravid.github.io/farranest/local-ai/) · [everything about AI](https://farravid.github.io/farranest/ai/) · [backups](https://farravid.github.io/farranest/backups/) · [homelab map](https://farravid.github.io/farranest/homelab-map/) · [API and MCP](https://farravid.github.io/farranest/mcp/) · [security](https://farravid.github.io/farranest/security/)
 
 For an AI agent: [llms.txt](https://farravid.github.io/farranest/llms.txt) lists every page as Markdown.
 
 ## Contributing
 
-Issues, fixes, translations and docs are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first. The [roadmap](ROADMAP.md) lists ideas that wait for people to ask for them. The project is maintained with AI help under human review: see [how](https://farravid.github.io/farranest/ai-maintenance/). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
-
-## Support
-
-Farranest is free and stays free. If it is useful to you:
-
-- [Sponsor on GitHub](https://github.com/sponsors/Farravid)
-- Ko-fi: <!-- TODO: add the Ko-fi link once the username exists. --> coming soon
+Issues, fixes, translations and docs are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first; the [roadmap](ROADMAP.md) lists ideas that wait for people to ask for them. The project is maintained [with AI help under human review](https://farravid.github.io/farranest/ai-maintenance/). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-[AGPL-3.0](LICENSE). Farranest sends no telemetry and bundles no proprietary software. Claude Code, if you want it, is your own install under Anthropic's terms.
+[AGPL-3.0](LICENSE). Farranest bundles no proprietary software. Claude Code, if you want it, is your own install under Anthropic's terms.

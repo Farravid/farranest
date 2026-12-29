@@ -15,11 +15,7 @@ Read [Common problems](../troubleshooting/) first. It lists the messages you may
 
 Farranest is free software and will stay that way. If it saves you time, you can:
 
-- [sponsor it on GitHub](https://github.com/sponsors/Farravid);
-- support it on Ko-fi (the page will be linked here once it is open);
 - star the repository, tell other homelab people, or write about how you use it;
 - fix a typo, translate a string or improve a page. See [Contributing](../contributing/).
 
-The same links are in Farranest under *Settings → About*, next to the version you run. That page is also where a newer release shows up, if you turned on the [new-version check](../configuration/#new-version-check).
-
-Sponsorship pays for the maintainer's time and for the CI and AI costs of keeping the project updated. It does not buy features or priority.
+The version you run is in *Settings → About*. That page is also where a newer release shows up, if you turned on the [new-version check](../configuration/#new-version-check).

@@ -60,6 +60,9 @@ func spanish(s string) bool {
 	return len(seen) >= 2
 }
 
+// A font or an image inside an SVG is not text, and its letters can spell words.
+var embedded = regexp.MustCompile(`base64,[A-Za-z0-9+/=]+`)
+
 func TestNoSpanishOutsideCatalog(t *testing.T) {
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -89,7 +92,7 @@ files:
 		}
 		if !strings.HasSuffix(path, ".go") {
 			for i, l := range strings.Split(string(b), "\n") {
-				if spanish(l) && !strings.Contains(l, "spanish:ok") {
+				if spanish(embedded.ReplaceAllString(l, "")) && !strings.Contains(l, "spanish:ok") {
 					report(path, i+1, l)
 				}
 			}
