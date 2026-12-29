@@ -46,7 +46,7 @@ It runs as one small container with a SQLite database and sends no telemetry. A 
 You need Linux with Docker and the `compose` plugin (amd64 or arm64).
 
 ```sh
-git clone https://github.com/Farravid/farranest.git
+git clone -b main https://github.com/Farravid/farranest.git
 cd farranest
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
 chmod 600 secrets/farranest_secret_key.txt

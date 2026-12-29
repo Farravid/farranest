@@ -18,7 +18,7 @@ Every page of this documentation is also Markdown: put `.md` in place of the las
 
 | The agent does alone | A person decides or does |
 |---|---|
-| Check the requirements | Run commands with `sudo`, or allow the agent to |
+| Check the requirements | Say whether the agent may use `sudo` for the commands of this page |
 | Download Farranest, create the key file and start the containers | Save a copy of the secret key in a password manager |
 | Read the state and the logs, and fix what [Common problems](../troubleshooting/) covers | Create the admin account and its password |
 | Install the agent of this host with no extra permission | Allow `--tasks`, `--smart`, `--checks`, `allow.edit` or `allow.commands` on a machine |
@@ -34,22 +34,25 @@ The agent never needs the secret key, the admin password or a session cookie. If
 
 ## 1. Check the server
 
+**The person now** says whether the agent may use `sudo` for the commands of this page. If not, the agent stops before each one and the person runs it.
+
 ```sh
 uname -sm
+command -v git curl openssl
 docker compose version
 docker ps -a --filter name=farranest
 docker volume ls --filter name=farranest
 ss -ltn 'sport = :8080'
 ```
 
-**Check:** the system is Linux on `x86_64` or `aarch64`, and Docker answers without an error. The last three commands list nothing under their header. If port 8080 is in use, ask the person which one to use and change it [as shown here](../troubleshooting/#farranest-does-not-start).
+**Check:** the system is Linux on `x86_64` or `aarch64`, the second command prints three paths, and Docker answers without an error. The last three commands list nothing under their header. If port 8080 is in use, ask the person which one to use and change it [as shown here](../troubleshooting/#farranest-does-not-start).
 
 If a container or a volume of Farranest already exists, stop: this is an update, not an installation. Go to [Update Farranest](#update-farranest).
 
 ## 2. Create the key and start Farranest
 
 ```sh
-git clone https://github.com/Farravid/farranest.git
+git clone -b main https://github.com/Farravid/farranest.git
 cd farranest
 test -e secrets/farranest_secret_key.txt || (umask 077; openssl rand -base64 32 > secrets/farranest_secret_key.txt)
 sudo chown 65532:65532 secrets/farranest_secret_key.txt
@@ -68,7 +71,7 @@ curl -fsS http://127.0.0.1:8080/api/v1/healthz
 
 The key file is `600 65532:65532`, `farranest` is `healthy` within a minute, and the last command answers `{"ok":true}`. If not, read `docker compose logs --tail 50 farranest` and look the message up in [Common problems](../troubleshooting/#farranest-does-not-start).
 
-**The person now** copies the key to a password manager, in their own terminal: `sudo cat secrets/farranest_secret_key.txt`.
+**The person now** copies the key to a password manager. In their own terminal, from the `farranest` folder: `sudo cat secrets/farranest_secret_key.txt`.
 
 ## 3. The person creates the account
 
@@ -92,7 +95,7 @@ sudo sh deploy/agent/install.sh --local --yes
 
 `--yes` asks nothing and allows nothing: Farranest measures the machine and cannot change its apps' files or run commands. [Add machines](../add-machines/) says what each extra option allows. `--tasks` gives Farranest root on the machine, so use one only if the person asks for it by name.
 
-**Check:** `systemctl is-active farranest-agent` answers `active`. Within a minute the machine shows its metrics under *Infrastructure → Machines*. If not, read `journalctl -u farranest-agent -n 30` and see [Common problems](../troubleshooting/#a-machine-does-not-appear-or-does-not-connect).
+**Check:** `systemctl is-active farranest-agent` answers `active`, and within a minute the last lines of `sudo journalctl -u farranest-agent -n 30` say that it connected to the hub. Before that, warnings that there is no connection are normal. The person sees the machine's metrics under *Infrastructure → Machines*; the agent sees them in step 5. If it does not connect, see [Common problems](../troubleshooting/#a-machine-does-not-appear-or-does-not-connect).
 
 For another machine, the person sets the *Farranest address* and copies the command from *Add machine*, because it carries a token that works once.
 
@@ -100,7 +103,7 @@ For another machine, the person sets the *Farranest address* and copies the comm
 
 The person creates it under *Settings → API keys*. The preset *Look only* (`read` and `logs`) is enough to answer questions and find the cause of a failure. [What to give for each job](../mcp/#which-tool-and-which-key) says when more is needed. An API key cannot create another one.
 
-The person saves the key where the agent's tools read it, for example in the environment variable `FARRANEST_KEY`, and not in the conversation. Then the agent connects to the [MCP server](../mcp/#mcp-server). An agent on this same server can use `http://127.0.0.1:8080/api/v1/mcp`; from another computer, it uses the `https://` address of the proxy.
+The person saves the key where the agent's tools read it, for example in the environment variable `FARRANEST_KEY`, and not in the conversation. Then the agent connects to the [MCP server](../mcp/#mcp-server); most agents load a new MCP server only when they start a new session. An agent on this same server can use `http://127.0.0.1:8080/api/v1/mcp`; from another computer, it uses the `https://` address of the proxy.
 
 **Check:**
 
@@ -112,9 +115,9 @@ It answers with the number of monitors in each state. `401` means that the key i
 
 ## 6. The person approves what Farranest found
 
-`list_review` shows the agent what waits for a decision, and the agent can explain each item. The person approves it under *Overview › Waiting for you*. There is also **Check for updates?**, which allows an outgoing connection to the image registries.
+`list_review` shows the agent what Farranest found. Items of kind `approval` wait for the person; items of kind `added` are done and need no answer. The agent explains each one, and the person decides under *Overview › Waiting for you*. A name proposed for a device is a guess from its maker unless the reason says that the device announced it. There is also **Check for updates?**, which allows an outgoing connection to the image registries.
 
-**Check:** `list_services` and `list_monitors` show what was approved, and `uptime_summary` says whether anything fails.
+**Check:** `list_review` has no items of kind `approval` left, `list_services` and `list_monitors` show what was approved, and `uptime_summary` says whether anything fails.
 
 The installation is finished when these checks pass. Access from other devices is the next decision of the person: see [Reverse proxy](../reverse-proxy/).
 
@@ -126,15 +129,18 @@ The installation is finished when these checks pass. Access from other devices i
 
 ### Update Farranest
 
-The person decides when, and makes a [copy of Farranest](../farranest-backup/) first: only a signed-in person can download one. The agent reads the notes of the release, and then, from the `farranest` folder:
+The versions and their notes are in the [GitHub releases](https://github.com/Farravid/farranest/releases). The person decides when, and makes a [copy of Farranest](../farranest-backup/) first: only a signed-in person can download one. The agent waits until the person says that the copy is made, reads the notes of the release, and then, from the `farranest` folder:
 
 ```sh
 git status --short
 git pull
 docker compose pull
 docker compose up -d
+sudo sh deploy/agent/install.sh --local --yes
 ```
 
-If `git status` lists changes in `docker-compose.yml`, they are the person's: keep them, and ask if `git pull` refuses to go on. [Install](../install/#update-farranest) has what to know about each version and how to update the agents.
+The last command updates the agent of this server and keeps its settings.
+
+If `git status` lists changes in `docker-compose.yml`, they are the person's: keep them, and ask if `git pull` refuses to go on. If there is a `docker-compose.override.yml` that sets an `image`, that version stays: ask the person before you change it. [Install](../install/#update-farranest) has what to know about each version, how to update the agents of other machines and how to go back.
 
 **Check:** `docker compose ps` shows `farranest` as `healthy`, `/api/v1/bootstrap` has the new `version`, and `uptime_summary` shows no new failure.

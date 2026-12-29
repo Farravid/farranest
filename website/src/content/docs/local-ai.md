@@ -43,7 +43,7 @@ The tests are a command for a terminal. The app has no button for them: **Test**
 You need Git, [Go](https://go.dev/dl/) 1.27 and a server that answers `GET /models`, as Ollama, llama.cpp and vLLM do. From a copy of the repository:
 
 ```sh
-git clone https://github.com/Farravid/farranest.git
+git clone -b main https://github.com/Farravid/farranest.git
 cd farranest
 FARRANEST_EVAL_URL=http://ollama:11434/v1 FARRANEST_EVAL_MODEL=qwen3 FARRANEST_EVAL_MIN=90 \
   go test -count=1 -timeout 0 -v -run '^TestExamChat$' ./internal/chat/

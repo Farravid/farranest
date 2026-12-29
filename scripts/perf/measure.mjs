@@ -24,7 +24,7 @@ const ROUTES = [
   '/services', '/monitors', '/uptime/summary', '/backups', '/machines',
   '/ignored', '/containers', '/incidents', '/review', '/map/summary',
 ]
-const PAGES = ['/', '/uptime', '/machines', '/network', '/updates', '/backups', '/map']
+const PAGES = ['/', '/uptime', '/machines', '/network', '/updates', '/backups', '/infrastructure/map']
 
 const args = process.argv.slice(2)
 const flag = (n) => args.includes(n)

@@ -21,7 +21,7 @@ Ports 8080 (Farranest) and 8085 (the sample app) must be free.
 
 ```sh
 cd ~
-git clone https://github.com/Farravid/farranest.git
+git clone -b main https://github.com/Farravid/farranest.git
 cd farranest
 openssl rand -base64 32 > secrets/farranest_secret_key.txt
 chmod 600 secrets/farranest_secret_key.txt
