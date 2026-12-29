@@ -998,7 +998,12 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 	case RHook, RApplying:
 		// Interrupted by a restart before or while changing anything.
 		if run.Change == nil && run.NewID == "" {
-			x.fail(ctx, "Farranest restarted halfway through the update before changing anything")
+			if run.Mode == "inplace" || run.Mode == "compose" || x.pending("commit") || x.pending("pr") {
+				x.run.Transient = true
+				x.fail(ctx, "Farranest restarted halfway through the update before changing anything")
+			} else {
+				x.fail(ctx, "Farranest restarted while it was changing the git repository, and the change may already be there. Look at the repository before trying again")
+			}
 			x.end(ctx)
 			return
 		}
@@ -1118,6 +1123,9 @@ func (x *exec) apply(ctx context.Context) bool {
 		pull := x.to
 		pull.Digest = x.run.To.Digest
 		if _, err := ip.Pull(ctx, pull); err != nil {
+			if ctx.Err() != nil {
+				return false // Farranest is stopping: the next start says it
+			}
 			x.step("pull", "failed", fmt.Sprintf("Could not download: %s", err))
 			x.run.Transient = upd.Transient(err)
 			x.fail(ctx, fmt.Sprintf("Could not download the new image: %s", err))
@@ -1133,6 +1141,9 @@ func (x *exec) apply(ctx context.Context) bool {
 			return false
 		}
 		if err != nil {
+			if ctx.Err() != nil {
+				return false
+			}
 			x.step("recreate", "failed", err.Error())
 			x.run.Transient = upd.Transient(err)
 			x.fail(ctx, fmt.Sprintf("Could not recreate the container (it was left as it was): %s", err))

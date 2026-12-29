@@ -53,6 +53,8 @@ type world struct {
 	logsErr     error                        // the logs can't be read (the socket proxy says 403)
 	changeErr   error                        // the git host fails the commit
 	recreateErr error                        // Recreate fails with this
+	onPull      func(context.Context) error  // runs while an image downloads
+	rollbackErr error                        // Rollback puts the old one back and says this
 	recover     func() (upd.Recovery, error) // what Recover finds
 	env         map[string]map[string]string // repository:tag or digest → the image's variables
 }
@@ -232,7 +234,12 @@ func (w *world) Revert(_ context.Context, ch upd.Change, msg string) (upd.Change
 
 // InPlace
 
-func (w *world) Pull(_ context.Context, ref upd.ImageRef) (string, error) {
+func (w *world) Pull(ctx context.Context, ref upd.ImageRef) (string, error) {
+	if w.onPull != nil {
+		if err := w.onPull(ctx); err != nil {
+			return "", err
+		}
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.pulls = append(w.pulls, ref.String())
@@ -261,7 +268,7 @@ func (w *world) Rollback(_ context.Context, name, old string) (string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.inplace = append(w.inplace, "rollback "+name)
-	return "old-id", nil
+	return "old-id", w.rollbackErr
 }
 
 func (w *world) Recover(_ context.Context, name string, _ time.Time) (upd.Recovery, error) {

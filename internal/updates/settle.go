@@ -106,6 +106,7 @@ func (x *exec) resumeCompose(ctx context.Context, fresh bool) bool {
 			x.run.Snapshot = &upd.Snapshot{ID: x.editID(), MachineID: x.run.HostLoc.MachineID}
 		}
 		x.forgetSnapshot(ctx)
+		x.run.Transient = true
 		x.fail(ctx, "Farranest restarted halfway through the update before changing anything")
 	case !fresh:
 		x.unsure(ctx, why)
@@ -160,6 +161,7 @@ func (x *exec) resumeInPlace(ctx context.Context) bool {
 		case rec.Restored:
 			x.reverted(ctx, fmt.Sprintf("%s. The previous image was restored.", why))
 		default:
+			x.run.Transient = true
 			x.fail(ctx, "Farranest restarted halfway through the update before changing anything")
 		}
 		return true

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/upd"
 )
 
@@ -64,6 +65,72 @@ func TestResumeInPlaceRecoversTheApp(t *testing.T) {
 			defer w.mu.Unlock()
 			if got.State != c.want || strings.Join(w.inplace, ",") != c.calls || c.why != "" && !strings.Contains(*got.Diagnosis, c.why) || len(w.notified) != 1 {
 				t.Fatalf("calls %v, notices %d: %+v", w.inplace, len(w.notified), got)
+			}
+		})
+	}
+}
+
+// Farranest restarts during a download: nothing changed and the version is
+// not to blame, so it is said once and tried again.
+func TestRestartDuringADownloadIsTriedAgain(t *testing.T) {
+	w := newWorld()
+	w.digests["acme/web:latest"] = "sha256:new"
+	w.add(Target{ID: "1:web", Name: "web", Local: true, Image: "acme/web:latest", Digests: []string{"docker.io/acme/web@sha256:old"}})
+	m, _ := setup(t, w, func(s *settings.Updates) { s.MinAgeDays = 0 })
+	m.mu.Lock()
+	base := m.base
+	ctx, stop := context.WithCancel(base)
+	defer stop()
+	m.base = ctx
+	m.mu.Unlock()
+	w.onPull = func(ctx context.Context) error { stop(); return ctx.Err() }
+	m.Check(base)
+	waitIdle(t, m)
+	run := mustRuns(t, m)[0]
+	w.onPull = nil
+	m.mu.Lock()
+	m.base = base
+	m.mu.Unlock()
+	m.enqueue(run.ID)
+	got := waitRun(t, m, run.ID)
+	waitIdle(t, m)
+	w.mu.Lock()
+	n := len(w.notified)
+	w.mu.Unlock()
+	if it := m.cached("1:web"); !got.Transient || n != 1 || it.State != StScheduled {
+		t.Fatalf("%d notices, %s: %+v", n, it.State, got)
+	}
+}
+
+// Git may have the commit already: that is not «before changing anything»,
+// and trying again could make it twice.
+func TestRestartBeforeAChangeIsKnown(t *testing.T) {
+	for name, c := range map[string]struct {
+		mode, step, status string
+		transient          bool
+		why                string
+	}{
+		"during the commit":            {"commit", "commit", "running", false, "Look at the repository"},
+		"during the pull request":      {"pr", "pr", "running", false, "Look at the repository"},
+		"before the commit":            {"commit", "commit", "pending", true, "before changing anything"},
+		"looking for the compose file": {"compose", "compose", "running", true, "before changing anything"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld()
+			w.add(gitTarget("1:app", "acme/app:1.2.3"))
+			m, _ := setup(t, w, nil)
+			m.DefaultAuto = "none"
+			ctx := context.Background()
+			m.Check(ctx)
+			run := &Run{ContainerID: "1:app", Name: "app", From: Version{Tag: "1.2.3"}, To: Version{Tag: "1.2.4"}, Mode: c.mode, State: RApplying, StartedAt: time.Now(),
+				Steps: []Step{{Name: c.step, Status: c.status}, {Name: "notify", Status: "pending"}}}
+			if err := m.saveRun(ctx, run); err != nil {
+				t.Fatal(err)
+			}
+			m.enqueue(run.ID)
+			got := waitRun(t, m, run.ID)
+			if got.State != RFailed || got.Transient != c.transient || !strings.Contains(*got.Diagnosis, c.why) {
+				t.Fatalf("%+v: %s", got, *got.Diagnosis)
 			}
 		})
 	}

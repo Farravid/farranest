@@ -153,7 +153,7 @@ func TestBackupResumeWaitsForTheAgent(t *testing.T) {
 			if got.State != c.state || fmt.Sprint(h.snapLog) != c.log || fmt.Sprint(h.ups) != c.ups {
 				t.Fatalf("copies %v, ups %v: %+v", h.snapLog, h.ups, got)
 			}
-			if c.deploy == "pending" && !strings.Contains(*got.Diagnosis, "before changing anything") {
+			if c.deploy == "pending" && (!got.Transient || !strings.Contains(*got.Diagnosis, "before changing anything")) {
 				t.Error(*got.Diagnosis)
 			}
 		})

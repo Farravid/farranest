@@ -1388,7 +1388,8 @@ commands that look harmless.
    (broken) fails the run.
 7. **On failure**: revert (or keep, see host compose), alert, webhook
    `update.failed`. A failure caused by something external and passing
-   (registry rate limit, network, timeout, forge 5xx, agent offline) with the
+   (registry rate limit, network, timeout, forge 5xx, agent offline, or a
+   restart of Farranest before anything changed) with the
    new version never running is `transient` and retried up to 3 times.
 8. **24 h review**: a day later the updates agent looks again; it only
    notifies.
