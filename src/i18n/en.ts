@@ -2353,7 +2353,7 @@ export const en: Record<keyof typeof es, string> = {
   "ag.act.asked": "asked: {action}",
   "ag.act.toPilot": "see in what it has done",
   "ag.act.tokens": "{n} tokens",
-  "incidents.diag": "Vigilante (AI)",
+  "incidents.diag": "Watchdog (AI)",
   "incidents.followUp": "Follow-up (AI)",
   "incidents.diagPending": "is looking at it",
   "incidents.diagFailed": "couldn't diagnose: {error}",
