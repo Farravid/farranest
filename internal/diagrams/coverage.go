@@ -350,28 +350,3 @@ func routeNamed(host, label string, ws [][]string) bool {
 	}
 	return false
 }
-
-// Stale lists the nodes that still name an app that left the homelab since
-// prev. Only a warning for the model: a node may name it for good reasons.
-func Stale(prev *Facts, f Facts, texts []string) []string {
-	if prev == nil {
-		return nil
-	}
-	now := map[string]bool{}
-	for _, a := range Apps(f) {
-		now[norm(a.Key)] = true
-	}
-	var out []string
-	for _, a := range Apps(*prev) {
-		if now[norm(a.Key)] {
-			continue
-		}
-		for _, t := range texts {
-			if nameIn(a.Key, words(t)) {
-				out = append(out, fmt.Sprintf("%q names %q, which is no longer in the homelab", t, a.Key))
-				break
-			}
-		}
-	}
-	return out
-}

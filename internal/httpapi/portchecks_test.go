@@ -77,7 +77,7 @@ func TestDockerChecksOnNonWebPortCorrected(t *testing.T) {
 	db := c.srv.Store.DB
 	for _, name := range []string{"blocker2", "dns-only", "dns-edited"} {
 		if _, err := db.ExecContext(ctx, `INSERT INTO discovered(name,url,grp,icon,source,source_ref,image,ports,first_seen,last_seen,check_url,protected,unit,container)
-			VALUES(?,'http://192.168.1.10:53','','','docker',?,'adguard/adguardhome','[]',1,1,'',0,'',?)`, name, "network/"+name, name); err != nil {
+			VALUES(?,'http://192.168.1.10:53','','','docker',?,'adguard/adguardhome','[]',1,unixepoch()*1000,'',0,'',?)`, name, "network/"+name, name); err != nil {
 			t.Fatal(err)
 		}
 	}

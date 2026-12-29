@@ -290,7 +290,7 @@ func TestUndoingADismissalOfWhatIsAddedNow(t *testing.T) {
 	c.setup()
 	a := newAssistant(c)
 	a.exec(`INSERT INTO discovered(id,name,url,grp,icon,source,source_ref,image,ports,first_seen,last_seen,check_url,protected,unit,container)
-		VALUES(7,'Cache','http://cache.home.arpa','','','docker','data/cache','','[]',1,1,'',0,'','cache')`)
+		VALUES(7,'Cache','http://cache.home.arpa','','','docker','data/cache','','[]',1,unixepoch()*1000,'',0,'','cache')`)
 	a.do("decide_discovered", map[string]any{"discoveredId": 7, "action": "dismiss"})
 	entry := a.lastChange("discovered:7")["id"]
 	if !a.free(entry) {

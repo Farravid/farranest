@@ -52,6 +52,14 @@ func (s *Server) ignored(ctx context.Context) ([]ignoredItem, error) {
 			continue
 		}
 		it.At = time.UnixMilli(at)
+		out = append(out, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close() // ReadIgnored may query
+	for i := range out {
+		it := &out[i]
 		if it.Kind == "service" {
 			_, ref, _ := strings.Cut(it.Ref, ":")
 			it.Name = cmp.Or(it.Name, ref)
@@ -62,9 +70,8 @@ func (s *Server) ignored(ctx context.Context) ([]ignoredItem, error) {
 			}
 		}
 		it.Name = cmp.Or(it.Name, it.Ref)
-		out = append(out, it)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (s *Server) ignoredList(w http.ResponseWriter, r *http.Request, c *req) {
