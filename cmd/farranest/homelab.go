@@ -11,6 +11,7 @@ import (
 	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/homelab"
 	"github.com/farravid/farranest/internal/proxmox"
+	"github.com/farravid/farranest/internal/schedule"
 )
 
 // newHomelab wires phase 7 (docs/architecture/homelab-map.md). It starts after
@@ -31,7 +32,7 @@ func newHomelab(d deps) *homelab.Service {
 // homelabFacts gathers what the map is built from: the fleet directly, the
 // rest through the API as Farranest itself (read only).
 func homelabFacts(ctx context.Context, d deps) (homelab.Facts, error) {
-	f := homelab.Facts{Now: time.Now(), Containers: map[int64][]fleet.ContainerView{}, Units: map[int64][]agentproto.Unit{}, Monitors: map[int64]homelab.Monitor{}}
+	f := homelab.Facts{Now: time.Now().In(schedule.Location(d.set.Get().General.Timezone)), Containers: map[int64][]fleet.ContainerView{}, Units: map[int64][]agentproto.Unit{}, Monitors: map[int64]homelab.Monitor{}}
 	f.Machines = d.fl.Machines()
 	for _, m := range f.Machines {
 		f.Containers[m.ID] = d.fl.Containers(m.ID)

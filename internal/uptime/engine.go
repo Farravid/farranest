@@ -111,7 +111,9 @@ type Engine struct {
 	Probe     Prober
 	Self      *SelfCheck
 	PublicURL func() string
-	Log       *slog.Logger
+	// Location is the time zone of Settings, for the hours people read.
+	Location func() *time.Location
+	Log      *slog.Logger
 	// HostPower says, for a machine monitor's machine, "off" (switched off on
 	// purpose), "quiet" (an intermittent machine whose agent has missed a
 	// report: it may be shutting down) or "" (anything else). Set before Start.
@@ -958,6 +960,9 @@ func (e *Engine) announceWindows(now time.Time) {
 	}
 	for k, o := range open {
 		if _, was := prev[k]; !was {
+			if e.Location != nil {
+				o.end = o.end.In(e.Location())
+			}
 			e.Notifier.Send(notify.Notification{Kind: "maintenance.started", Severity: notify.SeverityInfo, Tags: []string{"wrench"},
 				Title:   fmt.Sprintf("Maintenance started: %s", o.name),
 				Message: fmt.Sprintf("Until %s. Its monitors are still checked but do not alert.", o.end.Format("2006-01-02 15:04"))})

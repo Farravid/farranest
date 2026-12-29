@@ -30,7 +30,9 @@ type Runner struct {
 	Audit func(ctx context.Context, actor, action, target, summary string)
 	Log   *slog.Logger
 	Now   func() time.Time
-	Sleep func(ctx context.Context, d time.Duration) error
+	// Location is the time zone of Settings, for the hours people read.
+	Location func() *time.Location
+	Sleep    func(ctx context.Context, d time.Duration) error
 	// PollEvery is how often wait_container and verify look again (default 3 s).
 	PollEvery time.Duration
 	// ReadOnly (FARRANEST_READ_ONLY): only dry runs.
@@ -538,6 +540,9 @@ func (x *exec) step(ctx context.Context, i int) (string, error) {
 		json.Unmarshal(resp, &w)
 		if w.ID > 0 {
 			x.windows = append(x.windows, w.ID)
+		}
+		if x.r.Location != nil {
+			now = now.In(x.r.Location())
 		}
 		return fmt.Sprintf("Window %d open until %s", w.ID, now.Add(time.Duration(s.Maintenance.Minutes)*time.Minute).Format("15:04")), nil
 	case s.Container != nil:
