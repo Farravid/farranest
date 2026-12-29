@@ -284,3 +284,15 @@ func TestHostileTextIsCheap(t *testing.T) {
 		}
 	}
 }
+
+// Refused also when echo has its path, or it is yes.
+func TestProcessSubstitution(t *testing.T) {
+	for _, from := range []string{"/bin/echo ", "/usr/bin/printf ", "command echo ", "yes "} {
+		if s := "docker login -u sam --password-stdin < <(" + from + "hunter" + "22)"; !FeedsPassword(s) && Text(s) == s {
+			t.Errorf("accepted: %s", s)
+		}
+	}
+	if s := `docker login --password-stdin < <(/bin/echo "$P")`; FeedsPassword(s) || Text(s) != s {
+		t.Errorf("refused: %s", s)
+	}
+}

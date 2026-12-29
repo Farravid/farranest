@@ -331,7 +331,7 @@ var (
 	opensVolume = regexp.MustCompile(`^(?:open|create|resize|reencrypt|luks\w+|\w+Open)$`)
 	sudoValued  = regexp.MustCompile(`^(?:-[A-Za-z]*[CDghpRrtTuU]|--(?:chdir|chroot|close-from|group|host|other-user|prompt|role|type|user))$`)
 	hereDoc     = regexp.MustCompile(`<<-?[ \t]*(["'\\]?)(\w+)["']?[^\n]*\n`)
-	fedText     = regexp.MustCompile(`<<<|<[ \t]+<\([ \t]*(?:echo|printf)[ \t]+(?:-[neE]+[ \t]+)*`)
+	fedText     = regexp.MustCompile(`<<<|<[ \t]+<\([ \t]*(?:command[ \t]+)?(?:/(?:usr/)?bin/)?(?:echo|printf|yes)[ \t]+(?:-[neE]+[ \t]+)*`)
 	redirects   = strings.NewReplacer(">&", "> ", "<&", "< ", "&>", " >", ">|", "> ")
 	onlyFinds   = regexp.MustCompile(`^` + looker)
 )

@@ -52,8 +52,9 @@ type aiConnView struct {
 	Agents []string `json:"agents"`
 }
 
-// addressPassword is the password in an address (http://sam:PASSWORD@host/v1).
-var addressPassword = regexp.MustCompile(`^([A-Za-z]+://[^/?#:]*:)([^/?#]*)@`)
+// addressPassword is the password in an address (http://sam:PASSWORD@host/v1),
+// or its user when it has none: it may be a token (http://TOKEN@host/v1).
+var addressPassword = regexp.MustCompile(`^([A-Za-z]+://(?:[^/?#:]*:)?)([^/?#]*)@`)
 
 // maskAddress is an address as the API shows it.
 func maskAddress(raw string) string {

@@ -13,7 +13,7 @@ Add connections under *Settings → AI*. Each has a name, and the default one is
 | **Anthropic (API)** | Model and your API key | Leave the base URL empty to use Anthropic's API. The key is stored encrypted. |
 | **Claude Code** | The `claude` binary on the server and a token | Uses your Claude subscription. See below. |
 
-If your server asks for a user and a password, write them in the base URL, as in `http://sam:password@ai.example.com/v1`. Farranest never shows that password again: `‹hidden›` appears in its place. If you save the connection with `‹hidden›` there, it keeps the saved password, but only for the same server. If you change the server, write the password again.
+If your server asks for a user and a password, write them in the base URL, as in `http://sam:password@ai.example.com/v1`. Farranest never shows that password again: `‹hidden›` appears in its place. If you save the connection with `‹hidden›` there, it keeps the saved password, but only for the same server. If you change the server, write the password again. A user without a password, as in `http://token@ai.example.com/v1`, may be a token, so it is hidden in the same way.
 
 The model must support tool calling (Qwen, Llama 3.1 or later, Mistral and similar). With Ollama, raise `num_ctx` to 8192 or more so tools and logs fit.
 
