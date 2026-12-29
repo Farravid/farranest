@@ -1,5 +1,6 @@
 import { AlertTriangle, ArrowLeft, ArrowUpCircle, Check, Copy, HardDrive, Info, MoreHorizontal, Pause, Play, Plus, RotateCw, ScrollText, Search, Server, Square, X } from 'lucide-react'
 import { containerStatus } from '../lib/containerStatus'
+import { errText } from '../lib/errText'
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { act, api, ApiError, stream } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
@@ -506,7 +507,7 @@ function useGuestPower(g: ProxmoxGuest) {
       invalidate('/proxmox', true)
       toast({ text: t(power === 'intermittent' ? 'pve.power.setIntermittent' : 'pve.power.setAlways', { name: g.name }) })
     } catch (err) {
-      toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(err, t), tone: 'error' })
     }
   }
   if (g.powerInherited)
@@ -1241,7 +1242,7 @@ export function useContainerActions() {
       toast({ text: t(`container.${action}Done` as Key, { name: c.name }) })
     } catch (e) {
       toast({
-        text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'),
+        text: errText(e, t),
         tone: 'error',
       })
     }
@@ -1564,7 +1565,7 @@ function UnitList({ m }: { m: Machine }) {
       toast({ text: t('container.restartDone', { name: u.name }) })
     } catch (e) {
       toast({
-        text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'),
+        text: errText(e, t),
         tone: 'error',
       })
     }

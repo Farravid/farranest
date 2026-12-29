@@ -1,17 +1,17 @@
 import { AlertTriangle, ChevronRight, Loader2, Pencil, Plus, PlugZap } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { api, ApiError } from '../api/client'
+import { api } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { AgentSummary, OutsideDefinition, OutsideServer, OutsideServers, OutsideTool } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, Field, Skeleton } from '../components/ui'
 import { useI18n, type Key, type T } from '../i18n'
+import { errText } from '../lib/errText'
 import { parseHeaders, plain } from '../lib/outside'
 import { Block } from './settingsKit'
 
 const LIST = '/settings/ai/outside'
 
-const said = (t: T, x: unknown) => (x instanceof ApiError && x.message !== x.code ? x.message : t('error.generic.title'))
 
 function ServerForm({ s, onDone, onDelete }: { s?: OutsideServer; onDone: () => void; onDelete?: () => void }) {
   const { t } = useI18n()
@@ -42,7 +42,7 @@ function ServerForm({ s, onDone, onDelete }: { s?: OutsideServer; onDone: () => 
       onDone()
       toast(v.error ? { text: t('outside.savedNoAnswer', { error: v.error }), tone: 'error' } : { text: t('outside.saved', { name: v.name }) })
     } catch (x) {
-      setErr(said(t, x))
+      setErr(errText(x, t))
     } finally {
       setBusy(false)
     }
@@ -157,7 +157,7 @@ function ToolItem({ s, tool, usable, title }: { s: OutsideServer; tool: OutsideT
       setPicked(null)
       toast({ text: t(list.length ? 'outside.toolOn' : 'outside.toolOff', { tool: plain(tool.name) }) })
     } catch (x) {
-      toast({ text: said(t, x), tone: 'error' })
+      toast({ text: errText(x, t), tone: 'error' })
     } finally {
       setBusy(false)
       invalidate(LIST)
@@ -224,7 +224,7 @@ function ServerRow({ s, editing, onEdit, onDone, usable, title }: { s: OutsideSe
     try {
       await api.post(`${LIST}/${s.id}/test`)
     } catch (x) {
-      toast({ text: said(t, x), tone: 'error' })
+      toast({ text: errText(x, t), tone: 'error' })
     } finally {
       setBusy(false)
       invalidate(LIST)
@@ -237,7 +237,7 @@ function ServerRow({ s, editing, onEdit, onDone, usable, title }: { s: OutsideSe
       invalidate(LIST)
       onDone()
     } catch (x) {
-      toast({ text: said(t, x), tone: 'error' })
+      toast({ text: errText(x, t), tone: 'error' })
     }
   }
   const on = s.tools.filter((x) => x.state === 'on').length

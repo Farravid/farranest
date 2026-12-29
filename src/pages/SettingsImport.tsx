@@ -8,6 +8,7 @@ import { useI18n, type Key, type T } from '../i18n'
 import { Link } from '../lib/router'
 import { useSession } from '../session'
 import { Block, Row, SectionHead } from './settingsKit'
+import { errText } from '../lib/errText'
 
 // Settings › Import: Uptime Kuma 2.x. The file is sent twice, once for the preview and once to apply,
 // so the server never keeps an upload between requests.
@@ -16,9 +17,9 @@ const PREVIEW = '/import/uptime-kuma/preview'
 const APPLY = '/import/uptime-kuma'
 const ERRORS = ['no_file', 'too_large', 'not_kuma', 'kuma_too_old']
 
-const errText = (err: unknown, t: T) => {
+const importErr = (err: unknown, t: T) => {
   if (err instanceof ApiError && ERRORS.includes(err.code)) return t(`import.error.${err.code}` as Key)
-  return err instanceof ApiError && err.message && err.message !== err.code ? err.message : t('error.generic.title')
+  return errText(err, t)
 }
 
 // Codes the UI doesn't know yet (a newer server) fall back to the raw code rather than a missing key.
@@ -56,7 +57,7 @@ export function ImportSection() {
     try {
       setReport(await send(PREVIEW, f))
     } catch (er) {
-      setErr(errText(er, t))
+      setErr(importErr(er, t))
     } finally {
       setBusy('')
     }
@@ -73,7 +74,7 @@ export function ImportSection() {
       invalidate('/settings')
       invalidate('/audit')
     } catch (er) {
-      setErr(errText(er, t))
+      setErr(importErr(er, t))
     } finally {
       setBusy('')
     }

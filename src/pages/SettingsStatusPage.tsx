@@ -1,6 +1,6 @@
 import { AlertTriangle, ArrowDown, ArrowUp, Trash2 } from 'lucide-react'
 import { useMemo, useState, type FormEvent } from 'react'
-import { api, ApiError } from '../api/client'
+import { api } from '../api/client'
 import { setQueryData, useQuery } from '../api/store'
 import type { Monitor, StatusPageItem, StatusPageSettings } from '../api/types'
 import { useFeedback } from '../components/feedback'
@@ -10,6 +10,7 @@ import { useSession } from '../session'
 import { MonitorPicker } from './MonitorEditor'
 import { monitorLabel } from './MonitorList'
 import { Block, FormSkeleton, SaveFoot, SectionHead, same } from './settingsKit'
+import { errText } from '../lib/errText'
 
 // Settings › Status page: which monitors the public page shows, and under which names.
 
@@ -71,7 +72,7 @@ export function StatusPageSection() {
       setD(null)
       toast({ text: t('settings.saved'), undo: { action: 'settings.statuspage', target: 'settings:statuspage' } })
     } catch (er) {
-      setErr(er instanceof ApiError && er.message && er.message !== er.code ? er.message : t('error.generic.title'))
+      setErr(errText(er, t))
     } finally {
       setBusy(false)
     }

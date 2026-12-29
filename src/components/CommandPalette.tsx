@@ -28,7 +28,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ApiError, api } from '../api/client'
+import { api } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
 import type { Container, Device, Machine, Monitor, PilotStatus, Service, UpdateItem } from '../api/types'
 import { useI18n } from '../i18n'
@@ -37,6 +37,7 @@ import { navigate } from '../lib/router'
 import { useSession } from '../session'
 import { useFeedback } from './feedback'
 import { openChat, useChatStatus } from '../lib/chat'
+import { errText } from '../lib/errText'
 import { deviceName } from '../pages/Network'
 import { StatusDot } from './ui'
 
@@ -214,7 +215,7 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
               invalidate('/pilot/')
               toast({ text: pilot.paused ? t('pilot.resumedToast') : t('pilot.pausedToast') })
             } catch (e) {
-              toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+              toast({ text: errText(e, t), tone: 'error' })
             }
           },
         })

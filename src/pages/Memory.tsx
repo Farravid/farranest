@@ -1,11 +1,12 @@
 import { AlertTriangle, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { api, ApiError } from '../api/client'
+import { api } from '../api/client'
 import { invalidate, useQuery } from '../api/store'
 import type { LearnedSkill, Monitor, Note } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, Field, Skeleton } from '../components/ui'
 import { useI18n, type T } from '../i18n'
+import { errText } from '../lib/errText'
 import { NOTE_MAX, noteDraft } from '../lib/noteDraft'
 import { Link } from '../lib/router'
 import { Block, SectionHead } from './settingsKit'
@@ -22,7 +23,6 @@ const parts = (n: Note, t: T): [string, string][] =>
 
 const words = (n: Note, t: T) => n.text || noteDraft([[t('memory.symptom'), n.symptom], ...parts(n, t)])
 
-const message = (x: unknown, t: T) => (x instanceof ApiError && x.message !== x.code ? x.message : t('error.generic.title'))
 
 /** Adds one of yours (no note) or puts your words in place of a note's. */
 function NoteForm({ note, onDone }: { note?: Note; onDone: () => void }) {
@@ -43,7 +43,7 @@ function NoteForm({ note, onDone }: { note?: Note; onDone: () => void }) {
       onDone()
       toast({ text: t('memory.saved') })
     } catch (x) {
-      setErr(message(x, t))
+      setErr(errText(x, t))
     } finally {
       setBusy(false)
     }
@@ -95,7 +95,7 @@ function NoteRow({ n, editing, onEdit, onDone }: { n: Note; editing: boolean; on
       invalidate('/notes')
       toast({ text: done })
     } catch (x) {
-      toast({ text: message(x, t), tone: 'error' })
+      toast({ text: errText(x, t), tone: 'error' })
     }
   }
   const remove = async () => {
@@ -175,7 +175,7 @@ function LearnedRow({ s }: { s: LearnedSkill }) {
       invalidate('/skills')
       toast({ text: t(approve ? 'memory.skillApproved' : 'memory.skillDismissed') })
     } catch (x) {
-      toast({ text: message(x, t), tone: 'error' })
+      toast({ text: errText(x, t), tone: 'error' })
     }
   }
   return (

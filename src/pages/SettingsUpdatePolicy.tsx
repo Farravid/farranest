@@ -1,6 +1,6 @@
 import { AlertTriangle, Plus, Trash2 } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { api, ApiError } from '../api/client'
+import { api } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
 import type { GitProvider, UpdateMode, UpdateSettings } from '../api/types'
 import { useFeedback } from '../components/feedback'
@@ -8,6 +8,7 @@ import { ErrorState, Field, Forbidden, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { useSession } from '../session'
 import { Block, FormSkeleton, SaveFoot, SectionHead, UnitInput, same } from './settingsKit'
+import { errText } from '../lib/errText'
 
 // Settings › Update policy.
 const DAYS = [1, 2, 3, 4, 5, 6, 7]
@@ -50,7 +51,7 @@ export function UpdatesSettingsSection() {
       invalidate('/outbound')
       toast({ text: t('settings.saved'), undo: { action: 'settings.updates', target: 'settings:updates' } })
     } catch (er) {
-      setErr(er instanceof ApiError && er.message !== er.code ? er.message : t('error.generic.title'))
+      setErr(errText(er, t))
     } finally {
       setBusy(false)
     }

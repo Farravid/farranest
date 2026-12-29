@@ -1,6 +1,6 @@
 import { ChevronRight, ExternalLink, History, Undo2 } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { ApiError, api } from '../api/client'
+import { api } from '../api/client'
 import { invalidate, onLiveEvent, useQuery } from '../api/store'
 import type { AgentSummary, AuditEntry, PilotAction, Run, Status, UpdateRun, UpdateRunState } from '../api/types'
 import { useFeedback } from '../components/feedback'
@@ -8,6 +8,7 @@ import { useDecisions } from '../components/Shell'
 import { EmptyState, ErrorState, PageHeader, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
 import { actorName } from '../lib/actor'
+import { errText } from '../lib/errText'
 import { cutAtLoadedEdge } from '../lib/feed'
 import { Link } from '../lib/router'
 import { PAGE, useFeed } from '../lib/useFeed'
@@ -141,7 +142,7 @@ function ActionDetail({ a, cols }: { a: PilotAction; cols: number }) {
       invalidate('/pilot')
       toast({ text: t('pilot.undoneToast', { title: a.title }) })
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(e, t), tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -248,7 +249,7 @@ export function ActivityPage() {
       await Promise.all([pilot, runs, updates, audit].filter((q) => q.more).map((q) => q.loadMore()))
       setLimit((l) => l + PAGE)
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(e, t), tone: 'error' })
     } finally {
       setLoading(false)
     }

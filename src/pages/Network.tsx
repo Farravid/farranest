@@ -1,11 +1,12 @@
 import { ArrowLeft, BellOff, Eye, Info, Network as NetworkIcon, RefreshCw, Search, Trash2, Wifi } from 'lucide-react'
 import { Fragment, useMemo, useState } from 'react'
-import { api, ApiError } from '../api/client'
+import { api } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
 import type { Device, DeviceTimeline, NetworkSettings, ScannerStatus } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
+import { errText } from '../lib/errText'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
 
@@ -97,7 +98,7 @@ export function NetworkPage({ query }: { query: URLSearchParams }) {
       await api.post('/network/scan')
       toast({ text: t('network.scanStarted') })
     } catch (err) {
-      toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(err, t), tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -270,7 +271,7 @@ export function DeviceDetail({ id }: { id: string }) {
       invalidate('/review')
       toast({ text: t('device.saved', { name: deviceName(next, t) }), undo: { action: 'device.update', target: `device:${d.mac}` } })
     } catch (err) {
-      toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(err, t), tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -288,7 +289,7 @@ export function DeviceDetail({ id }: { id: string }) {
       toast({ text: t('device.deleted', { name: deviceName(d, t) }) })
       navigate('/infrastructure/network')
     } catch (err) {
-      toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(err, t), tone: 'error' })
     }
   }
 

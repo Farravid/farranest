@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { AlertTriangle, ArrowLeft, ArrowRightLeft, Pencil, Play, ScrollText } from 'lucide-react'
-import { act, api, ApiError } from '../api/client'
+import { act, api } from '../api/client'
 import { useQuery } from '../api/store'
 import type { BackupGroup, BackupStore, BackupsView, Job, JobRun, Machine, MetricSeries, Status, TaskDef } from '../api/types'
 import { SeriesChart } from '../components/charts'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, PageHeader, Segmented, Skeleton, StatusDot } from '../components/ui'
 import { useI18n, type Fmt, type Key, type T } from '../i18n'
+import { errText } from '../lib/errText'
 import { Link, navigate, usePath } from '../lib/router'
 import { jobPath } from '../lib/routes'
 import { useReadOnly, useSession } from '../session'
@@ -571,7 +572,7 @@ export function JobDetailPage({ id }: { id: number }) {
       toast({ text: t('bk.runDone', { name: jobTitle(j) }) })
       q.reload()
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(e, t), tone: 'error' })
     }
   }
   const adopt = async () => {
@@ -580,7 +581,7 @@ export function JobDetailPage({ id }: { id: number }) {
       sessionStorage.setItem(ADOPT_KEY, JSON.stringify(prop))
       navigate('/automation/tasks/new?adopt=1')
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(e, t), tone: 'error' })
     }
   }
   const runs = j.runs
