@@ -82,7 +82,7 @@ func Summarize(g *homelab.Graph) Summary {
 			}
 		}
 	}
-	b := builder{lang: "en"}
+	b, children := builder{lang: "en"}, withDiagram(f)
 	for _, m := range f.Machines {
 		n := nodes[m.Node]
 		s := MachineSummary{Name: m.Name, IP: m.IP, OS: m.OS, Status: n.Status, Containers: len(m.Containers), Units: len(m.Units),
@@ -90,7 +90,7 @@ func Summarize(g *homelab.Graph) Summary {
 		if n.MachineID != nil {
 			s.ID = *n.MachineID
 		}
-		if s.Containers+s.Units > 0 {
+		if children[m.Slug] {
 			s.Diagram = MachineDiagram(m.Slug)
 		}
 		// The native services group is the last one groups adds; it is listed apart, untranslated here.

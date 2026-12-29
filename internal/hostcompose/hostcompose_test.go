@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/farravid/farranest/internal/gitops"
+	"strings"
 	"testing"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/gitops"
+	"github.com/farravid/farranest/internal/upd"
 )
 
 func agent(files map[string]string, refuse error) *Client {
@@ -86,5 +89,52 @@ func TestLocate(t *testing.T) {
 	off := agent(files, errors.New("this machine does not allow changing compose files (compose.roots empty in agent.yml)"))
 	if loc, err := off.Locate(ctx, 1, "nc", "/opt/appdata/nc", []string{"/opt/appdata/nc/compose.yml"}, "db", "postgres:18-alpine"); loc != nil || err != nil {
 		t.Fatalf("off: %+v %v", loc, err)
+	}
+}
+
+// The files given with --env-file reach docker compose, and only through an
+// agent that knows what to do with them.
+func TestEnvFiles(t *testing.T) {
+	ctx := context.Background()
+	loc := upd.HostLocation{MachineID: 1, Project: "app", WorkingDir: "/opt/app", Files: []string{"/opt/app/compose.yml"}, Service: "app"}
+	var ups []agentproto.ComposeUpArgs
+	var readErr error
+	knows := true
+	c := &Client{Knows: func(_ int64, f string) bool { return knows && f == agentproto.FeatureComposeEnv },
+		Call: func(_ context.Context, _ int64, name string, args any) (json.RawMessage, error) {
+			if a, ok := args.(agentproto.ComposeUpArgs); ok {
+				ups = append(ups, a)
+			}
+			return json.RawMessage("{}"), readErr
+		}}
+	got, err := c.EnvFiles(ctx, loc, []string{"prod.env", "/opt/shared/common.env"})
+	if err != nil || len(got) != 2 || got[0] != "/opt/app/prod.env" || got[1] != "/opt/shared/common.env" {
+		t.Fatalf("%v %v", got, err)
+	}
+	loc.EnvFiles = got
+	if err := c.Up(ctx, loc, "", ""); err != nil || len(ups) != 1 || len(ups[0].EnvFiles) != 2 {
+		t.Fatalf("%v %+v", err, ups)
+	}
+
+	knows = false
+	if _, err := c.EnvFiles(ctx, loc, got); !gitops.IsNeedsPerson(err) || !strings.Contains(err.Error(), "too old") {
+		t.Errorf("old agent: %v", err)
+	}
+	if err := c.Up(ctx, loc, "", ""); err == nil || len(ups) != 1 {
+		t.Errorf("an old agent would empty the variables: %v %+v", err, ups)
+	}
+	loc.EnvFiles = nil
+	if err := c.Up(ctx, loc, "", ""); err != nil {
+		t.Errorf("an app without --env-file needs nothing new: %v", err)
+	}
+
+	knows = true
+	readErr = &fleet.RemoteError{Msg: "/srv/prod.env is outside compose.roots"}
+	if _, err := c.EnvFiles(ctx, loc, []string{"/srv/prod.env"}); !gitops.IsNeedsPerson(err) || !strings.Contains(err.Error(), "outside compose.roots") {
+		t.Errorf("out of reach: %v", err)
+	}
+	readErr = fleet.ErrNotConnected
+	if _, err := c.EnvFiles(ctx, loc, []string{"/opt/app/prod.env"}); err == nil || gitops.IsNeedsPerson(err) {
+		t.Errorf("not connected is not a person's job: %v", err)
 	}
 }

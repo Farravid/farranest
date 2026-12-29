@@ -438,6 +438,13 @@ func (c *Compose) Up(ctx context.Context, args agentproto.ComposeUpArgs) (string
 	if len(args.Files) == 0 {
 		return "", errors.New("the compose files are missing")
 	}
+	for _, f := range args.EnvFiles {
+		real, err := c.resolve(f, false)
+		if err != nil {
+			return "", err
+		}
+		base = append(base, "--env-file", real)
+	}
 	for _, f := range args.Files {
 		real, err := c.resolve(f, false)
 		if err != nil {

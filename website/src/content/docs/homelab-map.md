@@ -71,6 +71,10 @@ The prompts are large. Small local models may fail to produce valid diagrams, an
 
 archify may still reject a diagram after the agent's two corrections. The others that passed are kept. The failed one stays as it was, or is not added if it is new (a new overview or machine diagram is drawn by the rules instead). The map says which diagram failed and why, the date of the version you see, and which apps or routes no diagram shows meanwhile. Links to a diagram that was not added are removed. The changes stay pending, so the next pass tries again.
 
+Without AI it works the same way: the diagrams archify accepts are kept, and the rejected one is tried again on its own, waiting 20 times what the attempt took, up to 6 hours.
+
+If you take the model away from the agent, the topic diagrams it drew stay, because the rules do not draw them. When something they show changes, the map says that they could not be redrawn and the date of the version you see.
+
 If no diagram passes, nothing changes: the diagrams in force stay and the map shows the error.
 
 ## When it redraws
@@ -80,6 +84,8 @@ The first map is drawn right away. After that, it depends on who draws:
 - **With AI, once a day** (how it comes): the changes of the day wait and the agent goes over the whole homelab in one pass at 06:00. You can choose another time, or *Right away*, on the page of the **Diagrams agent** in *Automation → Pilot*. See [When an agent works](../ai/#when-an-agent-works-and-how-much-it-reasons) for what happens if the hub was off or the model did not answer. The map says when the pending changes will be drawn.
 - **With AI, right away**: after a change has been stable for 10 minutes, the agent redraws only the diagrams that change affects, at most every 6 hours, counting the passes whose result was not kept. When the model gives no answer, the next try comes sooner the faster it failed: within minutes if nothing listens at its address, and up to 6 hours later if it failed after minutes of work.
 - **Without AI**: after a change has been stable for 10 minutes, the rules redraw the diagrams that change affects.
+
+If the homelab keeps changing, those 10 minutes start again with each change, for an hour at most.
 
 The hub checks the facts every minute. With no change, nothing is redrawn and the model is not called, except for the weekly analysis. A change in backups or tasks redraws only the topic diagrams that name a backup or task of that machine. Statuses and versions do not count as changes.
 

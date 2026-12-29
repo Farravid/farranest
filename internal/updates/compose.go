@@ -49,6 +49,13 @@ func (m *Manager) hostLocate(ctx context.Context, t Target) (*upd.HostLocation, 
 	l := t.Labels
 	loc, err := h.Locate(ctx, t.MachineID, l["com.docker.compose.project"], l["com.docker.compose.project.working_dir"],
 		splitFiles(l["com.docker.compose.project.config_files"]), l["com.docker.compose.service"], t.Image)
+	if envs := splitFiles(l["com.docker.compose.project.environment_file"]); err == nil && loc != nil && len(envs) > 0 {
+		if loc.EnvFiles, err = h.EnvFiles(ctx, *loc, envs); gitops.IsNeedsPerson(err) {
+			loc.Line = 0
+		} else if err != nil {
+			loc = nil // the agent didn't answer: nobody knows yet
+		}
+	}
 	if err != nil {
 		m.log().Debug("host compose: cannot be changed", "container", t.ID, "err", err)
 	}
@@ -77,6 +84,11 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 	loc, lerr := x.m.hostLocate(ctx, x.t)
 	if ctx.Err() != nil {
 		return false // Farranest is stopping: the next start decides
+	}
+	if gitops.IsNeedsPerson(lerr) {
+		x.step("compose", "failed", lerr.Error())
+		x.fail(ctx, fmt.Sprintf("Farranest cannot change this container's compose file (%s). Nothing was touched", lerr))
+		return false
 	}
 	if loc == nil || loc.Line == 0 {
 		x.step("compose", "failed", "The image: line was not found in the host's compose file")
@@ -324,7 +336,7 @@ func (m *Manager) readHostFixFiles(ctx context.Context, h upd.HostCompose, loc u
 		return nil, fmt.Errorf("could not read %s: %v", loc.Path, err)
 	}
 	files := []*fixFile{{Path: loc.Path, Kind: "compose", SHA: comp.SHA, Real: string(comp.Content)}}
-	for _, p := range envFiles(loc.Path, comp.Content, loc.Service) {
+	for _, p := range envFiles(loc.Path, comp.Content, loc.Service, loc.EnvFiles...) {
 		if f, err := h.ReadFile(ctx, loc.MachineID, p); err == nil && f != nil {
 			files = append(files, &fixFile{Path: p, Kind: "env", SHA: f.SHA, Real: string(f.Content)})
 		}

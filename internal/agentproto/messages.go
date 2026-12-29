@@ -149,6 +149,10 @@ const (
 	FeatureChecksOff = "checks.off"
 )
 
+// FeatureComposeEnv: compose.up takes EnvFiles. An older agent would ignore
+// them, silently, and create the app again with its variables empty.
+const FeatureComposeEnv = "compose.env"
+
 // CheckArgs is one check for checks.run. Its secrets travel in plain inside
 // the encrypted session.
 type CheckArgs struct {
@@ -686,13 +690,16 @@ type ComposeForgetArgs struct {
 }
 
 // ComposeUpArgs pulls one service's image and recreates only that service:
-// docker compose -p Project --project-directory WorkingDir -f Files…
+// docker compose -p Project --project-directory WorkingDir --env-file EnvFiles… -f Files…
 // pull Service, then up -d --no-deps Service.
 type ComposeUpArgs struct {
 	Project    string   `json:"project"`
 	WorkingDir string   `json:"workingDir"`
 	Files      []string `json:"files"`
-	Service    string   `json:"service"`
+	// EnvFiles: what the app was started with (--env-file). Only an agent with
+	// FeatureComposeEnv reads them.
+	EnvFiles []string `json:"envFiles,omitempty"`
+	Service  string   `json:"service"`
 	// Retag, when reverting an update that kept the tag: put To (name:tag)
 	// back on the previous image From (name@sha256:…) instead of pulling.
 	Retag *ComposeRetag `json:"retag,omitempty"`

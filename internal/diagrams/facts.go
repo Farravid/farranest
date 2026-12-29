@@ -181,7 +181,7 @@ func From(g *homelab.Graph) Facts {
 		case "machine":
 			m := &Machine{Name: clean(n.Label), IP: propS(n, "ip"), TailscaleIP: propS(n, "tailscaleIp"), Node: n.ID}
 			m.OS = clean(firstNonEmpty(propS(n, "osVersion"), propS(n, "os")))
-			m.Slug = uniqueSlug(slugify(m.Name), slugs)
+			m.Slug = unique(slugify(m.Name), slugs)
 			machines[n.ID] = m
 			order = append(order, n.ID)
 			if m.TailscaleIP != "" {
@@ -526,7 +526,8 @@ func slugify(s string) string {
 	return s
 }
 
-func uniqueSlug(s string, seen map[string]bool) string {
+// unique is s, or s with the first number after it that seen does not have yet.
+func unique(s string, seen map[string]bool) string {
 	out := s
 	for i := 2; seen[out]; i++ {
 		out = fmt.Sprintf("%s-%d", s, i)
