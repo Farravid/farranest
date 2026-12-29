@@ -15,7 +15,7 @@ import { errText } from '../lib/errText'
 import { Link, navigate } from '../lib/router'
 import { REVIEW_KEYS } from '../lib/eventKeys'
 import { removedLink } from '../lib/ignored'
-import { approvalBody, type CardProof } from '../lib/reviewApproval'
+import { approvalBody, stillWaits, type CardProof } from '../lib/reviewApproval'
 import { jobPath } from '../lib/routes'
 import { useSavePilot } from '../lib/savePilot'
 import { useSession } from '../session'
@@ -359,7 +359,7 @@ export function WaitingForYou({ focus }: { focus?: number }) {
         setReread((n) => n + 1)
         const changed = (e as ApiError).code === 'machine_changed'
         if (changed) invalidate('/machines')
-        toast(changed ? { text: t('machines.changed', { name: r.title }), tone: 'error' } : { text: r.resource === 'pilot' ? (e as ApiError).message : t('review.alreadyDecided', { name: r.title }) })
+        toast(changed ? { text: t('machines.changed', { name: r.title }), tone: 'error' } : { text: stillWaits(r, e as ApiError) ?? t('review.alreadyDecided', { name: r.title }) })
       } else toast({ text: r.resource === 'pilot' ? errText(e, t) : t('error.generic.title'), tone: 'error' })
     } finally {
       setBusy(false)

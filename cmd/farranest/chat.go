@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -16,7 +17,9 @@ import (
 	"github.com/farravid/farranest/internal/demo"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/notify"
+	"github.com/farravid/farranest/internal/outbound"
 	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/pilot"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 )
@@ -55,11 +58,18 @@ func newChat(ctx context.Context, d deps) (*chat.Service, func(context.Context))
 	// A local AI server found on the network is written down but stays off:
 	// chat, update assessments, the map and the pilot would send it logs and
 	// metrics, so a person approves it in the review (keys can't approve).
-	d.rev.HandleApprove("ai.auto", func(ctx context.Context, _ json.RawMessage) error {
+	found := func(a settings.AI, data json.RawMessage) bool {
+		var c settings.AIConn
+		json.Unmarshal(data, &c)
+		now, ok := a.Conn(a.Default)
+		return ok && a.Source == "auto" && now.BaseURL == c.BaseURL && now.Model == c.Model
+	}
+	d.rev.HandleApprove("ai.auto", func(ctx context.Context, data json.RawMessage) error {
 		_, err := set.Update(ctx, func(a *settings.All) error {
-			if a.AI.Source == "auto" {
-				a.AI.Enabled = true
+			if !found(a.AI, data) {
+				return pilot.NotNow{Msg: "This card no longer matches the AI connection you have. Reject it, which deletes nothing, and turn the AI on in Settings → AI"}
 			}
+			a.AI.Enabled = true
 			return nil
 		})
 		if err == nil {
@@ -67,10 +77,10 @@ func newChat(ctx context.Context, d deps) (*chat.Service, func(context.Context))
 		}
 		return err
 	})
-	d.rev.HandleReject("ai.auto", func(ctx context.Context, _ json.RawMessage) error {
+	d.rev.HandleReject("ai.auto", func(ctx context.Context, data json.RawMessage) error {
 		review.Ignore(ctx, d.st.DB, "ai", "auto")
 		_, err := set.Update(ctx, func(a *settings.All) error {
-			if a.AI.Source == "auto" {
+			if found(a.AI, data) && len(a.AI.Conns) == 1 {
 				a.AI = settings.AI{Conns: []settings.AIConn{}}
 			}
 			return nil
@@ -83,8 +93,11 @@ func newChat(ctx context.Context, d deps) (*chat.Service, func(context.Context))
 		Configured: func() bool { a := set.Get().AI; return a.Enabled || len(a.Conns) > 0 },
 		Declined:   func(ctx context.Context) bool { return review.Ignored(ctx, d.st.DB, "ai", "auto") },
 		Apply: func(ctx context.Context, c chat.Candidate, model string) error {
+			conn := settings.AIConn{ID: "c1", Name: "Local", Provider: "openai", BaseURL: c.Base + "/v1", Model: model}
 			_, err := set.Update(ctx, func(a *settings.All) error {
-				conn := settings.AIConn{ID: "c1", Name: "Local", Provider: "openai", BaseURL: c.Base + "/v1", Model: model}
+				if a.AI.Enabled || len(a.AI.Conns) > 0 {
+					return errors.New("the AI was set up meanwhile")
+				}
 				a.AI = settings.AI{Default: conn.ID, Conns: []settings.AIConn{conn}, Source: "auto", AutoFrom: c.Label}
 				return nil
 			})
@@ -94,7 +107,7 @@ func newChat(ctx context.Context, d deps) (*chat.Service, func(context.Context))
 			d.audit.Record(ctx, "system", "settings.ai", "settings:ai", fmt.Sprintf("AI: found %s (%s); off until you approve it", c.Label, model), nil)
 			d.rev.NeedsApproval(ctx, "ai", "auto", fmt.Sprintf("Use %s as the AI?", c.Label),
 				fmt.Sprintf("Farranest found %s (%s, model %s). If you approve it, Farranest will send it data from your homelab (logs, metrics, service names) for the chat, the updates and the map. Until then it is not used.", c.Label, c.Base, model),
-				review.NewAction("ai.auto", nil))
+				review.NewAction("ai.auto", conn))
 			return nil
 		},
 		Log: d.log,
@@ -162,6 +175,10 @@ func aiCandidates(ctx context.Context, d deps) []chat.Candidate {
 			kind, _, ok := chat.Kind(s.Name + " " + s.URL)
 			u, perr := url.Parse(s.URL)
 			if !ok || perr != nil || u.Host == "" {
+				continue
+			}
+			// The probe does not go through the gate that keeps airgap mode.
+			if d.out.Airgap() && !outbound.IsLocal(u.Hostname()) {
 				continue
 			}
 			add(u.Scheme+"://"+u.Host, fmt.Sprintf("%s running on %s", kind, u.Hostname()))

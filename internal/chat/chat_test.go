@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -936,6 +938,39 @@ func TestHistoryShortensEarlierResults(t *testing.T) {
 	if len([]rune(old)) > 900 || !strings.Contains(old, "cut") ||
 		!strings.HasPrefix(old, `<<<untrusted_data origin="container_logs">>>`) || !strings.HasSuffix(old, "<<<end>>>") {
 		t.Fatalf("earlier result: %d runes %q…", len([]rune(old)), old[:80])
+	}
+}
+
+// Ollama and the rest have no /api/stats: every open chat would send them the key
+// every few seconds for nothing.
+func TestStatsAsksOnceAServerWithoutThem(t *testing.T) {
+	code, asked := http.StatusNotFound, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked++
+		w.WriteHeader(code)
+	}))
+	defer srv.Close()
+	r := &StatsReader{Client: srv.Client()}
+	get := func(base, key string) int {
+		before := asked
+		r.at = time.Now().Add(-5 * time.Second) // past the seconds an answer is kept
+		r.Get(context.Background(), base, key)
+		return asked - before
+	}
+	if get(srv.URL+"/v1", "k") != 1 || get(srv.URL+"/v1", "k") != 0 {
+		t.Error("asked again after a 404")
+	}
+	if get(srv.URL+"/v1", "k2") != 1 || get(srv.URL+"/other/v1", "k2") != 1 {
+		t.Error("not asked after the connection changed")
+	}
+	r.at = time.Now().Add(-time.Hour) // the 404 was of a proxy
+	before := asked
+	if r.Get(context.Background(), srv.URL+"/other/v1", "k2"); asked != before+1 {
+		t.Error("an hour after a 404, not asked again")
+	}
+	code = http.StatusServiceUnavailable // starting up
+	if get(srv.URL+"/v1", "k") != 1 || get(srv.URL+"/v1", "k") != 1 {
+		t.Error("not asked again after another error")
 	}
 }
 

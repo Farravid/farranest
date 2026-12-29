@@ -13,13 +13,15 @@ Add connections under *Settings → AI*. Each has a name, and the default one is
 | **Anthropic (API)** | Model and your API key | Leave the base URL empty to use Anthropic's API. The key is stored encrypted. |
 | **Claude Code** | The `claude` binary on the server and a token | Uses your Claude subscription. See below. |
 
+If your server asks for a user and a password, write them in the base URL, as in `http://sam:password@ai.example.com/v1`. Farranest never shows that password again: `‹hidden›` appears in its place. If you save the connection with `‹hidden›` there, it keeps the saved password, but only for the same server. If you change the server, write the password again. A user without a password, as in `http://token@ai.example.com/v1`, may be a token, so it is hidden in the same way.
+
 The model must support tool calling (Qwen, Llama 3.1 or later, Mistral and similar). With Ollama, raise `num_ctx` to 8192 or more so tools and logs fit.
 
 Models that reason before they answer work too, if the server sends the reasoning apart from the answer. Farranest leaves them 4,000 tokens to reason on top of the limit of each answer. A server that refuses such a large limit gets the smaller one.
 
 How much each agent reasons is on its page (see [When an agent works and how much it reasons](../ai-agents/#when-an-agent-works-and-how-much-it-reasons)). Farranest sends the level as `reasoning_effort` to an OpenAI-compatible server and as `output_config.effort` to Anthropic, where *A lot* also turns on adaptive thinking, because some models do not reason without it. A server that refuses one of these fields, or the temperature, is asked again without it.
 
-If you have not set one up and Farranest finds Ollama or llama.cpp on your network, it saves the connection but leaves it **off** and asks you under *Overview › Waiting for you*. Until a person with a session approves it, it receives nothing. API keys and the autopilot cannot approve it.
+If you have not set one up and Farranest finds Ollama or llama.cpp on your network, it saves the connection but leaves it **off** and asks you under *Overview › Waiting for you*. Until a person with a session approves it, it receives nothing. API keys and the autopilot cannot approve it. If you reject it or delete that connection, Farranest does not ask again.
 
 ## Claude Code: bring your own binary
 

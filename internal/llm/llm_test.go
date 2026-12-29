@@ -351,3 +351,18 @@ func TestStreamCutWithoutEndIsAnError(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestAnErrorHidesTheKeyItRepeats(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprintf(w, "Incorrect API key provided: %s%s", strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "), r.Header.Get("X-Api-Key"))
+	}))
+	defer srv.Close()
+	for _, provider := range []string{OpenAI, Anthropic} {
+		p := mustNew(t, Conn{Provider: provider, BaseURL: srv.URL + "/v1", Model: "m", Key: "made-up-0123456789"})
+		_, err := p.Stream(context.Background(), Request{Messages: []Msg{{Role: "user", Text: "hi"}}}, func(string) {})
+		if err == nil || !strings.HasSuffix(err.Error(), "provided: ‹hidden›") {
+			t.Errorf("%s: %v", provider, err)
+		}
+	}
+}

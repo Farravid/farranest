@@ -11,14 +11,18 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	neturl "net/url"
 	"slices"
 	"strings"
 	"sync/atomic"
+
+	"github.com/farravid/farranest/internal/redact"
 )
 
 // ToolCall is one tool the model asked for.
@@ -332,29 +336,44 @@ func postStream(ctx context.Context, c *http.Client, url string, headers map[str
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
+	user := req.URL.User // of the address, which may be a token
 	resp, err := c.Do(req)
 	if err != nil {
+		var failed *neturl.Error
+		if user != nil && errors.As(err, &failed) { // Go hides only the password
+			failed.URL = strings.Replace(failed.URL, user.String()+"@", redact.Masked+"@", 1)
+		}
 		return nil, err
 	}
 	if resp.StatusCode >= 300 {
 		defer resp.Body.Close()
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
-		snippet := strings.TrimSpace(string(raw))
-		if len(snippet) > 300 {
-			snippet = snippet[:300]
+		body := strings.TrimSpace(string(raw))
+		shown := body
+		keys := []string{strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "), req.Header.Get("X-Api-Key")}
+		if user != nil {
+			password, _ := user.Password()
+			keys = append(keys, base64.StdEncoding.EncodeToString([]byte(user.Username()+":"+password)))
 		}
-		return nil, &httpError{resp.StatusCode, snippet}
+		// Some repeat the key they refuse, and this goes to the page and the log.
+		for _, key := range keys {
+			if len(key) >= 4 { // a local server takes any, as «x»
+				shown = strings.ReplaceAll(shown, key, redact.Masked)
+			}
+		}
+		return nil, &httpError{resp.StatusCode, body[:min(len(body), 300)], shown[:min(len(shown), 300)]}
 	}
 	return resp, nil
 }
 
 type httpError struct {
 	status int
-	body   string
+	body   string // as it came: what it refuses is read here
+	shown  string // without the key
 }
 
 func (e *httpError) Error() string {
-	return fmt.Sprintf("The AI answered HTTP %d: %s", e.status, e.body)
+	return fmt.Sprintf("The AI answered HTTP %d: %s", e.status, e.shown)
 }
 
 // imageRefusal turns a server's refusal of the request's images into

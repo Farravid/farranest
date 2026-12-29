@@ -57,6 +57,9 @@ var (
 	longFlag = rule{
 		re: regexp.MustCompile(`(?i)((?:^|[\s"'\[,])--?[A-Za-z0-9_-]*(?:pass|pwd|token|secret|key|auth|credential)[A-Za-z0-9_-]*)(=|` + nextArg + `)`),
 		name: func(s string, m []int) (ending, bool) {
+			if strings.HasSuffix(strings.ToLower(s[m[2]:m[3]]), "-stdin") {
+				return atSpace, false
+			}
 			return atSpace, s[m[4]:m[5]] == "=" || m[1] == len(s) || s[m[1]] != '-' // the flag took no value
 		},
 		keep: func(name, _, v string) bool { return state.MatchString(v) || plain(name, v) },
@@ -80,10 +83,20 @@ var (
 		re: regexp.MustCompile(`(?i)(identified(?:\s+with\s+\S+)?\s+(?:by|as)(?:\s+password)?|\bpassword)([ \t]+)`),
 		name: func(s string, m []int) (ending, bool) {
 			q := strings.TrimLeft(s[m[1]:min(m[1]+8, len(s))], `\`)
-			return atSpace, q != "" && (q[0] == '\'' || q[0] == '"')
+			if q == "" || q[0] != '\'' && q[0] != '"' {
+				return atSpace, false
+			}
+			p := shellAt(s, m[1])
+			// Anywhere else, as in SQL, the $ is part of the password.
+			if w, ok := p.word(); ok && s[w.from] == '"' && strings.Contains(s[w.from:w.to], "$") && adminBefore.MatchString(s[max(0, m[0]-near):m[0]]) {
+				_, ok = literal(s, w) // password "$NEW", in a command
+				return atSpace, ok
+			}
+			return atSpace, true
 		},
 	}
-	goMySQL = regexp.MustCompile(`([A-Za-z0-9_.-]+:)\S+@((?:tcp[46]?|unix)\()`)
+	adminBefore = regexp.MustCompile(`\b(?:(?:mysqladmin|mariadb-admin)\b[^\n;|&]*|reset-admin-)$`)
+	goMySQL     = regexp.MustCompile(`([A-Za-z0-9_.-]+:)\S+@((?:tcp[46]?|unix)\()`)
 
 	// Authorization and Cookie take the rest of the line, or of the text in
 	// quotes they are in; also as nginx, Apache or Caddy set them.
@@ -260,6 +273,9 @@ func Text(s string) string {
 	}
 	if has("passwd") {
 		s = hideStdin(s)
+	}
+	if has("passw", "useradd", "usermod", "pihole", "sudo", "cryptsetup", "-stdin", " login") {
+		s = hideArguments(s)
 	}
 	return s
 }

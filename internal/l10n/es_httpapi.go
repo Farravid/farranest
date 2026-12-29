@@ -332,6 +332,7 @@ func init() {
 		"Your proxy does not send this secret yet: set it there and reload it before saving it here": "Tu proxy todavía no envía este secreto: ponlo allí y recárgalo antes de guardarlo aquí",
 		"You cannot delete your own account": "No puedes borrar tu propia cuenta",
 		"You changed the address of %s: enter %s again (Farranest does not send the saved one to another server)":                "Has cambiado la dirección de %s: vuelve a escribir %s (Farranest no envía el guardado a otro servidor)",
+		"Enter the password of the connection's address again (Farranest does not send the saved one to another server)":         "Vuelve a escribir la contraseña de la dirección de la conexión (Farranest no envía la guardada a otro servidor)",
 		"You changed the connection's server or provider: enter its key again (Farranest does not send the saved one elsewhere)": "Has cambiado el servidor o el proveedor de la conexión: vuelve a escribir su clave (Farranest no envía la guardada a otro sitio)",
 		"agent “%s”: %s":                                        "agente «%s»: %s",
 		"autonomy “%s” (pilot policy of %s)":                    "autonomía «%s» (política del piloto de %s)",

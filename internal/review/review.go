@@ -180,6 +180,16 @@ func (s *Store) Get(ctx context.Context, id int64) (Item, *Action, error) {
 	return it, a, nil
 }
 
+// Last is the newest item about a resource, open or closed; sql.ErrNoRows if
+// there was none.
+func (s *Store) Last(ctx context.Context, resource, resourceID string) (Item, *Action, error) {
+	var id int64
+	if err := s.DB.QueryRowContext(ctx, `SELECT id FROM review_items WHERE resource=? AND resource_id=? ORDER BY id DESC LIMIT 1`, resource, resourceID).Scan(&id); err != nil {
+		return Item{}, nil, err
+	}
+	return s.Get(ctx, id)
+}
+
 // AlreadyDecided is what a handler returns when the thing was decided
 // elsewhere meanwhile (By, as State): the item closes with that decision, not
 // this one, and Decide answers ErrDecided.

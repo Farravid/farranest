@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -40,11 +41,9 @@ func House(ctx context.Context, d caller.Doer, c caller.Caller, page string, now
 	if page != "" {
 		fmt.Fprintf(&b, "Open page: %s\n", clip(page, 120))
 		if api := resource(page); api != "" {
-			var r struct{ Name, Hostname, State, Status string }
+			var r struct{ Name, Title, Hostname, State, Status string }
 			if get(api, &r) {
-				if r.Name == "" {
-					r.Name = r.Hostname
-				}
+				r.Name = cmp.Or(r.Name, r.Title, r.Hostname)
 				if r.State == "" {
 					r.State = r.Status
 				}
@@ -115,6 +114,10 @@ func House(ctx context.Context, d caller.Doer, c caller.Caller, page string, now
 }
 
 func resource(page string) string {
+	// This number is the task's, not the one of the job that runs it.
+	if strings.HasPrefix(page, "/automation/tasks/") && strings.HasSuffix(page, "/edit") {
+		return ""
+	}
 	page = strings.TrimSuffix(strings.TrimSuffix(page, "/edit"), "/update")
 	for _, p := range pageAPI {
 		if id, ok := strings.CutPrefix(page, p.page); ok && id != "" && !strings.Contains(id, "/") {

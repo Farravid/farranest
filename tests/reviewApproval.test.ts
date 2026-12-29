@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { approvalBody } from '../src/lib/reviewApproval.ts'
+import { approvalBody, stillWaits } from '../src/lib/reviewApproval.ts'
 
 const card = { sha256: 'ab', seen: 's1', shown: 'id' }
 
@@ -17,6 +17,11 @@ test('a command without its card has nothing to approve', () => {
 
 test('the rest is approved as always', () => {
   assert.deepEqual(approvalBody({}), {})
+})
+
+test('a card that cannot be approved says why, and not that someone decided it', () => {
+  assert.equal(stillWaits({ resource: 'ai' }, { code: 'not_now', message: 'Reject it' }), 'Reject it')
+  assert.equal(stillWaits({ resource: 'machine' }, { code: 'already_decided', message: 'x' }), undefined)
 })
 
 // With a second list to tell the commands, a late or failed one showed them as
