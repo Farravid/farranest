@@ -123,8 +123,9 @@ func (s *Service) Start(ctx context.Context) error {
 	})
 	s.mu.Lock()
 	s.status.loadLast(ctx, s.DB)
+	last := s.status.Subnets
 	s.mu.Unlock()
-	return nil
+	return s.seedSubnets(ctx, last)
 }
 
 // --- kv helpers ---
@@ -147,12 +148,15 @@ const (
 	kvSeq      = "network_scan_seq"
 	kvBaseline = "network_baseline_done"
 	kvLast     = "network_last_scan"
+	kvSubnets  = "network_known_subnets" // see sweptSubnets
 )
 
 // --- ingest ---
 
 // Ingest stores one complete sweep. The first one after install sets the
-// baseline (everything known); after that a new MAC is unknown and alerts once.
+// baseline (everything known), and so does the first good one of a subnet added
+// later, for the devices found there; after that a new MAC is unknown and
+// alerts once.
 func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 	s.ingestMu.Lock()
 	defer s.ingestMu.Unlock()
@@ -168,6 +172,8 @@ func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 	baseline := !baselineDone && len(res.Devices) > 0
 
 	cfg := s.Settings.Get().Network
+	subnets := s.sweptSubnets(ctx, cfg, res, baselineDone)
+	found := map[netip.Prefix]int{}
 	var fresh []Device
 	for _, d := range res.Devices {
 		mac := normMAC(d.MAC)
@@ -181,13 +187,16 @@ func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 			known, notes := 0, ""
 			if baseline {
 				known, notes = 1, "present when Farranest was installed"
+			} else if p, ok := subnets.added(d.IP); ok {
+				known, notes = 1, "present when its subnet was added"
+				found[p]++
 			}
 			if _, err := s.DB.ExecContext(ctx, `INSERT INTO devices(mac,ip,vendor,random,mdns,netbios,dns,notes,known,first_seen,last_seen,last_scan,rtt_ms,via)
 				VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, mac, d.IP, d.Vendor, d.Random, d.Names.MDNS, d.Names.NetBIOS, d.Names.DNS, notes, known,
 				now.UnixMilli(), now.UnixMilli(), seq, d.RTTMs, string(via)); err != nil {
 				return err
 			}
-			if !baseline {
+			if known == 0 {
 				if v, ok := s.Device(ctx, mac); ok {
 					fresh = append(fresh, v)
 				}
@@ -216,6 +225,14 @@ func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 		s.Review.Added(ctx, "device", "baseline", fmt.Sprintf("%d devices on your network", len(res.Devices)),
 			"First network sweep: everything found is marked as known. From now on, a new device alerts once.", nil)
 		s.Audit.Record(ctx, "system", "network.baseline", "network", fmt.Sprintf("Network baseline: %d known devices", len(res.Devices)), nil)
+	}
+	if subnets.known != nil {
+		if err := kvPut(ctx, s.DB, kvSubnets, subnets.known); err != nil {
+			return err
+		}
+	}
+	if len(found) > 0 {
+		s.subnetsAdded(ctx, found, cfg)
 	}
 	for _, d := range fresh {
 		s.unknownAppeared(ctx, d, cfg)

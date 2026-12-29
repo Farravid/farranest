@@ -33,6 +33,17 @@ devices are known. Every later new device is unknown: one notice (once per MAC;
 low priority for random MACs) and an "Is it yours?" approval item; approving
 marks it known. `muted` silences a device.
 
+A **subnet added later** gets the same treatment (`subnets.go`): its first sweep
+without an error that finds a device there marks the devices it had not seen as
+known and sends one `subnet_added` notice with their number, plus an entry in
+the review summary. A device that was already unknown stays unknown, and one
+inside a subnet that was already swept alerts as usual. The subnets swept so
+far are in `kv` (`network_known_subnets`). One that leaves the settings leaves
+the list, so putting it back makes it new again; when the scanner sweeps its own
+networks (no subnets in the settings), one that disappears for a while stays. An
+installation from before the list existed starts with what it had configured
+and swept.
+
 **Presence** (`presence.go`), after each sweep that found at least one device:
 a device that missed the last two sweeps gets `away_since` (its last
 sighting) and an `away` row in `device_events`; one seen again gets a `back`
