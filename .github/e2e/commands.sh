@@ -1,6 +1,6 @@
 #!/bin/sh
 # Commands a person approves: off after a new install and after updating an old
-# one, and with the permission the install page documents, not without an
+# one, and with the permission the add-machines page documents, not without an
 # approval, nor one an agent left proposed without a person's. Env from
 # install.sh: HUB, API, JAR, CSRF, E2E_WORK, PINS.
 set -eu
@@ -41,10 +41,10 @@ if sudo grep -q commands "$YML"; then
 fi
 echo "ok: updating leaves agent.yml as it was"
 
-page="#### Running commands you approve"
-doc install "$page" 1 | sudo tee -a "$YML" >/dev/null
+page="## Running commands you approve"
+doc add-machines "$page" 1 | sudo tee -a "$YML" >/dev/null
 since=$(date +%s)
-doc install "$page" 2 >"$E2E_WORK/allow-commands.sh"
+doc add-machines "$page" 2 >"$E2E_WORK/allow-commands.sh"
 sh -eu "$E2E_WORK/allow-commands.sh"
 connected_since "$since" "allowed to run commands"
 until_ok "the machine says that it runs commands" state_is ready

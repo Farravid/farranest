@@ -112,7 +112,7 @@ try {
     else { $base = "https://github.com/$repo/releases/download/v" + $Version.TrimStart('v') }
     Download "$base/$file" $new
     Download "$base/checksums.txt" $sums
-    # checksums.txt is signed with cosign (keyless); README explains how to verify it.
+    # checksums.txt is signed with cosign (keyless); the docs explain how to verify it (add-machines).
     $line = @(Get-Content -LiteralPath $sums | Where-Object { $_ -match ('^[0-9a-f]{64}  ' + [regex]::Escape($file) + '$') })
     if ($line.Count -ne 1 -or (Get-FileHash -Algorithm SHA256 -LiteralPath $new).Hash -ne $line[0].Substring(0, 64)) {
       Fail "SHA-256 of $file does not match checksums.txt; nothing was installed"

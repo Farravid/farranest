@@ -31,6 +31,8 @@ curl -s -H "Authorization: Bearer $FARRANEST_KEY" \
 
 The whole API is described at `/api/v1/openapi.json` (OpenAPI 3.1, no login). Each operation lists its required permission (`x-farranest-scopes`), whether it is destructive and whether it counts as a fix attempt. A test fails if a route is not documented.
 
+<span id="mcp"></span>
+
 ## MCP server
 
 Farranest is an MCP server (streamable HTTP) at `/api/v1/mcp`, with the same Bearer key:
@@ -54,7 +56,7 @@ claude mcp add --transport http farranest https://farranest.example.com/api/v1/m
 
 In n8n, use the *MCP Client Tool* node with "HTTP Streamable", that URL and the `Authorization` header.
 
-Each key sees only the tools its permissions allow. A `read` key never sees a tool that changes anything. Your MCP client lists the ones its key can see; *Settings → API & MCP* has the MCP and OpenAPI addresses.
+Each key sees only the tools its permissions allow. [MCP tools](../mcp-tools/) lists them all with the permission each one needs. A `read` key never sees a tool that changes anything. Your MCP client lists the ones its key can see; *Settings → API & MCP* has the MCP and OpenAPI addresses.
 
 To find out why something fails, start with `diagnose`. It takes one monitor, container, machine or incident and answers in one call: its state and since when, the log of the moment it broke (not the latest lines), what changed just before, what it depends on and how that is (`dependsOn`; the containers that only share its compose project are in `sameProject`), what else failed at the same time, and what was already tried. Each line has its time and where it comes from. `abnormal` holds what points at the cause; `unread` says what it could not read and why. An empty `abnormal` means that it saw nothing wrong: with something in `unread`, that is not the same as healthy. When the app works, `errorsLast24h` has the errors and warnings of its log in the last 24 hours, grouped by message, with how many times each one appeared, the first and the last. It has five messages at most and counts the others. They are for you to know, not the cause of a failure. If the log is too long to read the whole day, it says so. The answer has at most 6,000 characters: it drops what is healthy first and counts the lines it left out in `omitted`. It waits 10 seconds at most for each read and 25 for all of them, so a machine that does not answer does not hold it up. Each key can have two in progress; the next ones wait. A key without the `logs` permission gets the same answer without the logs, the inside of the containers and the dates of their files; it does get the space of the disks and the failed systemd units. In the API it is `GET /api/v1/diagnose`, with one of `monitor`, `container`, `machine` or `incident`.
 

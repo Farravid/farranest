@@ -126,16 +126,16 @@ agent_reads_docker() {
   wait_agent "reading Docker"
 }
 
-# allow_edit: the install page's steps to let the agent change the apps under
+# allow_edit: the add-machines page's steps to let the agent change the apps under
 # /opt/appdata.
 allow_edit() {
-  page="#### Changing the apps' files"
+  page="## Changing the apps' files"
   sudo usermod -aG docker farranest-agent
   sudo mkdir -p /etc/systemd/system/farranest-agent.service.d
-  doc install "$page" 1 | sudo tee /etc/systemd/system/farranest-agent.service.d/override.conf >/dev/null
+  doc add-machines "$page" 1 | sudo tee /etc/systemd/system/farranest-agent.service.d/override.conf >/dev/null
   # The page says to change the section that install.sh writes; two would not load.
   sudo sed -i '/^allow:/,/^  commands:/d' /etc/farranest/agent.yml
-  doc install "$page" 2 | sudo tee -a /etc/farranest/agent.yml >/dev/null
+  doc add-machines "$page" 2 | sudo tee -a /etc/farranest/agent.yml >/dev/null
   sudo systemctl daemon-reload
   wait_agent "allowed to change apps"
 }

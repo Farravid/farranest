@@ -22,6 +22,22 @@ Monitors can also come from a YAML file kept in git: see [Configuration as code]
 | Domain expiry | Days left on a domain's registration. |
 | Push signal | A job calls Farranest on time. See [Watch a cron job or a backup](../configuration/#watch-a-cron-job-or-a-backup). |
 
+### Monitors Farranest creates
+
+Some monitors come from what an agent, Docker or Proxmox reports. Farranest creates them, and *New monitor* does not offer them:
+
+| Monitor | What it checks |
+|---|---|
+| Machine | The machine's agent is connected. |
+| Threshold | A reading, such as CPU or disk, is over its limit. See [Thresholds](../configuration/#thresholds). |
+| Disk (SMART) | What the disk says about its own health. The agent needs [`--smart`](../add-machines/). |
+| systemd units | No unit of the machine has failed. |
+| Backup or system update | The last run went well and the next one is not late. See [Backups](../backups/). |
+| Proxmox | The Proxmox VE API answers, and the guests and storage you watch are well. See [Proxmox](../proxmox/). |
+| Docker proxy permissions | The Docker socket proxies allow only what Farranest needs. |
+
+If the server itself loses its network, every monitor would fail at once. To avoid an alert for each, write an address that always answers, such as your router's DNS (`192.0.2.1:53`), in *Settings → Alerts → Own-network check target*. When Farranest cannot reach it, it takes the problem as its own.
+
 ## HTTP requests
 
 By default an HTTP monitor sends a plain `GET`. In the monitor's *Request* section you can change:
@@ -39,7 +55,7 @@ If `FARRANEST_SECRET_KEY` changes without the old key in `FARRANEST_SECRET_KEY_P
 
 ## Check from another machine
 
-Farranest makes the checks itself by default. An HTTP, TCP, Ping or DNS monitor can instead be checked from a machine with [the agent](../install/#add-machines-with-the-agent): choose it in *Check from*. Use it for what Farranest cannot reach, such as a port that listens only on `127.0.0.1`, a separate network or a machine in another house. The address is then the one that machine would use, so `http://127.0.0.1:8080` is its own port 8080.
+Farranest makes the checks itself by default. An HTTP, TCP, Ping or DNS monitor can instead be checked from a machine with [the agent](../add-machines/): choose it in *Check from*. Use it for what Farranest cannot reach, such as a port that listens only on `127.0.0.1`, a separate network or a machine in another house. The address is then the one that machine would use, so `http://127.0.0.1:8080` is its own port 8080.
 
 The machine has to allow it. Set `checks.enabled: true` in its `/etc/farranest/agent.yml` and restart the agent, or install the agent with `--checks`. It is off by default because whoever controls Farranest could use it to send requests of their choice to that machine's loopback and networks. *Check from* lists the machines that can check and says what is missing on the others: the permission, a newer agent or the connection.
 

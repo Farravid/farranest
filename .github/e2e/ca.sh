@@ -1,10 +1,10 @@
 #!/bin/sh
 # Creates a CA of its own in ./my-ca.crt and a certificate for the example.com
 # names in $E2E_WORK/certs, and makes the runner and Farranest trust the CA
-# with the commands of install.md.
+# with the commands of reverse-proxy.md.
 set -eu
 . .github/e2e/lib.sh
-h='### Certificates from your own CA'
+h='## Certificates from your own CA'
 certs=$E2E_WORK/certs
 mkdir -p "$certs"
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj "/CN=E2E CA" \
@@ -20,9 +20,9 @@ openssl x509 -req -in "$E2E_WORK/tls.csr" -CA my-ca.crt -CAkey "$E2E_WORK/ca.key
 chmod a+rx "$certs"
 chmod a+r my-ca.crt "$certs"/*
 
-doc install "$h" 2 >"$E2E_WORK/trust.sh"
+doc reverse-proxy "$h" 2 >"$E2E_WORK/trust.sh"
 sh -e "$E2E_WORK/trust.sh"
 {
   printf 'services:\n  farranest:\n'
-  doc install "$h" 1
+  doc reverse-proxy "$h" 1
 } >"$E2E_WORK/compose.d/20-ca.yml"

@@ -5,7 +5,7 @@ description: Run bash scripts on your machines on a schedule, as systemd timers.
 
 Farranest runs bash scripts on your machines and shows when each one ran and how it ended. It writes a systemd service and timer for each task, so tasks keep running while Farranest is stopped.
 
-The machine's agent must accept tasks, which is the `--tasks` option of the [install script](../install/). Tasks run as root.
+The machine's agent must accept tasks, which is the `--tasks` option of the [install script](../add-machines/#on-another-machine). Tasks run as root.
 
 ## Create a task
 

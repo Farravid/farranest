@@ -32,9 +32,14 @@ export default defineConfig({
           label: 'Start here',
           items: [
             { slug: 'introduction' },
+            { slug: 'first-hour' },
             { slug: 'install' },
+            { slug: 'add-machines' },
+            { slug: 'reverse-proxy' },
+            { slug: 'sign-in' },
             { slug: 'configuration' },
             { slug: 'migrate-uptime-kuma' },
+            { slug: 'troubleshooting' },
           ],
         },
         {
@@ -51,6 +56,7 @@ export default defineConfig({
             { slug: 'tasks' },
             { slug: 'farranest-backup' },
             { slug: 'mcp' },
+            { slug: 'mcp-tools' },
             { slug: 'prometheus' },
           ],
         },
