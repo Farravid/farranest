@@ -1006,7 +1006,7 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 		}
 		x.baseline, _ = m.errorRate(ctx, run.ContainerID, m.now().Add(-m.verifyWindow(x.pol, x.set)), m.now())
 		run.ErrorBaseline = x.baseline
-		x.maintenance(ctx, time.Duration(x.set.DeployTimeoutSeconds)*m.unit())
+		x.quiet(ctx, x.deployTimeout())
 		if !x.apply(ctx) {
 			x.end(ctx)
 			return
@@ -1030,7 +1030,7 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 			x.end(ctx)
 			return
 		}
-		x.maintenance(ctx, time.Duration(x.set.DeployTimeoutSeconds)*m.unit())
+		x.quiet(ctx, x.deployTimeout())
 		if !x.deployStep(ctx) {
 			x.end(ctx)
 			return
@@ -1085,9 +1085,16 @@ func (x *exec) monitors() []int64 {
 	return nil
 }
 
-// maintenance holds back the notices of the container's monitor for d and a
-// margin. The window ends by itself, so a run that never comes back to close
-// it doesn't silence the monitor for good.
+// quiet keeps the window open for at least d more, for a step that begins.
+func (x *exec) quiet(ctx context.Context, d time.Duration) {
+	if x.quietUntil.Before(x.m.now().Add(d + 5*time.Minute)) {
+		x.maintenance(ctx, d+15*time.Minute)
+	}
+}
+
+// maintenance holds back the notices of the container's monitor for d. The
+// window ends by itself, so a run that never comes back to close it doesn't
+// silence the monitor for good.
 func (x *exec) maintenance(ctx context.Context, d time.Duration) {
 	ids := x.monitors()
 	if len(ids) == 0 || x.m.Doer == nil {
@@ -1096,7 +1103,7 @@ func (x *exec) maintenance(ctx context.Context, d time.Duration) {
 	}
 	x.step("maintenance", "running", "")
 	now := x.m.now()
-	until := now.Add(d + 15*time.Minute)
+	until := now.Add(d)
 	st, resp, err := x.m.Doer.Do(ctx, x.systemCaller(), "POST", "/api/v1/maintenance", map[string]any{
 		"name": fmt.Sprintf("Update of %s", x.it.Name), "monitorIds": ids, "startsAt": now, "endsAt": until, "recurrence": "none",
 		"reason": fmt.Sprintf("%s → %s", x.run.From.Tag, x.run.To.Tag), "quiet": true,
@@ -1120,7 +1127,7 @@ func (x *exec) closeMaintenance(ctx context.Context) {
 		return // stopping: the next start goes on with it, or it ends by itself
 	}
 	x.m.Doer.Do(ctx, x.systemCaller(), "DELETE", fmt.Sprintf("/api/v1/maintenance/%d", x.run.Maintenance), nil, nil)
-	x.run.Maintenance = 0
+	x.run.Maintenance, x.quietUntil = 0, time.Time{}
 	x.m.saveRun(ctx, x.run)
 }
 
@@ -1299,15 +1306,18 @@ func (x *exec) checkMerge(ctx context.Context) (merged, done bool) {
 	return false, false
 }
 
+func (x *exec) deployTimeout() time.Duration {
+	if x.set.DeployTimeoutSeconds <= 0 {
+		return 900 * x.m.unit()
+	}
+	return time.Duration(x.set.DeployTimeoutSeconds) * x.m.unit()
+}
+
 // waitDeploy waits until the container runs ref (its configured image tag,
 // and the digest when known) and is running.
 func (x *exec) waitDeploy(ctx context.Context, ref upd.ImageRef, step string) bool {
 	x.step(step, "running", "")
-	timeout := time.Duration(x.set.DeployTimeoutSeconds) * x.m.unit()
-	if timeout <= 0 {
-		timeout = 900 * x.m.unit()
-	}
-	deadline := x.m.now().Add(timeout)
+	deadline := x.m.now().Add(x.deployTimeout())
 	for {
 		if ctx.Err() != nil {
 			return false // Farranest is stopping: nothing is known
@@ -1340,9 +1350,7 @@ func (x *exec) verify(ctx context.Context) bool {
 		x.deployed = x.m.now()
 	}
 	end := x.m.now().Add(win)
-	if x.quietUntil.Before(end.Add(5 * time.Minute)) {
-		x.maintenance(ctx, win)
-	}
+	x.quiet(ctx, win)
 	// One with a long interval would not look at the new version in time.
 	x.checkMonitors(ctx)
 	for {
@@ -1355,7 +1363,6 @@ func (x *exec) verify(ctx context.Context) bool {
 			}
 		}
 		if reason != "" {
-			x.closeMaintenance(ctx)
 			x.step("verify", "failed", reason)
 			x.rollback(ctx, reason)
 			return false
@@ -1367,12 +1374,12 @@ func (x *exec) verify(ctx context.Context) bool {
 			return false
 		}
 	}
-	x.closeMaintenance(ctx)
 	after, err := x.m.errorRate(ctx, x.run.ContainerID, x.deployed, x.m.now())
 	if err != nil {
 		// Unreadable logs are not a failure of the new version, but saying
 		// "no errors" here hid a 403 from the socket proxy for days.
 		x.step("verify", "ok", fmt.Sprintf("Healthy and monitors running; the logs could not be read: %s", err))
+		x.closeMaintenance(ctx)
 		return true
 	}
 	limit := max(3.0, 2*x.baseline)
@@ -1383,6 +1390,7 @@ func (x *exec) verify(ctx context.Context) bool {
 		return false
 	}
 	x.step("verify", "ok", "Healthy, monitors running and no new errors in the logs")
+	x.closeMaintenance(ctx)
 	return true
 }
 
@@ -1463,6 +1471,7 @@ func (x *exec) rollback(ctx context.Context, reason string) {
 			return
 		}
 		x.addStep("revert", "running", "Go back to the previous image")
+		x.quiet(ctx, x.deployTimeout())
 		back, err := ip.Rollback(ctx, x.t.Name, x.run.OldImageID)
 		if err != nil && ctx.Err() != nil {
 			return // the next start goes on
@@ -1495,6 +1504,7 @@ func (x *exec) revertGit(ctx context.Context, reason string) {
 		x.revertFailed(ctx, reason, "the commit cannot be undone: the git server is not available")
 		return
 	}
+	x.quiet(ctx, x.deployTimeout())
 	ch, err := g.Revert(ctx, *x.run.Change, fmt.Sprintf("Revert: farranest: %s %s → %s (%s)", x.it.Name, x.run.From.Tag, x.run.To.Tag, reason))
 	if err != nil {
 		x.revertFailed(ctx, reason, err.Error())
@@ -1637,7 +1647,13 @@ func (x *exec) webhook(event string) *notify.WebhookEvent {
 }
 
 func (x *exec) end(ctx context.Context) {
-	x.closeMaintenance(ctx)
+	if x.run.State == RReverted && len(x.monitors()) > 0 {
+		// The previous version may take as long to start: its monitor alerts
+		// when this window ends, if it is still down.
+		x.maintenance(ctx, x.m.verifyWindow(x.pol, x.set))
+	} else {
+		x.closeMaintenance(ctx)
+	}
 	if !finished(x.run.State) {
 		return
 	}

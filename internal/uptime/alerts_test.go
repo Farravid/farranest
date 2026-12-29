@@ -579,3 +579,30 @@ func TestCheckNowIsConfirmedBeforeTheInterval(t *testing.T) {
 		}
 	})
 }
+
+// An update that is undone: its monitor was down inside the window, and only
+// alerts if the previous version did not start before the window ended.
+func TestDownInsideAWindowThatEnds(t *testing.T) {
+	for _, back := range []bool{true, false} {
+		inHouse(t, func(h *house) {
+			id := h.add(Config{Name: "app", Interval: 3600, RetryInterval: 20}).ID
+			h.wait(time.Minute)
+			if _, err := h.OpenWindow(context.Background(), Window{Name: "w", MonitorIDs: []int64{id}, StartsAt: time.Now(), EndsAt: time.Now().Add(10 * time.Minute), Quiet: true}); err != nil {
+				t.Fatal(err)
+			}
+			h.set(OutcomeFail, "app")
+			h.CheckNow(context.Background(), id)
+			h.wait(5 * time.Minute)
+			if st, _ := h.RealStatus(id); st != StatusDown {
+				t.Fatalf("real status: %s", st)
+			}
+			want := "Down: app"
+			if back {
+				h.set(OutcomeOK, "app")
+				want = ""
+			}
+			h.wait(7 * time.Minute)
+			h.want("after the window", want)
+		})
+	}
+}

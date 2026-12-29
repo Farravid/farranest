@@ -168,8 +168,9 @@ on request (409 `self`): the updater proxy would receive its own stop order.
    of the retries), and counts only at the
    end, after one more check, because an app may take minutes to start: the
    maintenance window stays open until then, and `Engine.RealStatus` reads the
-   status under it. If the monitor is still down when the window closes, its
-   notice goes out. The window has an end of its own, so a run that a restart
+   status under it. The window lasts through the way back, and once the previous
+   version is up it is replaced by one of `verifySeconds`, for that version to
+   start: a monitor still down when it ends alerts then. The window has an end of its own, so a run that a restart
    cuts never leaves the monitor silent; a resumed run opens another one. New
    log errors fail it at the end too (rate over `max(3/min, 2×` the previous
    rate`)`). Then the **after** review; `broken` fails the run.

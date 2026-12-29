@@ -605,6 +605,7 @@ func (x *exec) revertFix(ctx context.Context, reason string) {
 		x.revertFailed(ctx, reason, "it is not known which files the fix changed")
 		return
 	}
+	x.quiet(ctx, x.deployTimeout())
 	ch, err := fg.RestoreFiles(ctx, *x.run.Change, d.After, fmt.Sprintf("Revert: farranest: fix for %s %s (%s)", x.it.Name, x.run.To.Tag, reason))
 	if err != nil {
 		x.revertFailed(ctx, reason, err.Error())

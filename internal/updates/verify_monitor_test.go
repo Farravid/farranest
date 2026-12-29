@@ -2,12 +2,16 @@ package updates
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/upd"
 )
@@ -100,6 +104,9 @@ func TestVerifyUndoesWhenTheMonitorStaysDown(t *testing.T) {
 	if watched < 60*time.Millisecond {
 		t.Errorf("undone after %s, before the window ended", watched)
 	}
+	for !m.Idle() {
+		time.Sleep(time.Millisecond)
+	}
 	if !slices.Contains(d.all(), closeWindow) {
 		t.Errorf("the notice is held after the verification: %v", d.all())
 	}
@@ -161,5 +168,104 @@ func TestResumedVerifyKeepsQuiet(t *testing.T) {
 	want := []string{"POST /api/v1/maintenance", "DELETE /api/v1/maintenance/5", checkApp, closeWindow}
 	if got := d.all(); !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// windows is a Doer that knows which maintenance windows are open.
+type windows struct {
+	fakeDoer
+	next int64
+	open map[string]time.Time // path to end
+	gap  bool                 // at some point none was left
+}
+
+func (d *windows) Do(ctx context.Context, c caller.Caller, method, path string, body any, h map[string]string) (int, json.RawMessage, error) {
+	d.fakeDoer.Do(ctx, c, method, path, body, h)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	switch {
+	case method == "POST" && path == "/api/v1/maintenance":
+		d.next++
+		d.open[fmt.Sprintf("%s/%d", path, d.next)] = body.(map[string]any)["endsAt"].(time.Time)
+		return 201, json.RawMessage(fmt.Sprintf(`{"id":%d}`, d.next)), nil
+	case method == "DELETE":
+		delete(d.open, path)
+		d.gap = d.gap || len(d.open) == 0
+	}
+	return 204, nil, nil
+}
+
+// left is how long the monitor stays quiet from now.
+func (d *windows) left() (left time.Duration) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for _, end := range d.open {
+		left = max(left, time.Until(end))
+	}
+	return left
+}
+
+// revertSpy looks at the windows when the way back begins.
+type revertSpy struct {
+	upd.GitOps
+	look func()
+}
+
+func (g revertSpy) Revert(ctx context.Context, ch upd.Change, msg string) (upd.Change, error) {
+	g.look()
+	return g.GitOps.Revert(ctx, ch, msg)
+}
+
+// Undoing an update is told once: its monitor stays quiet until the previous
+// version has had time to start, and not for longer.
+func TestMonitorIsQuietWhileAnUpdateIsUndone(t *testing.T) {
+	for _, why := range []string{"monitor", "logs"} {
+		t.Run(why, func(t *testing.T) {
+			w := newWorld()
+			target, mon := gitTarget("1:app", "acme/app:1.2.4"), int64(4)
+			target.MonitorID = &mon
+			w.add(target)
+			// An hour to deploy: more than what is left of the verification's window.
+			m, _ := setup(t, w, func(s *settings.Updates) { s.MinAgeDays, s.DeployTimeoutSeconds = 0, 3_600_000 })
+			d := &windows{open: map[string]time.Time{}}
+			var atRevert, atNotice time.Duration
+			m.Doer = d
+			m.GitOps = func() upd.GitOps { return revertSpy{w, func() { atRevert = d.left() }} }
+			m.Notify = func(notify.Notification) { atNotice = d.left() }
+			m.MonitorStatus = func(int64) (string, bool) { return map[bool]string{true: "down", false: "up"}[why == "monitor"], true }
+			ctx := context.Background()
+			m.Check(ctx)
+			if why == "logs" {
+				w.mu.Lock()
+				for range 400 {
+					w.logs["1:app"] = append(w.logs["1:app"], LogLine{Line: "FATAL: could not open database"})
+				}
+				w.mu.Unlock()
+			}
+			run := Run{ContainerID: "1:app", Name: "app", From: Version{Tag: "1.2.3"}, To: Version{Tag: "1.2.4"}, Mode: "commit", State: RVerifying,
+				StartedAt: time.Now(), Change: &upd.Change{CommitSHA: "abc"}, Steps: []Step{{Name: "maintenance"}, {Name: "verify"}, {Name: "notify"}}}
+			if err := m.saveRun(ctx, &run); err != nil {
+				t.Fatal(err)
+			}
+			m.resumeRuns(ctx)
+			if r := waitRun(t, m, run.ID); r.State != RReverted {
+				t.Fatal(r.State, r.Diagnosis)
+			}
+			for !m.Idle() {
+				time.Sleep(time.Millisecond)
+			}
+			if atRevert < time.Hour {
+				t.Errorf("the way back may take an hour and the window has %s left", atRevert)
+			}
+			if atNotice <= 0 {
+				t.Error("the monitor could alert before the update was undone")
+			}
+			if d.gap {
+				t.Errorf("the monitor could alert: %v", d.all())
+			}
+			if left := d.left(); left > time.Minute { // the verification's 60 ms
+				t.Errorf("if the previous version doesn't start, its notice waits %s", left)
+			}
+		})
 	}
 }
