@@ -88,7 +88,7 @@ The first start of version 1.0 re-encrypts the secrets of earlier versions in th
 
 Each machine's owner decides it; Farranest cannot change it. It is `/etc/farranest/agent.yml` on Linux and `C:\Program Files\Farranest\data\agent.yml` on Windows. The full example is `deploy/agent/agent.example.yml`.
 
-On Windows only `hub`, `hubKey`, `token`, `name`, `power`, `stateDir` and `interval` have any effect, because the agent [only measures](../install/#on-a-windows-machine).
+On Windows only `hub`, `hubKey`, `token`, `name`, `power`, `stateDir` and `interval` have any effect, because the agent [only measures](../add-machines/#on-a-windows-machine).
 
 | Key | Default | What it does |
 |---|---|---|
@@ -101,8 +101,8 @@ On Windows only `hub`, `hubKey`, `token`, `name`, `power`, `stateDir` and `inter
 | `stateDir` | `/var/lib/farranest-agent`; on Windows, `state` next to `agent.yml` | The agent's identity. |
 | `interval` | `30` | Seconds between reports. |
 | `allow.look` | `true` | Lets Farranest [look inside this machine](../security/#what-farranest-reads-inside-a-machine) to find out why something fails: logs, processes, disks, units, ports and the configuration files of apps. It only reads, and the agent hides the secrets it recognises. `false` refuses all of it. |
-| `allow.edit` | `false` | Lets Farranest [change the compose file, `.env` and configuration files of apps](../security/#changing-an-apps-files) in the folders of `compose.roots`, and bring the app up again. It needs `allow.look`, and [some setup on the machine](../install/#changing-the-apps-files). |
-| `allow.commands` | `false` | Lets Farranest [run, as root, the commands that an administrator approves](../security/#commands-you-approve) one by one. After changing it, [write the polkit rule again](../install/#running-commands-you-approve). |
+| `allow.edit` | `false` | Lets Farranest [change the compose file, `.env` and configuration files of apps](../security/#changing-an-apps-files) in the folders of `compose.roots`, and bring the app up again. It needs `allow.look`, and [some setup on the machine](../add-machines/#changing-the-apps-files). |
+| `allow.commands` | `false` | Lets Farranest [run, as root, the commands that an administrator approves](../security/#commands-you-approve) one by one. After changing it, [write the polkit rule again](../add-machines/#running-commands-you-approve). |
 | `docker.endpoint` | none | Read-only Docker proxy on this machine. |
 | `docker.actions` | none | Proxy that allows start, stop and restart. Empty: those commands are refused here. |
 | `units.match` | `[auto]` | systemd units to watch, as globs. `auto` means units listening on a port plus failed ones. |
@@ -179,7 +179,7 @@ Without labels, Farranest uses the compose service name, the project as the grou
 | `farranest.url` | The link on the card, and what Farranest checks. |
 | `farranest.check` | What Farranest checks instead of the link. |
 | `farranest.port` | Which published port is the web interface. |
-| `farranest.login` | The sign-in service the app itself uses, such as `"Authelia"`, for the [padlock on the card](../install/#say-how-an-app-signs-you-in), up to 40 characters. `"none"`: no padlock, whatever the proxy asks. It changes nothing else. |
+| `farranest.login` | The sign-in service the app itself uses, such as `"Authelia"`, for the [padlock on the card](../reverse-proxy/#say-how-an-app-signs-you-in), up to 40 characters. `"none"`: no padlock, whatever the proxy asks. It changes nothing else. |
 | `farranest.pilot` | `"off"`: the autopilot leaves the container alone. |
 | `farranest.enable` | `"false"`: Farranest does not add the container to Overview. |
 
@@ -191,7 +191,7 @@ The HTTP checks Farranest creates count any answer from 200 to 499 as up, except
 
 An app under *Detected* that Farranest has not found for 7 days leaves the list. It comes back if Farranest finds it again.
 
-Farranest lists itself as a service too, with the first address it has: its route in your [reverse proxy](../install/#let-farranest-read-your-proxy), the `farranest.url` label of its container, or the public address in *Settings → General*. It has no check, because it could not tell you that it is down itself: use another tool for that. Its helper containers (the socket proxies, the scanner) stay out. To leave Farranest out as well, dismiss it under *Detected*, archive its card, or set `farranest.enable: "false"` on its container; that hides its proxy route as well.
+Farranest lists itself as a service too, with the first address it has: its route in your [reverse proxy](../reverse-proxy/#let-farranest-read-your-proxy), the `farranest.url` label of its container, or the public address in *Settings → General*. It has no check, because it could not tell you that it is down itself: use another tool for that. Its helper containers (the socket proxies, the scanner) stay out. To leave Farranest out as well, dismiss it under *Detected*, archive its card, or set `farranest.enable: "false"` on its container; that hides its proxy route as well.
 
 Farranest finds its own container by the host name Docker gives it, or by the `farranest.self` label. If you set a `hostname` for it and run two Farranests on the same Docker, it cannot tell which one it is and lists neither.
 
@@ -256,7 +256,7 @@ Before you confirm, Farranest says what happens with that database:
 - [MySQL](https://dev.mysql.com/doc/refman/8.4/en/upgrade-paths.html) converts its data when the new version starts, and the previous version cannot open them afterwards.
 - [MariaDB](https://mariadb.com/docs/server/server-management/install-and-upgrade-mariadb/downgrading-between-major-versions-of-mariadb) does not support going back to the previous major version.
 
-If you go on, Farranest copies the data first and stops without changing the version if the copy fails, if there is no data folder to copy, or if the copy leaves out a folder the database can write to because it is outside `compose.roots`. The notice says which folder. An agent from before this check cannot say what it leaves out, so the change waits until you [reinstall the agent](../install/#add-machines-with-the-agent) on that machine. It can only make that copy when it [updates through the agent](#the-data-copy-before-an-update), so for a database updated through git or in place it shows the new version and leaves the change to you. Farranest does not migrate the data.
+If you go on, Farranest copies the data first and stops without changing the version if the copy fails, if there is no data folder to copy, or if the copy leaves out a folder the database can write to because it is outside `compose.roots`. The notice says which folder. An agent from before this check cannot say what it leaves out, so the change waits until you [reinstall the agent](../add-machines/) on that machine. It can only make that copy when it [updates through the agent](#the-data-copy-before-an-update), so for a database updated through git or in place it shows the new version and leaves the change to you. Farranest does not migrate the data.
 
 Farranest reads the image again when you apply an update. If the tag has moved to another major version since the last check, it shows you what changes before doing anything.
 

@@ -33,7 +33,7 @@ CADDY
 case $1 in
 up)
   start_sign_in_service
-  doc install '### Caddy' 1 | caddyfile
+  doc reverse-proxy '## Caddy' 1 | caddyfile
   docker run -d --name whoami --network proxy "$WHOAMI" >/dev/null
   docker run -d --name whoami-private --network proxy "$WHOAMI" >/dev/null
   docker run -d --name whoami-labels --network proxy \
@@ -64,7 +64,7 @@ check)
   ;;
 header)
   secret=$(openssl rand -hex 32)
-  doc install '#### Caddy with a sign-in service' 1 | sed "s/your-secret/$secret/" >"$E2E_WORK/sign-in-site"
+  doc sign-in '## Caddy with a sign-in service' 1 | sed "s/your-secret/$secret/" >"$E2E_WORK/sign-in-site"
   caddyfile <"$E2E_WORK/sign-in-site"
   sed '1d;$d' "$E2E_WORK/sign-in-site" >"$E2E_WORK/sign-in-inner"
   docker restart caddy >/dev/null

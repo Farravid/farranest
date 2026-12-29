@@ -9,7 +9,7 @@ description: Where to ask for help, and how to support the project.
 - **Bugs:** [open an issue](https://github.com/Farravid/farranest/issues/new/choose). Include the Farranest version, how you installed it, your proxy and the relevant logs, with secrets removed.
 - **Security problems:** do not use a public issue. See [Security](../security/#report-a-vulnerability).
 
-Read [Install](../install/) and [Configuration](../configuration/) first: most first-run problems are a missing `FARRANEST_TRUSTED_PROXIES`, an HTTPS-less cookie, an empty *Farranest address* in *Settings → Alerts*, a secret key file the container cannot read, or a proxy that buffers the event stream.
+Read [Common problems](../troubleshooting/) first. It lists the messages you may see in the first week and what to do.
 
 ## Supporting the project
 

@@ -50,7 +50,7 @@ allow:
   # apps declare, inside compose.roots, and bring the app up again. It keeps a copy
   # and puts it back if the app does not work. Whoever controls Farranest could
   # then become root here, so it is off. The agent also needs Docker and permission to
-  # write there: see "Changing the apps' files" in the installation page.
+  # write there: see "Changing the apps' files" in https://farravid.github.io/farranest/add-machines/.
   edit: false
   # Farranest may run a command here, as root, once an administrator has
   # approved its exact text in the chat. The agent refuses a command that is not

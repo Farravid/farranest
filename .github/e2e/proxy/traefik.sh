@@ -26,7 +26,7 @@ tls:
       keyFile: /certs/tls.key
 YAML
   chmod -R a+rX "$DYN"
-  doc install '### Traefik' 1 | labels 30-traefik
+  doc reverse-proxy '## Traefik' 1 | labels 30-traefik
   apply
   docker run -d --name whoami --network proxy \
     --label traefik.enable=true \
@@ -72,9 +72,9 @@ check)
   ;;
 header)
   secret=$(openssl rand -hex 32)
-  h='#### Traefik with a sign-in service'
-  doc install "$h" 1 | sed "s/your-secret/$secret/" >"$DYN/farranest.yml"
-  doc install "$h" 2 | labels 40-sign-in
+  h='## Traefik with a sign-in service'
+  doc sign-in "$h" 1 | sed "s/your-secret/$secret/" >"$DYN/farranest.yml"
+  doc sign-in "$h" 2 | labels 40-sign-in
   sign_in_as_alice
   apply
   until_ok "the panel behind the sign-in service" req "$API/machines"
@@ -94,7 +94,7 @@ status)
   apply
   .github/e2e/status.sh check https://farranest.example.com || failed=1
   echo "-- the same with a sign-in service"
-  doc install '#### Traefik with a sign-in service' 2 | labels 40-sign-in
+  doc sign-in '## Traefik with a sign-in service' 2 | labels 40-sign-in
   doc status-page "$page" 3 | more_labels 60-both
   apply
   .github/e2e/status.sh check https://farranest.example.com || failed=1

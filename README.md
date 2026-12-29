@@ -84,7 +84,7 @@ sudo sh deploy/agent/install.sh --local --binary ./farranest-agent
 
 Use `linux-arm64` on an arm64 host. Within a minute the host shows up as running under **Infrastructure → Machines**, with its metrics.
 
-On any other machine, Linux or Windows, first set the address other machines use to reach Farranest (**Settings → Alerts → This server → Farranest address**, normally the HTTPS address of your reverse proxy). Then open **Infrastructure → Machines → Add machine**. It gives you a one-time command with a token that installs the agent; on Windows it only measures. On Linux the agent answers a closed list of commands; the only scripts it runs are the scheduled tasks you allow with `--tasks`. See [Install](https://farravid.github.io/farranest/install/#add-machines-with-the-agent).
+On any other machine, Linux or Windows, first set the address other machines use to reach Farranest (**Settings → Alerts → This server → Farranest address**, normally the HTTPS address of your reverse proxy). Then open **Infrastructure → Machines → Add machine**. It gives you a one-time command with a token that installs the agent; on Windows it only measures. On Linux the agent answers a closed list of commands; the only scripts it runs are the scheduled tasks you allow with `--tasks`. See [Add machines](https://farravid.github.io/farranest/add-machines/).
 
 ## How it fits together
 

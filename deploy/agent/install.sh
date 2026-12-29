@@ -124,7 +124,7 @@ else
   sudo sh deploy/agent/install.sh --local --binary ./farranest-agent"
     fail "could not download the release; use --from-hub or --binary"
   fi
-  # checksums.txt is signed with cosign (keyless); README explains how to verify it.
+  # checksums.txt is signed with cosign (keyless); the docs explain how to verify it (add-machines).
   (cd "$TMP" && grep "  $FILE\$" checksums.txt | sha256sum -c --status -) || fail "SHA-256 of $FILE does not match checksums.txt"
   BINARY="$TMP/$FILE"
 fi

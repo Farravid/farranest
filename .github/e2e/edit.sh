@@ -1,6 +1,6 @@
 #!/bin/sh
 # A change of an app's compose file by the installed agent, with the permission
-# the install page documents, and its way back. Env from install.sh: HUB, API,
+# the add-machines page documents, and its way back. Env from install.sh: HUB, API,
 # JAR, CSRF, E2E_WORK.
 set -eu
 . .github/e2e/lib.sh

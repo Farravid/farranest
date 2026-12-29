@@ -5,12 +5,14 @@ name: E2E install
 on:
   push:
     branches: [dev, main]
-    # The proxies are set up with the examples of these two pages.
+    # The proxies are set up with the examples of these pages.
     paths: &paths
       - "**"
       - "!**.md"
       - "!docs/**"
-      - website/src/content/docs/install.md
+      - website/src/content/docs/add-machines.md
+      - website/src/content/docs/reverse-proxy.md
+      - website/src/content/docs/sign-in.md
       - website/src/content/docs/status-page.md
   pull_request:
     paths: *paths

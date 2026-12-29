@@ -38,4 +38,4 @@ It is also not a service for the internet, except for the optional [public statu
 
 ## Next
 
-[Install it](../install/), then [configure it](../configuration/).
+Follow [Your first hour](../first-hour/), or go straight to [Install](../install/) and [Configuration](../configuration/).

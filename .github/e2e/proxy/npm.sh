@@ -80,10 +80,10 @@ check)
 header)
   login
   secret=$(openssl rand -hex 32)
-  h='#### Nginx Proxy Manager with a sign-in service'
-  doc install "$h" 1 >"$E2E_WORK/npm-advanced"
-  root=$(doc install "$h" 2 | sed "s/your-secret/$secret/")
-  machines=$(doc install "$h" 3)
+  h='## Nginx Proxy Manager with a sign-in service'
+  doc sign-in "$h" 1 >"$E2E_WORK/npm-advanced"
+  root=$(doc sign-in "$h" 2 | sed "s/your-secret/$secret/")
+  machines=$(doc sign-in "$h" 3)
   { location / "$root"; location /api/v1/agent/ "$machines"; location /api/v1/push/ "$machines"; } |
     jq -sc . >"$E2E_WORK/npm-locations"
   host farranest.example.com farranest:8080 0 "$(cat "$E2E_WORK/npm-advanced")" "$(cat "$E2E_WORK/npm-locations")"
