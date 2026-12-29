@@ -403,6 +403,39 @@ func TestSaysHowItWentBack(t *testing.T) {
 	}
 }
 
+// Nobody hears that an app recovered while its change may still go back: its
+// monitors are recorded, and its restarts forgotten, once it holds.
+func TestNothingRecoversHalfway(t *testing.T) {
+	for name, c := range map[string]struct {
+		spoil               func(*house)
+		forgotten, recorded int
+	}{
+		"it holds":            {func(*house) {}, 1, 2},
+		"it does not stay up": {func(h *house) { h.app.breaks["b"] = true }, 1, 0}, // with the file back
+		"another monitor of it fails": {func(h *house) {
+			h.Probe = func(_ context.Context, id int64) (bool, string) { return id == 7, "connection refused" }
+		}, 2, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHouse(t)
+			forgotten, recorded := 0, 0
+			h.Monitors = func(string) []int64 { return []int64{7, 8} }
+			h.Forget = func(string) {
+				forgotten++
+				if h.app.breaks[h.app.running] {
+					t.Error("its restarts are forgotten while it falls")
+				}
+			}
+			h.Recheck = func(context.Context, int64) { recorded++ }
+			c.spoil(h)
+			h.change(false)
+			if forgotten != c.forgotten || recorded != c.recorded {
+				t.Errorf("forgotten %d times, %d monitors recorded", forgotten, recorded)
+			}
+		})
+	}
+}
+
 // Undone from the audit log with the app still failing: undone all the same.
 func TestUndoneAndStillFailing(t *testing.T) {
 	h := newHouse(t)

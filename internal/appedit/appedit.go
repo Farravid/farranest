@@ -153,9 +153,12 @@ type Manager struct {
 	ReadOnly bool
 	// Monitors of a container and of its service.
 	Monitors func(container string) []int64
-	// Probe checks one of them now. ok is also true when it can't be told.
+	// Probe checks one of them now, and records nothing: the change may still go
+	// back. ok is also true when it can't be told.
 	Probe func(ctx context.Context, id int64) (ok bool, what string)
-	Turns Turns
+	// Recheck has one of them checked and recorded, once all of them pass.
+	Recheck func(ctx context.Context, id int64)
+	Turns   Turns
 	// Updating: an update of the container is under way, maybe waiting for its
 	// pull request.
 	Updating func(ctx context.Context, container string) bool
@@ -490,9 +493,6 @@ func (m *Manager) up(e *Edit) string {
 	if err := m.insist(ctx, func(ctx context.Context) error { return m.Fleet.EditUp(ctx, e.machine, e.ID) }); err != nil {
 		return "The app did not start: " + err.Error()
 	}
-	if m.Forget != nil {
-		m.Forget(e.Container)
-	}
 	return ""
 }
 
@@ -516,6 +516,11 @@ func (m *Manager) check(e *Edit, monitors bool) string {
 			since, id, why = now, run, "The container keeps restarting"
 		case now.Sub(since) >= m.Times.Settle:
 			if d.Health == nil || d.Health.Status != "starting" {
+				// Not before: its monitor would say "recovered" of an app that
+				// is still falling.
+				if m.Forget != nil {
+					m.Forget(e.Container)
+				}
 				if monitors {
 					return m.probe(e)
 				}
@@ -538,7 +543,8 @@ func (m *Manager) check(e *Edit, monitors bool) string {
 
 func (m *Manager) probe(e *Edit) string {
 	end := time.Now().Add(m.Times.Monitor)
-	for _, id := range m.Monitors(e.Container) {
+	ids := m.Monitors(e.Container)
+	for _, id := range ids {
 		for {
 			ok, what := m.Probe(m.ctx, id)
 			if ok {
@@ -550,6 +556,11 @@ func (m *Manager) probe(e *Edit) string {
 			if !sleep(m.ctx, m.Times.Poll) {
 				return ""
 			}
+		}
+	}
+	if m.Recheck != nil {
+		for _, id := range ids {
+			m.Recheck(m.ctx, id)
 		}
 	}
 	return ""
