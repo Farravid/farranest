@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -460,6 +461,27 @@ type doerFunc func(path string) (int, string)
 func (f doerFunc) Do(ctx context.Context, c caller.Caller, method, path string, body any, h map[string]string) (int, json.RawMessage, error) {
 	code, out := f(path)
 	return code, json.RawMessage(out), nil
+}
+
+func TestHouseSaysWhichTask(t *testing.T) {
+	var asked []string
+	d := doerFunc(func(path string) (int, string) {
+		asked = append(asked, path)
+		if path == "/api/v1/jobs/7" {
+			return 200, `{"id":7,"title":"Nightly backup","status":"up"}`
+		}
+		return 404, `{}`
+	})
+	for _, page := range []string{"/automation/tasks/7", "/automation/backups/7"} {
+		if got := House(context.Background(), d, sam, page, time.Now()); !strings.Contains(got, "It shows: Nightly backup up") {
+			t.Errorf("%s:\n%s", page, got)
+		}
+	}
+	// The 7 of this page is a task's, and job 7 is another thing.
+	asked = nil
+	if got := House(context.Background(), d, sam, "/automation/tasks/7/edit", time.Now()); strings.Contains(got, "It shows") || slices.Contains(asked, "/api/v1/jobs/7") {
+		t.Errorf("a task shown as a job, asked %v:\n%s", asked, got)
+	}
 }
 
 func TestHouse(t *testing.T) {

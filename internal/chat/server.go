@@ -27,7 +27,8 @@ type ServerStats struct {
 }
 
 // StatsReader asks the server at base (the OpenAI base URL, «…/v1») and keeps
-// the answer a few seconds: every open chat polls it.
+// the answer a few seconds: every open chat polls it. One that answers 404 is not
+// asked again until the connection changes or Farranest restarts.
 type StatsReader struct {
 	Client *http.Client
 
@@ -35,12 +36,17 @@ type StatsReader struct {
 	at   time.Time
 	key  string
 	last *ServerStats
+	// none is the connection whose server answered that it has no stats.
+	none [2]string
 }
 
 func (r *StatsReader) Get(ctx context.Context, base, apiKey string) *ServerStats {
 	base = strings.TrimSuffix(strings.TrimRight(base, "/"), "/v1")
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.none == [2]string{base, apiKey} {
+		return nil
+	}
 	if r.key == base && time.Since(r.at) < 4*time.Second {
 		return r.last
 	}
@@ -59,6 +65,9 @@ func (r *StatsReader) Get(ctx context.Context, base, apiKey string) *ServerStats
 		return nil
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		r.none = [2]string{base, apiKey}
+	}
 	if resp.StatusCode != 200 {
 		return nil
 	}
