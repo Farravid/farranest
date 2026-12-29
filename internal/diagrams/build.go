@@ -280,6 +280,7 @@ func (b builder) overview(f Facts, children map[string]bool) Spec {
 	a := arch{SchemaVersion: 1, DiagramType: "architecture", Meta: b.meta(b.t("Homelab overview"), Overview, "")}
 	x := float64(margin)
 	add := func(c comp) { a.Components = append(a.Components, c) }
+	used := map[string]bool{}
 	add(comp{ID: "internet", Type: "external", Label: "Internet", Pos: [2]float64{x, margin}, Size: [2]float64{120, nodeH}})
 	x += 120 + 90
 	routerID := ""
@@ -364,7 +365,7 @@ func (b builder) overview(f Facts, children map[string]bool) Spec {
 		cellW := (c.w - float64(c.cols-1)*gapX) / float64(c.cols)
 		for j, g := range c.groups {
 			r, k := j/c.cols, j%c.cols
-			id := nodeID("g_"+m.Slug, g.label)
+			id := unique(nodeID("g_"+m.Slug, g.label), used)
 			typ, sub := "backend", fit(g.apps, cellW)
 			if g.label == b.t("Native services") {
 				typ = "messagebus"
@@ -424,6 +425,7 @@ func (b builder) machine(f Facts, m Machine) Spec {
 	a := arch{SchemaVersion: 1, DiagramType: "architecture", Meta: b.meta(b.t("%s: what runs on it", m.Name), name, Overview)}
 	add := func(c comp) { a.Components = append(a.Components, c) }
 	ids := map[string]string{}
+	used := map[string]bool{}
 
 	// Top row: the machine and the proxy that reaches it.
 	head := nodeID("m", m.Slug)
@@ -491,7 +493,7 @@ func (b builder) machine(f Facts, m Machine) Spec {
 		case c.VPN || isProxy:
 			typ = "security"
 		}
-		id := nodeID("c", c.Name)
+		id := unique(nodeID("c", c.Name), used)
 		ids[c.Name] = id
 		return comp{ID: id, Type: typ, Label: c.Name, Sublabel: sub, Tag: tag, Brand: b.brand(c.Image, c.Name), Size: [2]float64{textW(c.Name, longer(sub, tag), 160), nodeH}}
 	}
@@ -521,7 +523,7 @@ func (b builder) machine(f Facts, m Machine) Spec {
 			if len(u.Ports) > 0 {
 				tag = ":" + strings.Join(u.Ports[:min(len(u.Ports), 3)], " :")
 			}
-			id := nodeID("u", u.Name)
+			id := unique(nodeID("u", u.Name), used)
 			fr.nodes = append(fr.nodes, comp{ID: id, Type: "messagebus", Label: u.Name, Sublabel: sub, Tag: tag, Size: [2]float64{textW(u.Name, sub, 160), nodeH}})
 		}
 		frames = append(frames, fr)
@@ -540,7 +542,7 @@ func (b builder) machine(f Facts, m Machine) Spec {
 			default:
 				continue
 			}
-			fr.nodes = append(fr.nodes, comp{ID: nodeID("r", r.Host), Type: "external", Label: r.Host, Sublabel: sub, Size: [2]float64{textW(r.Host, sub, 160), nodeH}})
+			fr.nodes = append(fr.nodes, comp{ID: unique(nodeID("r", r.Host), used), Type: "external", Label: r.Host, Sublabel: sub, Size: [2]float64{textW(r.Host, sub, 160), nodeH}})
 		}
 		if len(fr.nodes) > 0 {
 			frames = append(frames, fr)

@@ -2,6 +2,7 @@ package diagrams
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -87,5 +88,32 @@ func TestRulesPassKeepsTheOthersWhenOneFails(t *testing.T) {
 	ds, _ = s.Store.All(ctx)
 	if st := s.Store.State(ctx); len(ds) != 2 || len(st.Failed) != 0 || st.Fingerprint == "" || !strings.Contains(ds[Overview].IR, "machine-atlas.html") {
 		t.Fatalf("not drawn once archify takes it: %d diagrams, failed %+v", len(ds), st.Failed)
+	}
+}
+
+// Names that give the same id (a lone container called like a project, or two
+// that differ in case or punctuation) are still different nodes.
+func TestBuildUniqueIDs(t *testing.T) {
+	g := house("nas//whoami", "nas/whoami/whoami-app-1", "nas//Plex", "nas//plex", "nas/web/web.app", "nas/web/web_app")
+	g.Edges = append(g.Edges, homelab.Edge{Kind: "depends_on", From: "ctr:1:Plex", To: "ctr:1:plex"})
+	for _, sp := range Build(From(g), "en", nil) {
+		var a arch
+		json.Unmarshal(sp.IR, &a)
+		seen := map[string]bool{}
+		for _, c := range a.Components {
+			if seen[c.ID] {
+				t.Errorf("%s: two nodes with the id %s", sp.Name, c.ID)
+			}
+			seen[c.ID] = true
+		}
+		for _, k := range a.Connections {
+			if k.From == k.To {
+				t.Errorf("%s: %s is joined to itself", sp.Name, k.From)
+			}
+		}
+		if id := map[string]string{Overview: "g_nas_whoami", "machine-nas": "c_whoami"}[sp.Name]; !seen[id] {
+			t.Errorf("%s: the id %s changed", sp.Name, id)
+		}
+		checkLayout(t, sp)
 	}
 }
