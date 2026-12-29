@@ -492,7 +492,7 @@ type agentInput struct {
 	Actions []string `json:"actions"`
 	// Release lifts the brake, and changes no policy.
 	Release bool `json:"release"`
-	// Budget: tokens a month on a paid model (0: no limit).
+	// Budget: tokens a month on a paid model (0: no limit). Not the assistant's.
 	Budget *int `json:"budget"`
 	// DailyAt is the time of day ("06:00") an agent that can wait works at
 	// ("": right away), and Reasoning how much its model reasons (low, high
@@ -577,6 +577,9 @@ func (s *Server) agentNext(id string, in agentInput) (agentState, error) {
 		st.release = true
 	}
 	if in.Budget != nil {
+		if id == "assistant" && *in.Budget != 0 {
+			return st, perfiles.ErrInvalid{Msg: "The assistant has no monthly budget: on a paid model, each message has its own limit"}
+		}
 		st.budget = *in.Budget
 	}
 	if err := perfiles.CheckSettings(p, st.settings.Over(s.Agents.Settings(id))); err != nil {

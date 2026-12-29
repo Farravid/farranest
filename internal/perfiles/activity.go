@@ -132,7 +132,7 @@ func clipText(s string, n int) string {
 // Record writes down one call and returns its id (0: not written). The
 // same error for the same object as the last time is not repeated: loops
 // that retry every few minutes (the review a day after) would fill the page
-// while the AI is down.
+// while the AI is down. One that spent tokens is: Spent adds up the rows.
 func (s *Store) Record(ctx context.Context, a Activity) int64 {
 	if s == nil || s.DB == nil {
 		return 0
@@ -142,10 +142,10 @@ func (s *Store) Record(ctx context.Context, a Activity) int64 {
 		a.At = s.now()
 	}
 	a.Subject, a.Verdict, a.Error = clipText(a.Subject, 200), clipText(a.Verdict, 200), clipText(a.Error, 500)
-	if a.Error != "" {
+	if a.Error != "" && a.Tokens == 0 {
 		var last string
-		if s.DB.QueryRowContext(ctx, `SELECT error FROM agent_activity WHERE agent=? AND mode=? AND subject=? ORDER BY id DESC LIMIT 1`,
-			a.Agent, a.Mode, a.Subject).Scan(&last) == nil && last == a.Error && len(a.Tools) == 0 {
+		if s.DB.QueryRowContext(ctx, `SELECT error FROM agent_activity WHERE agent=? AND mode=? AND subject=? AND link=? ORDER BY id DESC LIMIT 1`,
+			a.Agent, a.Mode, a.Subject, a.Link).Scan(&last) == nil && last == a.Error && len(a.Tools) == 0 {
 			return 0
 		}
 	}

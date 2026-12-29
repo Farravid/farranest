@@ -711,12 +711,11 @@ func (t *Turn) defs() (map[string]mcp.Def, []llm.ToolDef) {
 // person. The whole turn is one line of the asistente's activity.
 func (t *Turn) loop(ctx context.Context, emit Emit) {
 	s := t.s
-	act := perfiles.Activity{Agent: "assistant", Mode: "chat", At: s.now(), Link: fmt.Sprintf("/chat/%d", t.conv), Model: t.info.Model, Verdict: "Answered"}
+	// Not its title: the activity is for anyone who may read, and the title is
+	// what the person wrote.
+	act := perfiles.Activity{Agent: "assistant", Mode: "chat", At: s.now(), Subject: "Conversation", Link: fmt.Sprintf("/chat/%d", t.conv),
+		Model: t.info.Model, Verdict: "Answered", Paid: t.info.Paid}
 	defer func() {
-		s.DB.QueryRowContext(context.WithoutCancel(ctx), `SELECT title FROM chat_conversations WHERE id=?`, t.conv).Scan(&act.Subject)
-		if act.Subject == "" {
-			act.Subject = "Conversation"
-		}
 		act.Duration = s.now().Sub(act.At)
 		s.Agents.Record(ctx, act)
 	}()
@@ -760,6 +759,7 @@ func (t *Turn) loop(ctx context.Context, emit Emit) {
 			h.card = false
 		}
 	}
+	act.Tokens = h.tokens - so.tokens // those before a card are in its own row
 	s.mu.Lock()
 	if s.turns[t.conv] = h.turnSoFar; !waits {
 		delete(s.turns, t.conv)

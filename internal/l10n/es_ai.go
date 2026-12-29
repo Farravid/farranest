@@ -157,6 +157,8 @@ func init() {
 		"the answer is not the JSON of the contract":          "la respuesta no es el JSON del contrato",
 		"the pilot does not do it":                            "el piloto no lo hace",
 		"the summary is missing":                              "falta el resumen",
+
+		"The assistant has no monthly budget: on a paid model, each message has its own limit": "El asistente no tiene presupuesto mensual: con un modelo de pago, cada mensaje tiene su propio límite",
 	}
 
 	// Tool result counts of the chat ("1 service", "3 services").

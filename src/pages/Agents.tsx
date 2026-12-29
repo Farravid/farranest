@@ -561,11 +561,14 @@ export function AgentDetailPage({ id }: { id: string }) {
               {a.model.noBinary && `${t('ai.ccNoBinary')} `}
               {can('admin') && <Link to="/settings/ai">{t('ag.manageConns')}</Link>}
             </p>
-            <Field label={t('ag.budget')} className="span-2" hint={t('ag.budgetHint')}>
-              {(fid, h) => (
-                <input id={fid} aria-describedby={h} className="input num" type="number" min={0} max={1e9} step={1} value={bu} onChange={(e) => setBudget(e.target.value)} aria-invalid={!budgetOk} readOnly={readOnly} style={{ maxWidth: 200 }} />
-              )}
-            </Field>
+            {/* The chat has a limit per message instead. */}
+            {a.id !== 'assistant' && (
+              <Field label={t('ag.budget')} className="span-2" hint={t('ag.budgetHint')}>
+                {(fid, h) => (
+                  <input id={fid} aria-describedby={h} className="input num" type="number" min={0} max={1e9} step={1} value={bu} onChange={(e) => setBudget(e.target.value)} aria-invalid={!budgetOk} readOnly={readOnly} style={{ maxWidth: 200 }} />
+                )}
+              </Field>
+            )}
             <p className="faint span-2" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
               {a.budget.tokens ? t('ag.spentOf', { n: fmt.int(a.budget.spent), max: fmt.int(a.budget.tokens) }) : t('ag.spent', { n: fmt.int(a.budget.spent) })}{' '}
               {!a.budget.paid && t(a.model.provider === 'claude-code' ? 'ag.notPaidSub' : 'ag.notPaid')}
@@ -788,7 +791,7 @@ export function AgentDetailPage({ id }: { id: string }) {
                   </div>
                   {shown?.version === v.version && (
                     <pre className="code-block" style={{ margin: '0 var(--s-4) var(--s-3)', whiteSpace: 'pre-wrap' }}>
-                      {`${t('ag.conn')}: ${shown.model ? [shown.model.connectionName || shown.model.connection, shown.model.model].filter(Boolean).join(' · ') : t('ag.connDefaultShort')}\n${t('ag.budget')}: ${shown.budget ? fmt.int(shown.budget) : '0'}\n\n${shown.criteria}`}
+                      {`${t('ag.conn')}: ${shown.model ? [shown.model.connectionName || shown.model.connection, shown.model.model].filter(Boolean).join(' · ') : t('ag.connDefaultShort')}${a.id === 'assistant' ? '' : `\n${t('ag.budget')}: ${shown.budget ? fmt.int(shown.budget) : '0'}`}\n\n${shown.criteria}`}
                     </pre>
                   )}
                 </div>
