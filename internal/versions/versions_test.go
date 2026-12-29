@@ -2,6 +2,7 @@ package versions
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -175,6 +176,39 @@ func TestSelect(t *testing.T) {
 	lexical := upd.Strategy{Kind: "pattern", Pattern: `release-\d{4}-\d{2}`}
 	if got := Select(ref(t, "app:release-2024-03"), lexical, []string{"release-2024-01", "release-2024-07", "release-2025-02", "other"}); !reflect.DeepEqual(got, []string{"release-2025-02", "release-2024-07"}) {
 		t.Errorf("lexical pattern: %v", got)
+	}
+}
+
+// A tag with a word before the version was ordered by text, where 1.9 goes
+// after 1.10: approving the «update» went back a version.
+func TestSelectPatternWithPrefix(t *testing.T) {
+	cases := []struct {
+		name, current, pattern string
+		tags, want             []string
+	}{
+		{"no downgrade", "cpu-1.10.1", `cpu-\d+\.\d+\.\d+`, []string{"cpu-1.9.4", "cpu-1.10.0", "cpu-1.10.1"}, nil},
+		{"numeric order", "cpu-1.9.4", `cpu-\d+\.\d+\.\d+`, []string{"cpu-1.9.5", "cpu-1.10.1", "cpu-1.10.0", "cpu-1.8.9"}, []string{"cpu-1.10.1", "cpu-1.10.0", "cpu-1.9.5"}},
+		{"another prefix is another build", "cpu-1.10.1", `.+`, []string{"cuda-1.11.0", "1.12.0", "cpu-1.10.2"}, []string{"cpu-1.10.2"}},
+		{"another suffix is another build", "cpu-1.10.1-slim", `.+`, []string{"cpu-1.11.0", "cpu-1.11.0-slim"}, []string{"cpu-1.11.0-slim"}},
+		{"v after the prefix", "app-v1.10.0", `app-v.+`, []string{"app-v1.9.0", "app-v1.11.0"}, []string{"app-v1.11.0"}},
+		{"build counter", "b999", `b\d+`, []string{"b1000", "b998"}, []string{"b1000"}},
+		{"timestamp", "RELEASE.2024-09-22T00-33-43Z", `RELEASE\..+Z`, []string{"RELEASE.2024-08-29T01-40-52Z", "RELEASE.2024-10-02T17-50-41Z"}, []string{"RELEASE.2024-10-02T17-50-41Z"}},
+		{"long timestamp", "main-1727000000", `main-\d+`, []string{"main-1726000000", "main-1727900000"}, []string{"main-1727900000"}},
+		{"bare timestamp", "20240922153000", `\d+`, []string{"20240822153000", "20241022153000"}, []string{"20241022153000"}},
+		{"java 8", "8u392-b08-jre", `8u\d+-b\d+-jre`, []string{"8u382-b05-jre", "8u402-b06-jre"}, []string{"8u402-b06-jre"}},
+		{"architecture in front", "arm64v8-5.9.0-ls300", `arm64v8-.+`, []string{"arm64v8-5.8.1-ls299", "arm64v8-5.10.0-ls1"}, []string{"arm64v8-5.10.0-ls1"}},
+		{"commit hash behind", "version-1.40.2.8395-c67dce28e", `version-.+`, []string{"version-1.41.0.8992-8463ad060", "version-1.9.0.1-fffffff9a"}, []string{"version-1.41.0.8992-8463ad060"}},
+		{"date and hash", "main-20240922-abc1234", `main-.+`, []string{"main-20241022-def5678", "main-20240801-fff9999"}, []string{"main-20241022-def5678"}},
+		{"only a hash", "main-1a2b3c4", `main-.+`, []string{"main-9f8e7d6"}, nil},
+		{"number in the build name", "cu121-1.10.1", `cu\d+-.+`, []string{"cu124-1.9.4", "cu124-1.11.0", "cu121-1.10.2"}, []string{"cu121-1.10.2"}},
+		{"second version goes down", "py3.10-2.0.1", `py.+`, []string{"py3.11-1.9.0", "py3.11-2.0.1"}, []string{"py3.11-2.0.1"}},
+		{"a date is not a version", "cpu-1.10.1", `cpu-.+`, []string{"cpu-20230101", "cpu-1.11", "cpu-1.11.0-rc1"}, nil},
+		{"no version, no order", "bookworm", `[a-z]+`, []string{"bullseye", "trixie"}, nil},
+	}
+	for _, c := range cases {
+		if got := Select(ref(t, "x/y:"+c.current), upd.Strategy{Kind: "pattern", Pattern: c.pattern}, c.tags); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %s → %v, want %v", c.name, c.current, got, c.want)
+		}
 	}
 }
 

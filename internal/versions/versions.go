@@ -460,32 +460,27 @@ func Select(current upd.ImageRef, s upd.Strategy, tags []string) []string {
 		if err != nil {
 			return nil
 		}
-		cur, curOK := Parse(current.Tag)
-		var newer []Version
-		var plain []string
-		for _, t := range tags {
-			if t == current.Tag || !re.MatchString(t) {
-				continue
-			}
-			// A version is only compared with versions: one stray tag
-			// («lts-alpine») ordered by text put «9.0» above «10.0».
-			if v, ok := Parse(t); ok && curOK {
-				if v.Family == cur.Family && Compare(v, cur) > 0 {
+		if cur, ok := Parse(current.Tag); ok {
+			var newer []Version
+			for _, t := range tags {
+				if v, ok := Parse(t); ok && re.MatchString(t) && v.Family == cur.Family && Compare(v, cur) > 0 {
 					newer = append(newer, v)
 				}
 			}
-			plain = append(plain, t)
-		}
-		if curOK {
 			return sortDesc(newer)
 		}
-		sort.Sort(sort.Reverse(sort.StringSlice(plain)))
+		// Never by text: there 1.9 goes after 1.10, and cpu-1.10.1 was
+		// «updated» to cpu-1.9.4.
+		text, cur := shape(current.Tag)
+		groups := map[string][][]string{}
 		var out []string
-		for _, t := range plain {
-			if t > current.Tag {
+		for _, t := range tags {
+			if s, g := shape(t); s == text && re.MatchString(t) && newerGroups(cur, g) && groups[t] == nil {
+				groups[t] = g
 				out = append(out, t)
 			}
 		}
+		slices.SortStableFunc(out, func(a, b string) int { return cmpGroups(groups[b], groups[a]) })
 		return out
 	}
 	return nil
