@@ -88,7 +88,6 @@ type runner struct {
 	cfg       Config
 	state     State
 	pushToken string
-	lastPush  time.Time
 	created   time.Time
 	cancel    context.CancelFunc
 	wake      chan struct{}
@@ -96,6 +95,9 @@ type runner struct {
 	openIncident   int64
 	closedIncident int64
 	configKey      string // see View.ConfigKey
+	// closeSeen: already woken for the window that closed (its check may not
+	// have been able to tell, and has its own pace to look again).
+	closeSeen bool
 }
 
 type Engine struct {
@@ -191,10 +193,13 @@ func scanRunner(rows interface{ Scan(...any) error }) (*runner, error) {
 	r.cfg.ID = id
 	r.cfg.ApplyDefaults()
 	json.Unmarshal([]byte(stateJSON), &r.state)
-	// A push monitor that was up got its last push at its last check: a
-	// restart must not count the wait from when the monitor was created.
-	if r.cfg.Type == "push" && r.state.Status == StatusUp {
-		r.lastPush = r.state.LastCheck
+	if r.cfg.Type == "push" && r.state.PushFrom.IsZero() {
+		// Saved before the wait was kept: one that was up got its last push at
+		// its last check.
+		r.state.PushFrom = r.created
+		if r.state.Status == StatusUp {
+			r.state.LastPush = r.state.LastCheck
+		}
 	}
 	if r.state.Status == "" {
 		r.state.Status = StatusUnknown
@@ -248,7 +253,7 @@ func (e *Engine) loop(ctx context.Context, id int64, wake chan struct{}) {
 		e.mu.Unlock()
 		return
 	}
-	first := time.Duration(mrand.Int64N(int64(min(time.Duration(r.cfg.Interval)*time.Second, 20*time.Second)) + 1))
+	first := spread(r.cfg)
 	e.mu.Unlock()
 	t := time.NewTimer(first)
 	defer t.Stop()
@@ -273,6 +278,11 @@ func (e *Engine) loop(ctx context.Context, id int64, wake chan struct{}) {
 	}
 }
 
+// spread is a random delay, so that many monitors don't check at once.
+func spread(cfg Config) time.Duration {
+	return time.Duration(mrand.Int64N(int64(min(time.Duration(cfg.Interval)*time.Second, 20*time.Second)) + 1))
+}
+
 // tick runs one check and returns the delay before the next one.
 func (e *Engine) tick(ctx context.Context, id int64) time.Duration {
 	e.mu.Lock()
@@ -282,20 +292,17 @@ func (e *Engine) tick(ctx context.Context, id int64) time.Duration {
 		return 0
 	}
 	cfg := r.cfg
-	lastPush, created := r.lastPush, r.created
+	lastPush, from := r.state.LastPush, r.state.PushFrom
 	e.mu.Unlock()
 
 	var obs Observation
 	if cfg.Type == "push" {
 		interval := time.Duration(cfg.Interval) * time.Second
 		grace := time.Duration(cfg.Grace) * time.Second
-		o, due := PushObservation(lastPush, created, interval, grace, time.Now())
+		o, due := PushObservation(lastPush, from, interval, grace, time.Now())
 		if !due {
-			ref := lastPush
-			if ref.IsZero() {
-				ref = created
-			}
-			return time.Until(ref.Add(interval+grace)) + time.Second
+			e.closePushWindow(id)
+			return time.Until(pushDeadline(lastPush, from, interval, grace)) + time.Second
 		}
 		obs = o
 	} else {
@@ -404,6 +411,9 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 	}
 	prev := r.state
 	env := e.envLocked(r, obs.At)
+	if r.cfg.Type == "push" && obs.Kind != "push_missing" {
+		env.ParentSuspect = false // the job says it once: nothing would check it again
+	}
 	if r.cfg.loadMetric() && (obs.Outcome == OutcomeFail || obs.Outcome == OutcomeDegraded) && !prev.Status.Bad() {
 		since := obs.At // the gap that counts is from the last incident to where this failure began
 		if prev.FailCount > 0 && !prev.FailSince.IsZero() {
@@ -425,6 +435,9 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 		st.Since = e.containerGoneSinceLocked(id, obs.At)
 	}
 	r.state = st
+	if !st.ReleasedAt.IsZero() && obs.At.Sub(st.ReleasedAt) < releaseWait && obs.Retry == 0 {
+		next = min(next, releaseRetry)
+	}
 
 	hbStatus := obs.status()
 	if st.InMaintenance {
@@ -441,8 +454,7 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 	if _, err := e.DB.ExecContext(ctx, `INSERT INTO heartbeats(monitor_id,t,status,latency,message) VALUES(?,?,?,?,?)`, id, hb.T, string(hb.Status), hb.Latency, hb.Message); err != nil {
 		e.Log.Error("store heartbeat", "err", err)
 	}
-	stateJSON, _ := json.Marshal(st)
-	e.DB.ExecContext(ctx, `UPDATE monitors SET state=? WHERE id=?`, string(stateJSON), id)
+	e.saveStateLocked(r)
 
 	for _, ef := range effs {
 		e.runEffectLocked(ctx, r, ef, obs.At)
@@ -458,7 +470,7 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 		}
 	}
 	if prev.Status.Bad() && st.Status == StatusUp {
-		e.releaseChildrenLocked(r)
+		e.releaseChildrenLocked(r, prev.Status, obs.At)
 	}
 	if (obs.Outcome == OutcomeFail || obs.Outcome == OutcomeDegraded) && (st.FailCount > 0 || st.Status != prev.Status) {
 		e.wakeContainersLocked(r)
@@ -526,34 +538,86 @@ func (e *Engine) childrenLocked(parent int64) []*runner {
 	return out
 }
 
-func (e *Engine) releaseChildrenLocked(parent *runner) {
-	kids := e.childrenLocked(parent.cfg.ID)
-	var cs []Child
-	byID := map[int64]*runner{}
-	for _, k := range kids {
-		if k.cfg.ArchivedAt != nil {
-			continue // an archived service is gone: never part of an alert
+func (e *Engine) saveStateLocked(r *runner) {
+	stateJSON, _ := json.Marshal(r.state)
+	e.DB.Exec(`UPDATE monitors SET state=? WHERE id=?`, string(stateJSON), r.cfg.ID)
+}
+
+// releaseChildrenLocked runs when parent recovers: the monitors it was
+// silencing are checked again before announceReleased tells of them.
+func (e *Engine) releaseChildrenLocked(parent *runner, was Status, at time.Time) {
+	for _, k := range e.childrenLocked(parent.cfg.ID) {
+		if k.cfg.ArchivedAt != nil || k.state.SuppressedBy != parent.cfg.ID || was != StatusDown && !k.state.ReleasedAt.IsZero() {
+			continue
 		}
-		cs = append(cs, Child{ID: k.cfg.ID, State: &k.state})
-		byID[k.cfg.ID] = k
+		k.state = Release(k.state, at, e.envLocked(k, at))
+		e.saveStateLocked(k)
+		e.wakeSoonLocked(k)
 	}
-	released := ReleaseChildren(parent.cfg.ID, cs)
+}
+
+// announceReleased sends, in one notice per parent, the monitors that stayed
+// down after it came back.
+func (e *Engine) announceReleased(now time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	still := map[int64][]*runner{}
+	for _, r := range e.orderLocked() {
+		s := &r.state
+		if s.ReleasedAt.IsZero() || r.cfg.Inactive() || now.Sub(s.ReleasedAt) < releaseWait {
+			continue
+		}
+		env := e.envLocked(r, now)
+		switch {
+		case env.DownParent != 0:
+			*s = Release(*s, now, env)
+			e.saveStateLocked(r)
+		case env.InMaintenance:
+			// What it did before the window says nothing of how it is after it.
+			if !s.InMaintenance || s.StillBad {
+				s.InMaintenance, s.StillBad = true, false
+				e.saveStateLocked(r)
+			}
+		case s.InMaintenance || env.HostOff != 0 || env.RetiredParent != 0:
+			// Its next check settles it.
+		case env.ParentSuspect && now.Sub(s.ReleasedAt) < parentSuspectWait:
+		case r.cfg.Type == "push" && !now.Before(pushDeadline(s.LastPush, s.PushFrom, time.Duration(r.cfg.Interval)*time.Second, time.Duration(r.cfg.Grace)*time.Second)) &&
+			now.Sub(s.ReleasedAt) < min(time.Duration(r.cfg.Interval+r.cfg.Grace)*time.Second, parentSuspectWait):
+		case s.StillBad || r.cfg.Type == "push": // nobody can check a push monitor: its job's last word stands
+			still[s.SuppressedBy] = append(still[s.SuppressedBy], r)
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(still)) {
+		e.stillDownLocked(e.mons[id], still[id])
+	}
+}
+
+// stillDownLocked tells of the monitors that stayed down after parent came
+// back; parent is nil if it was deleted since.
+func (e *Engine) stillDownLocked(parent *runner, kids []*runner) {
+	ctx := context.Background()
 	var names []string
 	var alerts []int64
-	for _, id := range released {
-		k := byID[id]
-		stateJSON, _ := json.Marshal(k.state)
-		e.DB.Exec(`UPDATE monitors SET state=? WHERE id=?`, string(stateJSON), id)
-		e.DB.Exec(`UPDATE incidents SET notified=1 WHERE monitor_id=? AND ended_at IS NULL`, id)
-		if k.cfg.Notify {
-			names = append(names, k.cfg.Name)
-			if iid := e.openIncidentLocked(context.Background(), k); iid != 0 {
-				alerts = append(alerts, iid)
-			}
+	for _, k := range kids {
+		k.state = free(k.state)
+		k.state.Notified = k.state.Status
+		e.saveStateLocked(k)
+		e.DB.Exec(`UPDATE incidents SET notified=1 WHERE monitor_id=? AND ended_at IS NULL`, k.cfg.ID)
+		e.Hub.Publish("monitor", e.viewLocked(k, e.lastUptimes(k.cfg.ID)))
+		if !k.cfg.Notify {
+			continue
+		}
+		if parent == nil {
+			e.send(ctx, e.message(k, Effect{Kind: EffectNotify, Notify: notifyFor(k.state.Status), Status: k.state.Status, Message: k.state.LastMessage}))
+			continue
+		}
+		names = append(names, k.cfg.Name)
+		if iid := e.openIncidentLocked(ctx, k); iid != 0 {
+			alerts = append(alerts, iid)
 		}
 	}
 	if len(names) > 0 {
-		e.send(context.Background(), notify.Notification{
+		e.send(ctx, notify.Notification{
 			Kind:      "dependency",
 			Monitor:   parent.cfg.Name,
 			Status:    "down",
@@ -802,6 +866,10 @@ func (e *Engine) announceLoop(ctx context.Context) {
 			return
 		case now := <-t.C:
 			e.announceWindows(now)
+			e.mu.Lock()
+			e.wakeClosedLocked(now)
+			e.mu.Unlock()
+			e.announceReleased(now)
 		}
 	}
 }
@@ -815,18 +883,57 @@ func (e *Engine) ReloadWindows(ctx context.Context) error {
 	defer e.mu.Unlock()
 	now := time.Now()
 	for _, r := range e.mons {
-		in := e.inMaintenanceLocked(r.cfg.ID, now)
-		if in != r.state.InMaintenance {
-			r.state.InMaintenance = in
-			if !in {
-				// let the state machine see the window close on the next check
-				r.state.InMaintenance = true
-				e.wakeLocked(r)
-			}
+		if !r.state.InMaintenance && e.inMaintenanceLocked(r.cfg.ID, now) {
+			r.state.InMaintenance = true
 			e.Hub.Publish("monitor", e.viewLocked(r, nil))
 		}
 	}
+	e.wakeClosedLocked(now)
 	return nil
+}
+
+// wakeClosedLocked checks the monitors whose window has closed: the state
+// machine sees it on their next check, which may be a day away.
+func (e *Engine) wakeClosedLocked(now time.Time) {
+	for _, r := range e.mons {
+		closed := r.state.InMaintenance && !e.inMaintenanceLocked(r.cfg.ID, now)
+		if closed && !r.closeSeen {
+			e.wakeSoonLocked(r)
+		}
+		r.closeSeen = closed
+	}
+}
+
+// closePushWindow ends the maintenance of a push monitor that is not overdue.
+// It has no check to make, so a failure its job reported inside the window is
+// told now.
+func (e *Engine) closePushWindow(id int64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.mons[id]
+	if r == nil || !r.state.InMaintenance || e.inMaintenanceLocked(id, time.Now()) {
+		return
+	}
+	s := &r.state
+	s.InMaintenance = false
+	if s.Status.Bad() && s.Notified != s.Status && s.SuppressedBy == 0 && !s.Flapping && r.cfg.Notify {
+		s.Notified = s.Status
+		e.runEffectLocked(context.Background(), r, Effect{Kind: EffectNotify, Notify: notifyFor(s.Status), Status: s.Status, Message: s.LastMessage}, time.Now())
+	}
+	e.saveStateLocked(r)
+	e.Hub.Publish("monitor", e.viewLocked(r, e.lastUptimes(id)))
+}
+
+// wakeSoonLocked is wakeLocked for many monitors at a time.
+func (e *Engine) wakeSoonLocked(r *runner) {
+	if wake := r.wake; wake != nil {
+		time.AfterFunc(spread(r.cfg), func() {
+			select {
+			case wake <- struct{}{}:
+			default:
+			}
+		})
+	}
 }
 
 func (e *Engine) wakeLocked(r *runner) {
@@ -995,6 +1102,23 @@ func (e *Engine) insert(ctx context.Context, cfg Config, token string, st State)
 	return e.insertLocked(ctx, cfg, token, st, "")
 }
 
+// pushWait sets in st since when a push monitor saved as cfg waits for its
+// signal: as before if it goes on watching the same (old, nil if it is new),
+// from now if it was created, resumed or changed.
+func pushWait(old *runner, cfg Config, st State, now time.Time) State {
+	switch {
+	case cfg.Type != "push":
+	case old != nil && old.cfg.Inactive() == cfg.Inactive() && old.cfg.Type == cfg.Type && old.cfg.Target == cfg.Target:
+		st.LastPush, st.PushFrom = old.state.LastPush, old.state.PushFrom
+		if cfg.Interval+cfg.Grace < old.cfg.Interval+old.cfg.Grace {
+			st.PushFrom = now
+		}
+	default:
+		st.PushFrom = now
+	}
+	return st
+}
+
 // insertLocked writes a monitor, new or not, and ends its open incidents when
 // closeReason is set, in the database and in memory under one hold of the
 // lock: the configuration file may take the monitor over at any other time.
@@ -1014,9 +1138,10 @@ func (e *Engine) insertLocked(ctx context.Context, cfg Config, token string, st 
 		return View{}, err
 	}
 	defer tx.Rollback()
-	stJSON, _ := json.Marshal(st)
 	now := time.Now()
 	id := cfg.ID
+	st = pushWait(e.mons[id], cfg, st, now)
+	stJSON, _ := json.Marshal(st)
 	if id == 0 {
 		res, err := tx.ExecContext(ctx, `INSERT INTO monitors(config,state,created_at) VALUES('{}',?,?)`, string(stJSON), now.UnixMilli())
 		if err != nil {
@@ -1650,7 +1775,7 @@ func (e *Engine) Push(token, status, msg string, ping *float64) error {
 	for mid, r := range e.mons {
 		if r.pushToken != "" && r.pushToken == token {
 			id = mid
-			r.lastPush = time.Now()
+			r.state.LastPush = time.Now()
 		}
 	}
 	e.mu.Unlock()

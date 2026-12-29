@@ -3,7 +3,7 @@ title: Notifications
 description: Send alerts to ntfy, to dozens of services through shoutrrr, or to a signed webhook.
 ---
 
-Farranest alerts only on confirmed failures. A check retries (three times by default, with an interval that doubles) before an alert opens, and a recovery message follows when it closes. Flapping services are grouped into one alert.
+Farranest alerts only on confirmed failures. A check retries (three times by default, with an interval that doubles; a push monitor alerts at the first failure) before an alert opens, and a recovery message follows when it closes. Flapping services are grouped into one alert.
 
 Set channels under *Settings → Alerts*. Each has a test button. ntfy, the shoutrrr channels and the quiet hours can also be set from a YAML file: see [Configuration as code](../configuration-as-code/).
 
@@ -76,6 +76,8 @@ Both are recorded in the audit log and apply to that incident only: a new outage
 ## Maintenance notices
 
 When a planned maintenance window starts, an info notice says so and until when; another one says when it ends. A window that repeats daily or weekly is announced each time. A start or end that happens while Farranest is stopped is announced when it is back. Windows Farranest opens by itself around an update, a container action or a runbook step are not announced. Turn the notices off with *Settings → Alerts → Announce maintenance*.
+
+The monitors in a window are still checked but do not alert. When it ends, those that were in maintenance are checked again within a minute, also the ones that run once a day, and you hear about what still fails, including a service that was flapping and stayed down. A push monitor cannot be checked: if its signal is overdue, or the last thing its job said was that it failed, the notice goes out then.
 
 ## Monthly report
 

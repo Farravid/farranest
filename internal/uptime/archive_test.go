@@ -202,6 +202,8 @@ func TestArchivedChildIsLeftOutOfDependencyAlert(t *testing.T) {
 		t.Fatal(err)
 	}
 	te.Apply(parent, Observation{At: time.Now(), Outcome: OutcomeOK, Message: "200"})
+	fail(kept)
+	te.announceReleased(time.Now().Add(releaseWait))
 	var dep *notify.Notification
 	for _, n := range te.sent.about(parent) {
 		if n.Kind == "dependency" {

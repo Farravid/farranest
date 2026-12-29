@@ -678,14 +678,7 @@ func (v *Vigilante) targets(ctx context.Context, incs []*incident) ([]target, []
 		}
 		v.get(ctx, fmt.Sprintf("/api/v1/monitors/%d", in.MonitorID), &mon)
 		in.parents = mon.ParentIDs
-		mons := append([]int64{in.MonitorID}, mon.ParentIDs...)
-		for i := range cts {
-			c := &cts[i]
-			if c.MonitorID != nil && slices.Contains(mons, *c.MonitorID) {
-				in.container = c
-				break
-			}
-		}
+		in.container = v.containerOf(ctx, in, cts)
 		if in.container != nil {
 			add(target{container: in.container.ID, name: in.container.Name, machineID: in.container.MachineID, incident: in})
 			continue
@@ -756,6 +749,32 @@ func (v *Vigilante) targets(ctx context.Context, incs []*incident) ([]target, []
 		}
 	}
 	return out, cts
+}
+
+// containerOf is the container of the incident's monitor. Without one, its
+// docker parent's: the only one, though it seems to work (an app that hangs),
+// or the first of several that does not.
+func (v *Vigilante) containerOf(ctx context.Context, in *incident, cts []ctr) *ctr {
+	var parents []*ctr
+	for i := range cts {
+		c := &cts[i]
+		switch {
+		case c.MonitorID == nil:
+		case *c.MonitorID == in.MonitorID:
+			return c
+		case slices.Contains(in.parents, *c.MonitorID):
+			parents = append(parents, c)
+		}
+	}
+	if len(parents) == 1 {
+		return parents[0]
+	}
+	for _, c := range parents {
+		if !v.works(ctx, c) {
+			return c
+		}
+	}
+	return nil
 }
 
 // works: a dependency that is running, healthy as far as it says, not between

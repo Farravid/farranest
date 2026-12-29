@@ -23,6 +23,9 @@ type doer struct {
 	now    time.Time
 	actors []string
 	tasks  string // GET /tasks?machine=4
+	// The containers, instead of the usual ones, and what every monitor depends on.
+	cts     []map[string]any
+	parents []int64
 }
 
 func (d *doer) Do(ctx context.Context, c caller.Caller, method, path string, body any, h map[string]string) (int, json.RawMessage, error) {
@@ -48,6 +51,9 @@ func (d *doer) Do(ctx context.Context, c caller.Caller, method, path string, bod
 			{"id": "1:jellyfin", "machineId": 1, "name": "jellyfin", "monitorId": 12},
 			{"id": "1:gluetun", "machineId": 1, "name": "gluetun"},
 		}
+		if d.cts != nil {
+			v = d.cts
+		}
 	case path == "/api/v1/tasks?machine=4":
 		return 200, json.RawMessage(d.tasks), nil
 	case path == "/api/v1/jobs/7":
@@ -63,7 +69,7 @@ func (d *doer) Do(ctx context.Context, c caller.Caller, method, path string, bod
 	case path == "/api/v1/machines/9":
 		v = map[string]any{"id": 9, "mem": map[string]any{"usedBytes": 4 << 30, "totalBytes": 16 << 30}, "swap": map[string]any{"usedBytes": 3 << 30, "totalBytes": 4 << 30}, "memPressurePct": 0, "memPressureHour": map[string]any{"mean": 0, "max": 0, "minutes": 60}}
 	case strings.HasPrefix(path, "/api/v1/monitors/"):
-		v = map[string]any{"parentIds": []int64{}}
+		v = map[string]any{"parentIds": append([]int64{}, d.parents...)}
 	case strings.HasPrefix(path, "/api/v1/homelab/nodes/"):
 		self := strings.TrimPrefix(path, "/api/v1/homelab/nodes/")
 		var edges []map[string]string
@@ -506,3 +512,34 @@ type fnAgent func(perfiles.Call) perfiles.Reply
 
 func (f fnAgent) Run(_ context.Context, c perfiles.Call) (perfiles.Reply, error) { return f(c), nil }
 func (fnAgent) Correct(context.Context, perfiles.Correction)                     {}
+
+// The container to act on is the monitor's own. A parent's is second best, and
+// between several, one that fails.
+func TestTargetIsTheContainerThatFails(t *testing.T) {
+	ctr := func(name string, monitor int64, state string) map[string]any {
+		return map[string]any{"id": "1:" + name, "machineId": 1, "name": name, "monitorId": monitor, "state": state}
+	}
+	for name, c := range map[string]struct {
+		cts     []map[string]any
+		parents []int64
+		want    string
+	}{
+		"its own, with a healthy parent":       {[]map[string]any{ctr("db", 50, "running"), ctr("paperless", 10, "exited")}, []int64{50}, "1:paperless"},
+		"its own, with a parent that fails":    {[]map[string]any{ctr("db", 50, "exited"), ctr("paperless", 10, "exited")}, []int64{50}, "1:paperless"},
+		"the only parent, hung":                {[]map[string]any{ctr("paperless", 50, "running")}, []int64{50}, "1:paperless"},
+		"the parent that fails":                {[]map[string]any{ctr("db", 50, "running"), ctr("paperless", 51, "exited")}, []int64{50, 51}, "1:paperless"},
+		"several parents and all of them work": {[]map[string]any{ctr("db", 50, "running"), ctr("paperless", 51, "running")}, []int64{50, 51}, ""},
+	} {
+		v, _, _ := setup(t)
+		d := v.Doer.(*doer)
+		d.cts, d.parents = c.cts, c.parents
+		ts, _ := v.targets(context.Background(), []*incident{{ID: 1, MonitorID: 10}})
+		got := ""
+		for _, x := range ts {
+			got += x.container
+		}
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}

@@ -25,6 +25,8 @@ type ManagedItem struct {
 	// applied with that number; the one the entry had is archived. 0 keeps
 	// the entry's own, or creates one.
 	Adopt int64
+	// RetriesUnset: the entry does not say its retries; Config has the default.
+	RetriesUnset bool
 }
 
 // ManagedError is why one entry can't be applied.
@@ -201,6 +203,9 @@ func (e *Engine) ApplyManaged(ctx context.Context, items []ManagedItem, with Man
 		for _, k := range it.DependsOn {
 			cfg.ParentIDs = append(cfg.ParentIDs, ids[k])
 		}
+		if cfg.Type == "push" && it.RetriesUnset && old != nil && old.cfg.Type == "push" && old.cfg.Retries == 3 {
+			cfg.Retries = 3 // from when that was the default
+		}
 		cfg.ApplyDefaults()
 		var oldCfg *Config
 		if old != nil {
@@ -221,11 +226,16 @@ func (e *Engine) ApplyManaged(ctx context.Context, items []ManagedItem, with Man
 				n.state.Since = now // as in SetArchived
 			}
 			if !revived[id] && old.cfg.Inactive() == cfg.Inactive() && old.cfg.Type == cfg.Type && old.cfg.Target == cfg.Target {
-				n.created, n.lastPush = old.created, old.lastPush
+				n.created = old.created
 			}
 			if reason == "" {
 				n.openIncident, n.closedIncident = old.openIncident, old.closedIncident
 			}
+		}
+		if revived[id] {
+			n.state = pushWait(nil, cfg, n.state, now)
+		} else {
+			n.state = pushWait(old, cfg, n.state, now)
 		}
 		if cfg.Type == "push" && n.pushToken == "" {
 			n.pushToken = newToken()

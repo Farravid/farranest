@@ -10,7 +10,7 @@ func monitorFields(nameRequired bool) []param {
 		{Name: "target", Type: "string", Desc: "What it checks: http, a URL; tcp and tls, host:port; ping, a host; dns and domain, a name; push, empty: the service calls in."},
 		{Name: "interval", Type: "integer", Desc: "Seconds between checks (default 60).", Min: 10, Max: 86400},
 		{Name: "timeout", Type: "integer", Desc: "Seconds it waits (default 10).", Min: 1, Max: 120},
-		{Name: "retries", Type: "integer", Desc: "Failures in a row before it alerts (default 3).", Min: 1, Max: 20},
+		{Name: "retries", Type: "integer", Desc: "Failures in a row before it alerts (default 3; push, 1).", Min: 1, Max: 20},
 		{Name: "expectedStatus", Type: "string", Desc: "http: good codes, \"200-299,401\"."},
 		{Name: "keyword", Type: "string", Desc: "http: text to look for in the page."},
 		{Name: "keywordMode", Type: "string", Desc: "Whether the text must be there.", Enum: []string{"present", "absent"}},

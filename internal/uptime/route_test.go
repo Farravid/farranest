@@ -56,6 +56,8 @@ func TestRecoveryAfterStillDownNotice(t *testing.T) {
 		apply(child, OutcomeFail)
 	}
 	apply(parent, OutcomeOK)
+	apply(child, OutcomeFail)
+	te.announceReleased(at.Add(releaseWait))
 	apply(child, OutcomeOK)
 	var rec *notify.Notification
 	for _, n := range te.sent.about(child) {

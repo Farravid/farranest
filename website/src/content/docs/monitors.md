@@ -67,6 +67,12 @@ The machine has to allow it. Set `checks.enabled: true` in its `/etc/farranest/a
 - **The agent's Docker proxies are out of reach**, and so are Farranest's own, because their answers carry the passwords in your containers' environment. The port of a proxy on the machine is refused on all of its addresses.
 - **Going back to an older Farranest** that does not have this option makes it ignore *Check from*: it checks the address from itself, with the saved passwords and headers. Pause those monitors first.
 
+## Monitors that depend on another
+
+*Depends on* names what a monitor needs to work, such as the machine or the router in front of it. While that is down, the monitor's own failure is recorded without a notice.
+
+When it comes back, Farranest checks again the monitors that were failing and gives them about two minutes to start. Those that work by then send nothing. Those that still fail arrive together in one notice. If a check cannot tell, or a maintenance window opens in the meantime, the notice waits until a check fails again. A monitor that depends on something else that is still down stays silent until that comes back too.
+
 ## Domain expiry
 
 A domain expiry monitor asks the domain's registry when the registration ends. Write the domain name, such as `example.com`. A hostname or an address also works: `https://photos.example.com/` is read as `example.com`, the name the registry knows. Shared hosting names are read the same way: `files.s3.amazonaws.com` is read as `amazonaws.com`. IP addresses are not accepted.

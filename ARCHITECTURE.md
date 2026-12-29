@@ -381,7 +381,9 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
   answer.
 - **Dependencies.** `parentIds`. A child that fails while a parent is down is
   down with `suppressedBy`: the incident is recorded, no notice. When the
-  parent recovers, children still down notify then, grouped. While a parent
+  parent recovers, its children are checked again for `releaseWait` (90 s,
+  `releasedAt` in the saved state) and `announceReleased` sends one notice
+  with those that still fail and have no other parent down. While a parent
   fails without confirmation the child waits up to 10 min
   (`parentSuspectWait`) before confirming.
 - **Flapping.** More than `flapThreshold` changes in `flapWindow` set
@@ -391,7 +393,9 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
   history) but shows `maintenance` and does not notify. If it is down when the
   window closes, that is a new failure: it notifies on the first check that
   still fails, not on one that passes. While checks are inconclusive a failing
-  monitor stays in `maintenance`. Daily and weekly windows repeat at the
+  monitor stays in `maintenance`. The end of a window wakes its monitors
+  (`wakeClosedLocked`), spread over 20 s, so a monitor checked once a day
+  does not wait for its turn. Daily and weekly windows repeat at the
   same local time (`TZ`), also across DST changes. Container actions, runbooks
   and updates open windows through the API.
 - **Changing the target, pausing, archiving or deleting** a down monitor closes

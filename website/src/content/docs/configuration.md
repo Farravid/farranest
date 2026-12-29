@@ -324,7 +324,7 @@ restic backup /data && curl -fsS "https://farranest.example.com/api/v1/push/<tok
 curl -fsS "https://farranest.example.com/api/v1/push/<token>?status=down&msg=out+of+space"
 ```
 
-If nothing arrives within the interval plus the grace period (5 minutes by default), it counts as a failure and goes through the same confirmation as any other check.
+If nothing arrives within the interval plus the grace period (5 minutes by default), it counts as a failure. A push check alerts at the first failure, reported or missing, unless you give it more retries. Those you already had keep theirs: one created through the API, MCP or the configuration file may have 3, and then a job has to fail three times in a row before you hear of it. The wait starts at the last signal, or when you create or resume the monitor if that is later. Restarting Farranest or editing the monitor does not start it again.
 
 ## Language
 
