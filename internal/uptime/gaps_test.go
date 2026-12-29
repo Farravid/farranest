@@ -53,7 +53,7 @@ func (n *network) check() *SelfCheck {
 			}
 			return netcheck.Fail
 		},
-		leaves: func(_ context.Context, host, _ string) bool { return !strings.HasPrefix(host, "local") }}
+		leaves: func(_ context.Context, host, _ string, _ []net.IP) bool { return !strings.HasPrefix(host, "local") }}
 }
 
 var gwA, gwB = net.IPv4(192, 0, 2, 1), net.IPv4(192, 0, 2, 254)
@@ -203,7 +203,7 @@ func TestOnlyOtherMachinesProveTheNetwork(t *testing.T) {
 		t.Skip("this machine has no network")
 	}
 	for host, want := range map[string]bool{"127.0.0.1": false, own.String(): false, other: true} {
-		if got := leavesMachine(ctx, host, gw); got != want {
+		if got := leavesMachine(ctx, host, gw, nil); got != want {
 			t.Errorf("%s: %v, want %v", host, got, want)
 		}
 	}

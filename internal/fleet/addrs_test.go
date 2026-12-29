@@ -67,3 +67,18 @@ func TestHelloSavesNewAddrs(t *testing.T) {
 		t.Fatalf("after reload: %+v %q", m.addrs, m.gateway)
 	}
 }
+
+// The uptime engine asks before Start, with the agent not connected yet.
+func TestLocalNetworkBeforeStart(t *testing.T) {
+	f, _ := newFleet(t)
+	ctx := context.Background()
+	if gw, own, err := f.LocalNetwork(ctx); gw != "" || own != nil || err != nil {
+		t.Fatalf("without an agent: %q %v %v", gw, own, err)
+	}
+	id := handshake(t, f, newKey(), "", true).Machine
+	f.SetAddrs(ctx, id, []agentproto.Addr{{Iface: "eth0", CIDR: "192.0.2.10/24"}}, "192.0.2.1")
+	gw, own, err := (&Fleet{DB: f.DB}).LocalNetwork(ctx)
+	if err != nil || gw != "192.0.2.1" || len(own) != 1 || own[0].String() != "192.0.2.10" {
+		t.Fatalf("%q %v %v", gw, own, err)
+	}
+}

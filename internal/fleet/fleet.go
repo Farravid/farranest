@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"sort"
 	"strconv"
 	"strings"
@@ -1001,6 +1002,28 @@ func (f *Fleet) LocalID() int64 {
 		}
 	}
 	return 0
+}
+
+// LocalNetwork is the default gateway and the addresses the agent of the hub's
+// own host last said, both empty without one. It reads the database because the
+// uptime engine asks before Start loads the machines.
+func (f *Fleet) LocalNetwork(ctx context.Context) (gateway string, own []net.IP, err error) {
+	var saved string
+	err = f.DB.QueryRowContext(ctx, `SELECT addrs, gateway FROM machines WHERE local=1`).Scan(&saved, &gateway)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	var addrs []agentproto.Addr
+	json.Unmarshal([]byte(saved), &addrs)
+	for _, a := range addrs {
+		if ip, _, err := net.ParseCIDR(a.CIDR); err == nil {
+			own = append(own, ip)
+		}
+	}
+	return gateway, own, nil
 }
 
 // NamedMachine is a machine's identity without its readings.

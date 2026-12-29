@@ -97,10 +97,17 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
   one, a ping to the gateway, which counts only if it has answered before (many
   routers drop pings). It is pinged every five minutes, and the one that
   answered is kept in `kv` (`uptime.gateway`), because Farranest may start
-  before the router. It is forgotten when it has not answered for an hour
+  before the router. The gateway is the one the agent of the hub's machine last
+  gave (`fleet.LocalNetwork`, read from the database because the engine starts
+  before the fleet); if that agent has no route at the moment, the one in `kv`.
+  Without an agent it is the hub's own default route (`uptime.DefaultGateway`),
+  which in a bridge network is Docker: it always answers, so a router that is off
+  goes unnoticed and `selfCheckTarget` is needed. The scanner does not report a
+  gateway. It is forgotten when it has not answered for an hour
   (`gatewaySilence`: a router may be restarting or off) and an HTTP, TCP, ping
   or TLS check of another machine goes well (`SelfCheck.Reached`);
-  a service on Farranest's own machine proves nothing. If Farranest is isolated the observation is
+  a service on Farranest's own machine proves nothing, nor does a container that
+  shares a Docker network with it (`leavesMachine`). If Farranest is isolated the observation is
   inconclusive and one "Farranest lost the network" notice goes out, not one per
   service. It has its network back when the target or the gateway answers again,
   or the gateway is forgotten: a check that goes well only prompts the question,
