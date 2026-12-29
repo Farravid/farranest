@@ -83,7 +83,7 @@ The updates agent makes its two decisions whatever the autopilot's settings say.
 ## The limits you set
 
 - **Per action:** *Automatic*, *Proposes* or *Never*, in *Automation → Pilot*. A change of an app's configuration and a command ask even on *Automatic*.
-- **Per hour:** 10 automatic actions, from 1 to 100. After that, an agent's action waits for you.
+- **Per hour:** 10 automatic actions. After that, an agent's action waits for you. See [The hourly limit](../ai-agents/#the-hourly-limit).
 - **Per thing:** mark a service, a container, a machine or a monitor as [Hands off](../ai-agents/#hands-off) and every change of it asks. The container label `farranest.pilot=off` keeps the autopilot away from that container.
 - **All at once:** pause the autopilot. With [`FARRANEST_READ_ONLY`](../configuration/#read-only-mode) Farranest applies no updates and takes no action on an incident.
 

@@ -42,6 +42,20 @@ An API key that changes either setting waits for your approval, like any other c
 - **Ask the AI** on an update opens the chat with a question about its risk. The model reads the release notes.
 - When an update **fails and is reverted**, **Propose a fix** asks the model for a change to the compose file or `.env` in your repository. Secret values are masked before they go out: every value in an `.env` file, and in the compose file the variables whose name looks secret, passwords in URLs and the value after a flag like `--db-pass` or `-u`, also when they sit further inside a line, as in `environment: [DB_PASSWORD=x]` or a health check. A secret written any other way is not recognised, so keep secrets in `.env` files. The model can only add new variables, not change ones it has not seen. When the compose file is in a repository, the fix is opened as a **pull request**, which you merge. When the compose file lives on the host, the fix waits for you to apply it from the update page; an API key that asks to apply it gets a pending approval that shows the diff. Farranest never applies a fix from the model on its own, even one that only adds environment variables, because a variable such as `DOCKER_MODS` or `LD_PRELOAD` can run code in the container. After you merge or apply it, Farranest deploys, verifies and reverts if needed, like any update.
 
+## The hourly limit
+
+The autopilot does at most 10 things an hour on its own, over all its actions together: what its rules do, automatic updates, and what the watchdog and the house review ask for. It counts the last 60 minutes, not the hour on the clock, and an action that failed or was undone counts too. What you approve, what you do yourself and what an API key does are not limited by it, and do not count.
+
+At the limit:
+
+- An action of the watchdog or the house review waits for you as an approval, because the agent does not ask twice.
+- The rest, such as an automatic update, is left for later: Farranest tries again when there is room. It does not become an approval.
+- You get the notice **The pilot reached its limit**, once an hour at most.
+
+Deleting what the autopilot archived more than 30 days ago has its own limit, also 10 an hour, so that a long list does not use up the actions an alert needs.
+
+[`get_pilot`](../mcp-tools/) and `GET /api/v1/pilot` say the limit (`maxPerHour`) and how much is used (`usedThisHour`). You can set it from 1 to 100. The web has no control for it: an administrator changes it with `PUT /api/v1/pilot` and `{"maxPerHour": 20}` in their own signed-in session. An API key cannot, whatever its permissions.
+
 ## Hands off
 
 Mark a service, a container, a machine or a monitor as **Hands off** and nothing changes it without asking you. The button is on its page; for a service it is in *Edit*, and for a monitor in the menu of its page. Only an administrator sets or removes the mark.

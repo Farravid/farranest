@@ -3,7 +3,7 @@ title: Install
 description: Run Farranest with Docker Compose, try the demo, and update it.
 ---
 
-This page is about the hub. To go from the installation to a first alert, backup and update, follow [Your first hour](../first-hour/).
+This page is about the hub. To go from the installation to a first alert, backup and update, follow [Your first hour](../first-hour/). To have an AI agent do it with you, see [Install and run Farranest with an agent](../install-with-agent/).
 
 ## Requirements
 

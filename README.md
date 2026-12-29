@@ -114,7 +114,9 @@ It also works alongside Scrutiny, Dozzle, Healthchecks, NetAlertX, Portainer, Do
 
 ## Documentation
 
-<https://farravid.github.io/farranest/>: [install](https://farravid.github.io/farranest/install/), [configuration](https://farravid.github.io/farranest/configuration/), [notifications](https://farravid.github.io/farranest/notifications/), [local AI](https://farravid.github.io/farranest/local-ai/), [everything about AI](https://farravid.github.io/farranest/ai/), [homelab map](https://farravid.github.io/farranest/homelab-map/), [backups](https://farravid.github.io/farranest/backups/), [API and MCP](https://farravid.github.io/farranest/mcp/), [security](https://farravid.github.io/farranest/security/). The architecture is in [ARCHITECTURE.md](ARCHITECTURE.md).
+<https://farravid.github.io/farranest/>: [install](https://farravid.github.io/farranest/install/), [install with an AI agent](https://farravid.github.io/farranest/install-with-agent/), [configuration](https://farravid.github.io/farranest/configuration/), [notifications](https://farravid.github.io/farranest/notifications/), [local AI](https://farravid.github.io/farranest/local-ai/), [everything about AI](https://farravid.github.io/farranest/ai/), [homelab map](https://farravid.github.io/farranest/homelab-map/), [backups](https://farravid.github.io/farranest/backups/), [API and MCP](https://farravid.github.io/farranest/mcp/), [security](https://farravid.github.io/farranest/security/). The architecture is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+For an AI agent: [llms.txt](https://farravid.github.io/farranest/llms.txt) lists every page as Markdown.
 
 ## Contributing
 
