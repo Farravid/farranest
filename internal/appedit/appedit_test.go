@@ -31,6 +31,7 @@ type machine struct {
 	starts   int
 	up       func() // called as the app starts
 	free     bool
+	stuck    bool // the file can't be put back
 	offline  bool
 	cut      bool            // the answer to the write is lost
 	breaks   map[string]bool // files the app does not run with
@@ -140,6 +141,9 @@ func (m *machine) EditRestore(_ context.Context, _ int64, id string) error {
 	defer m.mu.Unlock()
 	if m.offline {
 		return fleet.ErrNotConnected
+	}
+	if m.stuck {
+		return &fleet.LookError{Msg: "no space left on device"}
 	}
 	old, ok := m.kept[id]
 	if !ok {
@@ -361,15 +365,93 @@ func TestGoesBackWhenItDoesNotWork(t *testing.T) {
 	}
 }
 
-func TestSaysWhenItCanNotGoBack(t *testing.T) {
+// The file back or not, and the app with it or not, are told apart, once.
+func TestSaysHowItWentBack(t *testing.T) {
+	for name, c := range map[string]struct {
+		spoil                func(*house)
+		status, message      string
+		title, file, running string
+	}{
+		"back and working": {func(h *house) {}, Reverted, "The file is back as it was and the app runs with it", "", "a", "a"},
+		// It runs now, and will not start again with either.
+		"back and failing": {func(h *house) { h.app.breaks["a"], h.app.running = true, "" }, Reverted, "The file is back as it was, but the app still fails", "A change of web was undone, but the app still fails", "a", "a"},
+		"not back":         {func(h *house) { h.app.stuck = true }, RevertFailed, "It could not be undone", "A change of web could not be undone", "b", "b"},
+	} {
+		for _, actor := range []string{"sam", System} {
+			t.Run(name+", asked by "+actor, func(t *testing.T) {
+				h := newHouse(t)
+				h.app.breaks["b"] = true
+				c.spoil(h)
+				e, err := h.Apply(context.Background(), "1:web", Input{Path: "/srv/web/compose.yaml", Old: "a", New: "b", Version: "a"}, actor, false)
+				if err == nil || e.Status != c.status || !strings.Contains(e.Message, c.message) {
+					t.Fatalf("%+v %v", e, err)
+				}
+				h.app.is(t, c.file, c.running)
+				var titles []string
+				for _, n := range h.notified {
+					titles = append(titles, n.Title)
+				}
+				want := c.title
+				if actor == System {
+					want = "" // the pilot tells it
+				}
+				if strings.Join(titles, "|") != want {
+					t.Errorf("notices %q, want %q", titles, want)
+				}
+			})
+		}
+	}
+}
+
+// Nobody hears that an app recovered while its change may still go back: its
+// monitors are recorded, and its restarts forgotten, once it holds.
+func TestNothingRecoversHalfway(t *testing.T) {
+	for name, c := range map[string]struct {
+		spoil               func(*house)
+		forgotten, recorded int
+	}{
+		"it holds":            {func(*house) {}, 1, 2},
+		"it does not stay up": {func(h *house) { h.app.breaks["b"] = true }, 1, 0}, // with the file back
+		"another monitor of it fails": {func(h *house) {
+			h.Probe = func(_ context.Context, id int64) (bool, string) { return id == 7, "connection refused" }
+		}, 2, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHouse(t)
+			forgotten, recorded := 0, 0
+			h.Monitors = func(string) []int64 { return []int64{7, 8} }
+			h.Forget = func(string) {
+				forgotten++
+				if h.app.breaks[h.app.running] {
+					t.Error("its restarts are forgotten while it falls")
+				}
+			}
+			h.Recheck = func(context.Context, int64) { recorded++ }
+			c.spoil(h)
+			h.change(false)
+			if forgotten != c.forgotten || recorded != c.recorded {
+				t.Errorf("forgotten %d times, %d monitors recorded", forgotten, recorded)
+			}
+		})
+	}
+}
+
+// Undone from the audit log with the app still failing: undone all the same.
+func TestUndoneAndStillFailing(t *testing.T) {
 	h := newHouse(t)
-	h.app.breaks["a"], h.app.breaks["b"] = true, true
-	h.app.running = "" // it runs now, and will not start again with either
 	e, err := h.change(false)
-	if err == nil || e.Status != RevertFailed || len(h.notified) != 1 {
-		t.Fatalf("%+v %v %v", e, err, h.notified)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.app.breaks["a"] = true
+	err = h.Audit.Undo(context.Background(), e.AuditID, "sam")
+	if !errors.As(err, new(*audit.Undone)) || !strings.Contains(err.Error(), "but the app still fails") {
+		t.Fatal(err)
 	}
 	h.app.is(t, "a", "a")
+	if by := h.Audit.WhoUndid(context.Background(), e.AuditID); by != "sam" || h.row(t).Status != Reverted {
+		t.Errorf("undone by %q, %+v", by, h.row(t))
+	}
 }
 
 // An app that was already down has nothing to go back to: the file does.
@@ -400,8 +482,7 @@ func TestTellsWhenItEnds(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	h = newHouse(t)
-	h.app.breaks["a"], h.app.breaks["b"] = true, true
-	h.app.running = ""
+	h.app.breaks["b"], h.app.stuck = true, true
 	if e, _ := h.change(false); e.Status != RevertFailed {
 		t.Fatalf("%+v", e)
 	}
@@ -690,5 +771,30 @@ func TestLookingDoesNotKeepTheTurn(t *testing.T) {
 			t.Errorf("%v", err)
 		}
 		release()
+	}
+}
+
+// The machine stops answering while the pilot's change is being written. The
+// pilot tells «Farranest leaves it as it was as soon as it answers» and ends; when
+// the machine answers, the file can not go back. Nobody else will tell.
+func TestWriteCutShortThatCannotGoBackIsToldOnce(t *testing.T) {
+	for _, actor := range []string{"sam", System} {
+		h := newHouse(t)
+		told := make(chan notify.Notification, 9)
+		h.Notify = func(n notify.Notification) { told <- n }
+		h.app.cut, h.app.stuck = true, true
+		if _, err := h.Apply(context.Background(), "1:web", Input{Path: "/srv/web/compose.yaml", Old: "a", New: "b", Version: "a"}, actor, false); err == nil {
+			t.Fatal("no error")
+		}
+		for range 500 {
+			if h.row(t).Status == RevertFailed {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(20 * time.Millisecond)
+		if e := h.row(t); e.Status != RevertFailed || len(told) != 1 {
+			t.Errorf("asked by %s: %s, %d notices", actor, e.Status, len(told))
+		}
 	}
 }

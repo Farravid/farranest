@@ -58,7 +58,7 @@ func aiDestinations(set *settings.Service) []outbound.Destination {
 // asked for is a correction of that agent; the brake goes to its activity.
 func newVigilante(d deps) *vigilante.Vigilante {
 	d.agents.Tools, d.agents.Pilot = d.tools, d.pl
-	v := &vigilante.Vigilante{DB: d.st.DB, Doer: d.doer, Agents: d.agents, Subscribe: d.hub.Subscribe, Publish: d.hub.Publish,
+	v := &vigilante.Vigilante{DB: d.st.DB, Doer: d.doer, Agents: d.agents, Subscribe: d.hub.Subscribe, Publish: d.hub.Publish, Notify: d.disp.Send,
 		LocalMachine: d.fl.LocalID, Log: d.log,
 		On: func() bool { e := d.agents.Endpoint(vigilante.Agent); return e.Enabled && e.Model != "" }}
 	d.pl.Defer = v.Defer

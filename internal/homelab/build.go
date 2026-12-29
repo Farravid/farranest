@@ -19,7 +19,7 @@ import (
 
 // Facts is everything the map is built from. Build reads nothing else.
 type Facts struct {
-	Now        time.Time
+	Now        time.Time // in the time zone of Settings
 	Machines   []fleet.Machine
 	Containers map[int64][]fleet.ContainerView
 	Units      map[int64][]agentproto.Unit
@@ -446,7 +446,7 @@ func (b *builder) devices(ms []*mfacts) {
 		} else {
 			n.Status = "off"
 			if !d.LastSeen.IsZero() {
-				n.StatusText = strp("Not responding since " + d.LastSeen.Format("02/01 15:04"))
+				n.StatusText = strp("Not responding since " + d.LastSeen.In(b.f.Now.Location()).Format("02/01 15:04"))
 			}
 		}
 		if ip.IsValid() {

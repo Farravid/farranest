@@ -177,6 +177,20 @@ func TestAnnounceRetriesTheWrite(t *testing.T) {
 	}
 }
 
+func TestMaintenanceHourInTheZoneOfSettings(t *testing.T) {
+	te := newTestEngine(t)
+	loc := time.FixedZone("", 5*3600+1800)
+	te.Location = func() *time.Location { return loc }
+	now := time.Now()
+	end := now.Add(time.Hour)
+	te.OpenWindow(context.Background(), Window{Name: "NAS disks", StartsAt: now.Add(-time.Minute), EndsAt: end})
+	te.sent.mu.Lock()
+	defer te.sent.mu.Unlock()
+	if l := te.sent.all; len(l) != 1 || !strings.Contains(l[0].Message, "Until "+end.In(loc).Format("2006-01-02 15:04")) {
+		t.Errorf("%+v", l)
+	}
+}
+
 func TestMuted(t *testing.T) {
 	te := newTestEngine(t)
 	ctx := context.Background()

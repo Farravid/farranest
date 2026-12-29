@@ -116,10 +116,15 @@ func TestRestartAnyContainer(t *testing.T) {
 		t.Fatalf("only the built-in restart: %+v", all)
 	}
 
+	r.Now = func() time.Time { return time.Date(2026, 7, 1, 13, 50, 0, 0, time.UTC) }
+	r.Location = func() *time.Location { return time.FixedZone("", 2*3600) }
 	// With a monitor: maintenance and verify by the monitor's id.
 	run, err := r.Run(ctx, operator, RestartID, Options{Target: "jellyfin", IncidentID: 3})
 	if err != nil || run.Status != "succeeded" || run.RunbookID != RestartID || run.RunbookName != "Restart jellyfin" || len(run.Steps) != 4 {
 		t.Fatalf("run %v %+v", err, run)
+	}
+	if out := run.Steps[0].Message; !strings.HasPrefix(out, "Window 9 open until 15:5") {
+		t.Errorf("%q is not in the time zone of Settings", out)
 	}
 	eff := d.effectful()
 	want := []string{"POST /api/v1/maintenance", "POST /api/v1/containers/1:jellyfin/restart", "DELETE /api/v1/maintenance/9"}

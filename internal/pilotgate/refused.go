@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"time"
 )
 
 // UndoneByPilot is the note of an action the pilot undid by itself because its
@@ -89,4 +90,27 @@ func Refused(ctx context.Context, db *sql.DB, r Request) bool {
 		}
 	}
 	return rows.Err() != nil
+}
+
+// undidFor is how long a change of configuration that did not work is not
+// made again.
+const undidFor = 7 * 24 * time.Hour
+
+// Undid says whether r is a change of configuration that Farranest already made
+// in that app, in any incident, and put back in the last week because the app
+// did not work with it.
+func Undid(ctx context.Context, db *sql.DB, r Request, now time.Time) bool {
+	var want change
+	if r.Action != ConfigEdit || json.Unmarshal(r.Params, &want) != nil || want.Edit == nil {
+		return false
+	}
+	// A failed one was put back at once, by the check that follows the change:
+	// its result says so (internal/appedit).
+	var n int
+	err := db.QueryRowContext(ctx, `SELECT count(*) FROM pilot_actions WHERE action=? AND json_valid(params)
+		AND params->>'$.containerId'=? AND params->>'$.edit.path'=? AND params->>'$.edit.old'=? AND params->>'$.edit.new'=?
+		AND (state='undone' AND note=? OR state='failed' AND instr(result,'The file is back as it was'))
+		AND coalesce(verified_at,applied_at,created_at)>?`,
+		ConfigEdit, want.ContainerID, want.Edit.Path, want.Edit.Old, want.Edit.New, UndoneByPilot, now.Add(-undidFor).UnixMilli()).Scan(&n)
+	return n > 0 || err != nil // not known: better not to act
 }

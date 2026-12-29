@@ -20,13 +20,15 @@ approval) or `never`. A new install starts **paused with every action on
 | `guests.start` | start a stopped Proxmox guest that must always run (only the watchdog asks for it) | no |
 | `updates.revert` | go back from the update that broke the app (only the watchdog) | no; the run restores the container if going back fails |
 | `monitors.fix` | accept the login the app answers (only the watchdog) | restore the statuses; automatic if it does not pass |
-| `config.edit` | change a file of the container that fails (`internal/appedit`), prepared by the vigilante; `Locked`, a person always approves it | from the audit log |
+| `config.edit` | change a file of the container that fails (`internal/appedit`), prepared by the vigilante; `Locked`, a person always approves it | put back through the audit log, by the pilot too; a pull request is not |
 | `command.run` | run a command on the machine that fails, proposed by the vigilante or the house review; `Locked`, a person always approves it | none |
 | `monitors.archive` | archive services and checks of what no longer exists (a removed container or a vanished proxy route, after 2 min, `GoneAfter`); a container whose service is still in its compose file is stopped, not gone, and stays. What the pilot archived is deleted after 30 days (`ArchivedKeep`; what a person archived, or nobody knows who, stays, and so does a service holding an active check or one someone else archived), only with this action on `auto` and the pilot running, at most 10 per hour apart from the main cap | unarchive; also automatic if it returns |
 
 The actions on an incident (`pilotgate.OnIncident`) are verified by `holds` (`hands.go`): it runs the
 incident's monitor and asks for 3 checks in a row passed over 2 min at least, with the
-incident closed. The app has 5 min to answer and 15 to keep answering. Two incidents never have an
+incident closed. The app has 5 min to answer and 15 to keep answering,
+counted from when Farranest can see it (`watched`): not while the hub was off or without network, in a maintenance
+window, or while the monitor it depends on was down. Two incidents never have an
 action running on the same resource, and the pause also stops an action between its decision and its
 application (it becomes a proposal).
 

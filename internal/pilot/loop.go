@@ -22,6 +22,7 @@ const detectEvery = 10 * time.Minute
 // something is missing but not yet for GoneAfter, detectGone runs every 15 s
 // too, so a removed app is archived soon after the margin.
 func (p *Pilot) Start(ctx context.Context) {
+	p.began = p.now()
 	p.recoverInterrupted(ctx)
 	p.mu.Lock()
 	if p.kick == nil {

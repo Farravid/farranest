@@ -107,6 +107,9 @@ type Pilot struct {
 	goneWaiting atomic.Bool
 	handlers    map[string]*Handler
 	kick        chan struct{}
+	began       time.Time // when this hub started: it saw nothing before
+	// blind is when a check last said nothing of its app, by monitor.
+	blind sync.Map
 }
 
 type AIInfo struct {
@@ -133,6 +136,16 @@ type Handler struct {
 	// Verify: pending true → look again in 30 s; err → the action failed.
 	Verify func(ctx context.Context, p *Pilot, a *Action) (pending bool, result string, err error)
 	Undo   func(ctx context.Context, p *Pilot, a *Action) error
+}
+
+// undoes: a left something that Undo can put back. A change of configuration
+// that became a pull request did not.
+func (h *Handler) undoes(a *Action) bool {
+	if h == nil || h.Undo == nil || len(a.undo) == 0 {
+		return false
+	}
+	var in editMemo
+	return a.Action != pilotgate.ConfigEdit || a.memo(&in) && in.AuditID != 0
 }
 
 func (p *Pilot) now() time.Time {
@@ -685,7 +698,7 @@ func (p *Pilot) markApplied(ctx context.Context, a *Action, undo any, link, stat
 	p.DB.ExecContext(ctx, `UPDATE pilot_actions SET state=?, applied_at=?, undo=coalesce(?,undo), link=coalesce(?,link), verify_at=?, verified_at=?, result=coalesce(?,result) WHERE id=?`,
 		state, now.UnixMilli(), u, l, verifyAt, verified, res, a.ID)
 	a.State = state
-	p.auditReason(ctx, a, "", h != nil && h.Undo != nil && u != nil)
+	p.auditReason(ctx, a, "", h.undoes(a))
 	p.publish(map[string]any{"id": a.ID})
 }
 
@@ -801,14 +814,19 @@ func (p *Pilot) verifyOne(ctx context.Context, id int64) {
 	if p.Unfixed != nil {
 		p.Unfixed(ctx, id)
 	}
-	if h.Undo != nil && len(a.undo) > 0 {
+	if h.undoes(a) {
 		uerr := p.undo(ctx, id, autoUndo, true)
 		if cur, ok := p.get(ctx, id); ok && cur.State == "undone" && (cur.Note == nil || *cur.Note != pilotgate.UndoneByPilot) {
 			return // a person had put it back already, or did meanwhile
 		}
-		if uerr == nil {
+		left := (*audit.Undone)(nil)
+		if uerr == nil || errors.As(uerr, &left) {
+			msg := fmt.Sprintf("%s. The verification failed: %s. I undid it.", a.Title, res)
+			if left != nil {
+				msg = fmt.Sprintf("%s. The verification failed: %s. I undid it. %s", a.Title, res, left)
+			}
 			p.notify(notify.Notification{Kind: "pilot.undone", Title: "The pilot undid a change",
-				Message: fmt.Sprintf("%s. The verification failed: %s. I undid it.", a.Title, res), Severity: notify.SeverityWarning, Tags: []string{"leftwards_arrow_with_hook"}})
+				Message: msg, Severity: notify.SeverityWarning, Tags: []string{"leftwards_arrow_with_hook"}})
 			p.checkBrake(ctx, a)
 			return
 		}
@@ -832,9 +850,9 @@ func (p *Pilot) UndoAction(ctx context.Context, id int64, actor string) error {
 		return ErrNotUndoable
 	}
 	if a.auditID != 0 && p.Audit != nil {
-		if err := p.Audit.Undo(ctx, a.auditID, actor); err == nil {
+		if err := p.Audit.Undo(ctx, a.auditID, actor); err == nil || errors.As(err, new(*audit.Undone)) {
 			p.DB.ExecContext(ctx, `UPDATE pilot_actions SET note=? WHERE id=?`, "Undone by "+actor, id)
-			return nil
+			return err
 		} else if !errors.Is(err, audit.ErrNotUndoable) {
 			return err
 		}
@@ -859,15 +877,16 @@ func (p *Pilot) undo(ctx context.Context, id int64, who string, automatic bool) 
 	// A skipped action changed nothing, so there is nothing to undo. A failed
 	// one still can be: its automatic undo may have failed and a person retries.
 	h := p.handler(a.Action)
-	if h == nil || h.Undo == nil || len(a.undo) == 0 || !slices.Contains([]string{"done", "verifying", "failed"}, a.State) {
+	if !h.undoes(a) || !slices.Contains([]string{"done", "verifying", "failed"}, a.State) {
 		return ErrNotUndoable
 	}
+	var left *audit.Undone // undone, with something still wrong
 	err := h.Undo(ctx, p, a)
 	if errors.Is(err, errBack) {
 		if automatic {
 			automatic, who = false, orSomeone("")
 		}
-	} else if err != nil {
+	} else if err != nil && !errors.As(err, &left) {
 		return err
 	}
 	note := "Undone by " + who
@@ -876,6 +895,9 @@ func (p *Pilot) undo(ctx context.Context, id int64, who string, automatic bool) 
 		p.auditReason(ctx, a, "the verification failed and I undid it", false)
 	} else if p.Overridden != nil {
 		p.Overridden(ctx, a, "undone", who)
+	}
+	if left != nil {
+		return left
 	}
 	return nil
 }
@@ -947,8 +969,9 @@ func (p *Pilot) openLocked(ctx context.Context, action, target string, self int6
 	return id, state
 }
 
-// blockedLocked: a person rejected or undid this before (byPerson), or it
-// already ran once and the action only runs once per target.
+// blockedLocked: a person rejected or undid this before, or the same change did
+// not work in that app (byPerson: not even to be asked), or it already ran once
+// and the action only runs once per target.
 func (p *Pilot) blockedLocked(ctx context.Context, h *Handler, r pilotgate.Request, self int64) (blocked, byPerson bool, note string) {
 	var state string
 	err := p.DB.QueryRowContext(ctx, `SELECT state FROM pilot_actions WHERE action=? AND target=? AND state IN ('rejected','undone') ORDER BY id DESC LIMIT 1`, r.Action, r.Target).Scan(&state)
@@ -960,6 +983,9 @@ func (p *Pilot) blockedLocked(ctx context.Context, h *Handler, r pilotgate.Reque
 	}
 	if pilotgate.Refused(ctx, p.DB, r) {
 		return true, true, "a person already said no to this same change"
+	}
+	if pilotgate.Undid(ctx, p.DB, r, p.now()) {
+		return true, true, "this same change was already tried in this app and did not work"
 	}
 	if h.Once {
 		var n int

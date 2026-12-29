@@ -49,6 +49,7 @@ import (
 	"github.com/farravid/farranest/internal/report"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/runbooks"
+	"github.com/farravid/farranest/internal/schedule"
 	"github.com/farravid/farranest/internal/secrets"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/statuspage"
@@ -345,8 +346,10 @@ func serve() error {
 	rev := review.New(st.DB, hub)
 	agents := newAgents(set, prof, out)
 	fl := &fleet.Fleet{DB: st.DB, Hub: hub, Audit: auditLog, Review: rev, Settings: set, Box: box, Log: log, Demo: cfg.Demo, Agents: agents, AgentDist: cfg.AgentDist, DockerAPI: checker.Forbidden, Restarts: &checker.Restarts}
+	location := func() *time.Location { return schedule.Location(set.Get().General.Timezone) }
 	engine := &uptime.Engine{
-		DB: st.DB, Hub: hub, Notifier: disp, Probe: fl.Prober(probe), Log: log,
+		Location: location,
+		DB:       st.DB, Hub: hub, Notifier: disp, Probe: fl.Prober(probe), Log: log,
 		Self:         &uptime.SelfCheck{Target: func() string { return set.Get().General.SelfCheckTarget }, Host: fl.LocalNetwork},
 		PublicURL:    func() string { return set.Get().General.PublicURL },
 		HostPower:    fl.HostPower,
@@ -491,7 +494,7 @@ func serve() error {
 	d.netw = netw
 
 	// Phase 3: runbooks and MCP act only through srv.Do (docs/architecture/api.md).
-	rn := &runbooks.Runner{DB: st.DB, Doer: srv, Log: log,
+	rn := &runbooks.Runner{DB: st.DB, Doer: srv, Log: log, Location: location,
 		Publish: hub.Publish,
 		Audit: func(ctx context.Context, actor, action, target, summary string) {
 			auditLog.Record(ctx, actor, action, target, summary, nil)

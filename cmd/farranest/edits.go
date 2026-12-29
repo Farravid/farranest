@@ -44,8 +44,8 @@ func newEdits(readOnly bool, fl *fleet.Fleet, engine *uptime.Engine, upds *updat
 			if obs.Outcome == uptime.OutcomeFail {
 				return false, obs.Message
 			}
-			engine.Apply(id, obs)
 			return true, ""
 		},
+		Recheck: func(ctx context.Context, id int64) { go engine.CheckNow(ctx, id) },
 	}
 }

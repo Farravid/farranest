@@ -13,13 +13,15 @@ import (
 	"github.com/farravid/farranest/internal/agentloop"
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/events"
+	"github.com/farravid/farranest/internal/llm"
+	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilotgate"
 )
 
 // answers over the doer: what each path gives instead.
 type over struct {
-	doer
+	*doer
 	paths map[string]string
 }
 
@@ -32,7 +34,7 @@ func (o *over) Do(ctx context.Context, c caller.Caller, method, path string, bod
 
 func overSetup(t *testing.T) (*Vigilante, *agent, *time.Time, map[string]string) {
 	v, a, now := setup(t)
-	o := &over{*v.Doer.(*doer), map[string]string{}}
+	o := &over{v.Doer.(*doer), map[string]string{}}
 	v.Doer = o
 	return v, a, now, o.paths
 }
@@ -370,6 +372,8 @@ func TestAFailureOfTheAISpendsNothing(t *testing.T) {
 	v, a, now := setup(t)
 	ctx := context.Background()
 	v.MaxPerHour = 1
+	told := 0
+	v.Notify = func(notify.Notification) { told++ }
 	a.err = fmt.Errorf("the model: %w", &agentloop.Failure{Why: "unreachable", Err: errors.New("connection refused")})
 	v.Opened(ctx, 1)
 	v.Flush(ctx)
@@ -386,6 +390,9 @@ func TestAFailureOfTheAISpendsNothing(t *testing.T) {
 		if v.Retry(ctx); len(a.calls) != i+2 {
 			t.Fatalf("failure %d: not asked again, though failures take nothing from the hourly limit", i+1)
 		}
+	}
+	if told != 1 {
+		t.Fatalf("told %d times", told)
 	}
 	*now = now.Add(time.Hour)
 	// The rule restarted it meanwhile: first its check, then the model knows.
@@ -414,6 +421,47 @@ func TestAFailureOfTheAISpendsNothing(t *testing.T) {
 	n = len(a.calls)
 	if v.Retry(ctx); len(a.calls) != n {
 		t.Fatal("it ended")
+	}
+}
+
+// The AI that thinks without answering is asked once more, in the first
+// diagnosis and in the follow-up. Then the case is a person's, who is told once.
+func TestAnAIThatDoesNotFinishLeavesItToAPerson(t *testing.T) {
+	for _, kind := range []string{kindFirst, kindFollow} {
+		v, a, now := setup(t)
+		ctx := context.Background()
+		var told []notify.Notification
+		v.Notify = func(n notify.Notification) { told = append(told, n) }
+		if kind == kindFollow {
+			v.Opened(ctx, 1)
+			v.Flush(ctx)
+			v.DB.Exec(`INSERT INTO pilot_actions(id,action,target,title,source,mode,state,created_at,params) VALUES(9,?,'incident:1','Restart gluetun','agent:watchdog','auto','failed',?,'{"incidentId":1,"monitorId":10,"runbookId":"restart","target":"1:gluetun"}')`,
+				pilotgate.RunbooksOnAlert, now.UnixMilli())
+		}
+		a.err = fmt.Errorf("the model: %w", &agentloop.Failure{Why: agentloop.Answer, Err: llm.ErrOnlyReasoned})
+		n := len(a.calls)
+		if kind == kindFollow {
+			v.FollowUp(ctx, 9)
+		} else {
+			v.Opened(ctx, 1)
+			v.Opened(ctx, 2)
+			v.Flush(ctx)
+		}
+		if len(a.calls) != n+1 || len(told) != 0 {
+			t.Fatalf("%s: %d calls, told %v", kind, len(a.calls)-n, told)
+		}
+		for range 3 {
+			*now = now.Add(2 * time.Hour)
+			v.Retry(ctx)
+		}
+		vs := For(ctx, v.DB, 1)
+		last := vs[len(vs)-1]
+		if len(a.calls) != n+2 || last.State != "failed" || last.RetryAt != nil || !strings.HasPrefix(last.Error, forPerson) || v.Defer(ctx, 1) == (kind == kindFirst) {
+			t.Fatalf("%s: %d calls, %+v", kind, len(a.calls)-n, last)
+		}
+		if len(told) != 1 || !strings.Contains(told[0].Title, "sonarr") || !strings.Contains(told[0].Message, "still reasoning") {
+			t.Errorf("%s: told %+v", kind, told)
+		}
 	}
 }
 
@@ -571,5 +619,129 @@ func TestRetryKeepsIncidentsApart(t *testing.T) {
 	*now, v.MaxPerHour = now.Add(61*time.Minute), 2
 	if v.Retry(ctx); len(a.calls) != 4 {
 		t.Fatalf("both: %d calls", len(a.calls))
+	}
+}
+
+func aiDown() error {
+	return &agentloop.Failure{Why: agentloop.Server, Err: errors.New("connection refused")}
+}
+
+func restart(v *Vigilante) {
+	ctx, cancel := context.WithCancel(context.Background())
+	v.Subscribe = func() (<-chan events.Event, func()) { return make(chan events.Event), func() {} }
+	v.Start(ctx)
+	cancel()
+}
+
+// Told once, also when the hub restarts in the middle of a later attempt.
+func TestToldOnceAcrossARestart(t *testing.T) {
+	v, a, now := setup(t)
+	ctx := context.Background()
+	told := 0
+	v.Notify = func(notify.Notification) { told++ }
+	a.err = aiDown()
+	v.Opened(ctx, 1)
+	v.Flush(ctx)
+	*now = now.Add(time.Hour)
+	v.Retry(ctx)
+	if told != 1 {
+		t.Fatalf("told %d", told)
+	}
+	v.DB.Exec(`UPDATE incident_diagnoses SET state='pending'`) // asked again, and the hub stops
+	restart(v)
+	for range 3 {
+		*now = now.Add(2 * time.Hour)
+		v.Retry(ctx)
+	}
+	if told != 1 {
+		t.Errorf("told %d times of one incident", told)
+	}
+}
+
+// closer closes the incident while the AI thinks.
+type closer struct {
+	*agent
+	close func()
+}
+
+func (c *closer) Run(ctx context.Context, call perfiles.Call) (perfiles.Reply, error) {
+	if len(c.calls) == 1 {
+		c.close()
+	}
+	return c.agent.Run(ctx, call)
+}
+
+// The alert closes while the second attempt is under way: nothing is left for a person.
+func TestClosedMeanwhileIsNobodysCase(t *testing.T) {
+	v, a, now := setup(t)
+	ctx := context.Background()
+	told := 0
+	v.Notify = func(notify.Notification) { told++ }
+	a.err = aiDown()
+	v.Agents = &closer{a, func() { v.DB.Exec(`UPDATE incidents SET ended_at=1 WHERE id=1`) }}
+	v.Opened(ctx, 1)
+	v.Flush(ctx)
+	*now = now.Add(time.Hour)
+	v.Retry(ctx)
+	if len(a.calls) != 2 || told != 0 {
+		t.Errorf("%d calls, told %d times", len(a.calls), told)
+	}
+}
+
+// The hub stops in an orderly way while the AI thinks: asked again afterwards.
+func TestStoppedWhileThinkingIsAskedAgain(t *testing.T) {
+	v, a, now := setup(t)
+	ctx := context.Background()
+	a.err = context.Canceled // what agentloop returns when its context ends
+	v.Opened(ctx, 1)
+	stop, cancel := context.WithCancel(ctx)
+	cancel()
+	v.run(stop, []int64{1}, kindFirst, nil)
+	restart(v)
+	a.err = nil
+	*now = now.Add(time.Hour)
+	v.hand = nil
+	v.Retry(ctx)
+	if d := For(ctx, v.DB, 1); len(d) != 1 || d[0].State != "done" {
+		t.Errorf("lost: %+v", d)
+	}
+}
+
+// An AI that ran out of tokens on an alert closed meanwhile is asked again if it opens again.
+func TestClosedWithoutAnAnswerIsAskedAgainIfItReopens(t *testing.T) {
+	v, a, now := setup(t)
+	ctx := context.Background()
+	told := 0
+	v.Notify = func(notify.Notification) { told++ }
+	a.err = &agentloop.Failure{Why: agentloop.Answer, Err: errors.New("no answer")}
+	v.Agents = &closer{a, func() { v.DB.Exec(`UPDATE incidents SET ended_at=1 WHERE id=1`) }}
+	v.Opened(ctx, 1)
+	v.Flush(ctx)
+	*now = now.Add(time.Hour)
+	v.Retry(ctx)
+	v.DB.Exec(`UPDATE incidents SET ended_at=NULL WHERE id=1`)
+	*now = now.Add(time.Hour)
+	v.Retry(ctx)
+	if len(a.calls) != 3 || told != 1 {
+		t.Errorf("%d calls, told %d times", len(a.calls), told)
+	}
+}
+
+// placed is stopped after its action was placed.
+type placed struct{ *agent }
+
+func (placed) Run(context.Context, perfiles.Call) (perfiles.Reply, error) {
+	return perfiles.Reply{Action: "Restart gluetun", ActionID: 9}, context.Canceled
+}
+
+func TestStoppedAfterActingKeepsTheAction(t *testing.T) {
+	v, a, _ := setup(t)
+	v.Agents = placed{a}
+	v.DB.Exec(`INSERT INTO incident_diagnoses(incident_id,kind,state,at) VALUES(1,?,'pending',0)`, kindFirst)
+	stop, cancel := context.WithCancel(context.Background())
+	cancel()
+	v.run(stop, []int64{1}, kindFirst, nil)
+	if d := For(context.Background(), v.DB, 1); len(d) != 1 || d[0].State != "failed" || d[0].ActionID == nil || *d[0].ActionID != 9 {
+		t.Errorf("%+v", d)
 	}
 }

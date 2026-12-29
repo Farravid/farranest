@@ -56,7 +56,12 @@ type Edit struct {
 
 	machine int64
 	data    data
+	quiet   bool // whoever asked tells people how it ends
 }
+
+// System is the actor of the pilot, which tells people itself how the changes
+// it asks for end.
+const System = "system"
 
 type data struct {
 	Service string                `json:"service"`
@@ -148,9 +153,12 @@ type Manager struct {
 	ReadOnly bool
 	// Monitors of a container and of its service.
 	Monitors func(container string) []int64
-	// Probe checks one of them now. ok is also true when it can't be told.
+	// Probe checks one of them now, and records nothing: the change may still go
+	// back. ok is also true when it can't be told.
 	Probe func(ctx context.Context, id int64) (ok bool, what string)
-	Turns Turns
+	// Recheck has one of them checked and recorded, once all of them pass.
+	Recheck func(ctx context.Context, id int64)
+	Turns   Turns
 	// Updating: an update of the container is under way, maybe waiting for its
 	// pull request.
 	Updating func(ctx context.Context, container string) bool
@@ -307,7 +315,7 @@ func (m *Manager) Apply(ctx context.Context, ref string, in Input, actor string,
 			release()
 		}
 	}()
-	e := &Edit{ID: newID(), Container: v.ID, Path: in.Path, Status: Writing, At: time.Now(), machine: v.MachineID,
+	e := &Edit{ID: newID(), Container: v.ID, Path: in.Path, Status: Writing, At: time.Now(), machine: v.MachineID, quiet: actor == System,
 		data: data{Service: p.Service, Diff: p.Diff, Turn: turn}}
 	e.Service, e.Diff = p.Service, p.Diff
 	if loc != nil {
@@ -337,6 +345,7 @@ func (m *Manager) Apply(ctx context.Context, ref string, in Input, actor string,
 			err = fleet.Unanswered(err)
 		}
 		held = true
+		e.quiet = false // whoever asked does not wait for how this ends
 		now := *e
 		go func() {
 			defer release()
@@ -485,9 +494,6 @@ func (m *Manager) up(e *Edit) string {
 	if err := m.insist(ctx, func(ctx context.Context) error { return m.Fleet.EditUp(ctx, e.machine, e.ID) }); err != nil {
 		return "The app did not start: " + err.Error()
 	}
-	if m.Forget != nil {
-		m.Forget(e.Container)
-	}
 	return ""
 }
 
@@ -511,6 +517,11 @@ func (m *Manager) check(e *Edit, monitors bool) string {
 			since, id, why = now, run, "The container keeps restarting"
 		case now.Sub(since) >= m.Times.Settle:
 			if d.Health == nil || d.Health.Status != "starting" {
+				// Not before: its monitor would say "recovered" of an app that
+				// is still falling.
+				if m.Forget != nil {
+					m.Forget(e.Container)
+				}
 				if monitors {
 					return m.probe(e)
 				}
@@ -533,7 +544,8 @@ func (m *Manager) check(e *Edit, monitors bool) string {
 
 func (m *Manager) probe(e *Edit) string {
 	end := time.Now().Add(m.Times.Monitor)
-	for _, id := range m.Monitors(e.Container) {
+	ids := m.Monitors(e.Container)
+	for _, id := range ids {
 		for {
 			ok, what := m.Probe(m.ctx, id)
 			if ok {
@@ -545,6 +557,11 @@ func (m *Manager) probe(e *Edit) string {
 			if !sleep(m.ctx, m.Times.Poll) {
 				return ""
 			}
+		}
+	}
+	if m.Recheck != nil {
+		for _, id := range ids {
+			m.Recheck(m.ctx, id)
 		}
 	}
 	return ""
@@ -571,7 +588,8 @@ func (m *Manager) revert(e *Edit, why string) {
 	m.Audit.Reverted(m.ctx, e.AuditID, "system")
 	m.Audit.Record(m.ctx, "system", "app.edit.reverted", "container:"+e.Container, fmt.Sprintf("Put %s back as it was: %s", e.Path, why), nil)
 	if bad != "" {
-		m.lost(e, why, errors.New("the file is as it was, but the app is not: "+bad))
+		m.set(e, Reverted, fmt.Sprintf("%s. The file is back as it was, but the app still fails: %s", why, bad))
+		m.tell(e, "A change of %s was undone, but the app still fails")
 		return
 	}
 	if !e.data.Worked {
@@ -584,9 +602,13 @@ func (m *Manager) revert(e *Edit, why string) {
 // lost: a person has to look at it.
 func (m *Manager) lost(e *Edit, why string, err error) {
 	m.set(e, RevertFailed, fmt.Sprintf("%s. It could not be undone: %v", why, err))
-	if m.Notify != nil {
+	m.tell(e, "A change of %s could not be undone")
+}
+
+func (m *Manager) tell(e *Edit, title string) {
+	if m.Notify != nil && !e.quiet {
 		m.Notify(notify.Notification{Kind: "app.edit", Severity: notify.SeverityWarning, Tags: []string{"warning"},
-			Title: fmt.Sprintf("A change of %s could not be undone", name(e.Container)), Message: e.Message})
+			Title: fmt.Sprintf(title, name(e.Container)), Message: e.Message})
 	}
 }
 
@@ -641,9 +663,9 @@ func (m *Manager) undo(ctx context.Context, raw json.RawMessage) error {
 		return m.ctx.Err()
 	}
 	if why != "" {
-		err := fmt.Errorf("The file is as it was, but the app is not: %s", why)
-		m.set(e, RevertFailed, err.Error())
-		return err
+		err := fmt.Errorf("The file is back as it was, but the app still fails: %s", why)
+		m.set(e, Reverted, err.Error())
+		return &audit.Undone{Err: err}
 	}
 	m.set(e, Reverted, "Undone")
 	return nil

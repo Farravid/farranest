@@ -489,3 +489,16 @@ func TestCardWithoutAddressLinksNoDevice(t *testing.T) {
 		}
 	}
 }
+
+func TestDeviceHourInTheZoneOfSettings(t *testing.T) {
+	f := Facts{Now: t0.In(time.FixedZone("", 2*3600)), Devices: []Device{{MAC: "02:00:00:00:00:01", IP: "192.0.2.10", LastSeen: t0}}}
+	for _, n := range Build(f).Nodes {
+		if n.StatusText != nil && strings.HasPrefix(*n.StatusText, "Not responding since ") {
+			if *n.StatusText != "Not responding since 27/11 12:00" {
+				t.Error(*n.StatusText)
+			}
+			return
+		}
+	}
+	t.Fatal("the device is missing")
+}

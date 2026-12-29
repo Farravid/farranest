@@ -31,12 +31,18 @@ Code: `internal/vigilante`, `internal/housereview`, `internal/diagnose`.
    API, MCP, escalated notices and the web.
 6. If the action fails verification, the pilot undoes it when it can. If the monitor is still
    down (in this incident or in the next one it opened), one follow-up call explains why
-   and may ask for one different action. At most 3 attempts per incident.
+   and may ask for one different action, so the watchdog makes at most 2 attempts per incident. The limit of 3
+   in `place` also counts what the rule and people tried. `pilotgate.Undid` refuses a change of
+   configuration that Farranest put back in that app in the last 7 days.
 7. If nothing fixed it, the incident keeps the written case: what it read (Farranest's own
    record), what it ruled out and what it would try, with a button to copy it. Farranest sends it nowhere.
 8. A failure of the AI itself (`agentloop.Failure`) does not use up the diagnosis: `Retry` asks again
    after 2, 5, 15, 30 and 60 min while the incident is open (`tries` and `retry_at` in
-   `incident_diagnoses`), one call for each group that started together. Meanwhile the pilot's rule acts.
+   `incident_diagnoses`), one call for each group that started together. Meanwhile the pilot's rule acts. When it fails
+   twice in a row, `Notify` tells people once that the case is theirs; a model that runs out of tokens
+   while still reasoning is not asked a third time. The mark of having told them (`forPerson`) outlives a restart.
+   An alert that closed meanwhile is nobody's case, and is asked about again if it reopens. A diagnosis cut by the
+   stop of the hub stays `pending`, and `Start` has it asked again.
 
 With AI off, over the hourly cap or on error, the pilot's rule acts as before.
 `internal/exam/README.md` explains how to run cases against a real model.
