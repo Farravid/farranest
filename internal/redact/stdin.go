@@ -18,15 +18,14 @@ var (
 	stringPassword = regexp.MustCompile(`((?:^|bin/|[^\w./-])(?:chpasswd|passwd)\b[^|;&\n]*<<<[ \t]*)("(?:[^"\\]|\\.)*"|'[^']*'|[^\s;&|]+)()`)
 	herePassword   = regexp.MustCompile(`((?:^|bin/|[^\w./-])(?:chpasswd|passwd)\b[^|;&\n]*<<-?[ \t]*["']?\w+["']?[^\n]*\n)((?:[^\n:]+:[^\n]*(?:\n|$))+)()`)
 
-	onlyLooks    = regexp.MustCompile(`^[ \t]*\|` + looker + `[^|]*$`)
-	onlyVariable = regexp.MustCompile(`^["']?(?:[\w.${}-]+:)?\$(?:\w+|\{\w+\}|\([^()]*\))(?:\\n)?["']?$`)
+	onlyLooks = regexp.MustCompile(`^[ \t]*\|` + looker + `[^|]*$`)
 )
 
 func hideStdin(s string) string {
 	for _, re := range []*regexp.Regexp{pipedPassword, stringPassword, herePassword} {
 		s = re.ReplaceAllStringFunc(s, func(all string) string {
 			m := re.FindStringSubmatch(all)
-			if v := strings.TrimSpace(m[2]); v == "" || onlyVariable.MatchString(v) || onlyLooks.MatchString(m[3]) {
+			if v := strings.TrimSpace(m[2]); v == "" || !anyLiteral(v) || onlyLooks.MatchString(m[3]) {
 				return all
 			}
 			if strings.HasSuffix(m[2], "\n") {
@@ -48,9 +47,11 @@ var (
 	// take the commands that follow for a text to look for.
 	looks = regexp.MustCompile(`(^|[;&|\n])` + looker + "(?:\"(?:[^\"$`;&\n]|\\$[^(])*\"|'[^';&\n]*'|[^|;&\\n\"'`$])*")
 
-	runsSetter  = regexp.MustCompile(`(?:^|bin/|[^\w./-])(chpasswd|passwd)((?:[ \t]+[\w./@=,-]+)*)(?:$|[^\w./-])`)
-	otherInput  = regexp.MustCompile(`<|--stdin|\bexpect\b`)
-	noPassword  = regexp.MustCompile(`[ \t](?:-[Slude]|--(?:status|lock|unlock|delete|expire|help))(?:[ \t]|$)`)
+	runsSetter = regexp.MustCompile(`(?:^|bin/|[^\w./-])(chpasswd|(?:smb)?passwd)((?:[ \t]+[\w./@=,-]+)*)(?:$|[^\w./-])`)
+	otherInput = regexp.MustCompile(`<|--stdin|\bexpect\b`)
+	noPassword = regexp.MustCompile(`[ \t](?:-[Slude]|--(?:status|lock|unlock|delete|expire|help))(?:[ \t]|$)`)
+	// openssl passwd makes a hash, here from a file nobody wrote before.
+	hashesFile  = regexp.MustCompile(`\$\([ \t]*openssl[ \t]+passwd(?:[ \t]+-[\w-]+)*[ \t]*<[ \t]*[\w./~-]+[ \t]*\)`)
 	safeSetting = regexp.MustCompile(safeSetter())
 )
 
@@ -63,19 +64,28 @@ func safeSetter() string {
 		value = "\\$(?:[A-Za-z_]\\w*|\\{[A-Za-z_]\\w*\\}|\\((?:cat|head|openssl[ \\t]+rand)\\b[^()|;&<>'\"`$\\n]*\\))"
 		one   = `(?:(?:[\w.-]+|` + value + `):)?(?:%s|` + value + `)`
 		text  = one + `(?:\\n` + one + `)*(?:\\n)?`
-		word  = `(?:"` + text + `"|'` + text + `'|` + text + `)`
+		// The shell replaces nothing in single quotes: $NAME is a password there.
+		fixed = `(?:[\w.-]+:)?%s(?:\\n(?:[\w.-]+:)?%s)*(?:\\n)?`
+		word  = `(?:"` + text + `"|'` + fixed + `'|` + text + `)`
 		first = `(?:(?:export[ \t]+)?[A-Za-z_]\w*=(?:"` + value + `"|` + value + `)|read[ \t]+(?:-r[ \t]+)?[A-Za-z_]\w*[ \t]*<[ \t]*` + file + `|set[ \t]+-\w+(?:[ \t]+pipefail)?)[ \t]*(?:;|&&|\n)\s*`
 		from  = `(?:(?:sudo[ \t]+)?(?:cat|head|tail)(?:[ \t]+` + file + `)+|(?:echo|printf)(?:[ \t]+-[neE]+)*(?:[ \t]+` + word + `)+)[ \t]*\|[ \t]*`
-		run   = `(?:[\w./:@-]+[ \t]+)*(?:[\w./-]*/)?(?:chpasswd|passwd)(?:[ \t]+[\w./@=,-]+)*`
+		run   = `(?:[\w./:@-]+[ \t]+)*(?:[\w./-]*/)?(?:chpasswd|(?:smb)?passwd)(?:[ \t]+[\w./@=,-]+)*`
 		input = `[ \t]*(?:<[ \t]*` + file + `|<<<[ \t]*` + word + `)`
 		quiet = `[ \t]*\d?>>?[ \t]*(?:&\d|` + file + `)`
 	)
 	return `^\s*(?:` + first + `)*(?:` + from + `)?` + run + `(?:` + input + `)?(?:` + quiet + `)*[ \t]*(?:$|;|&&|\n)`
 }
 
-// FeedsPassword tells whether a command runs chpasswd, or passwd with an input
-// that is not the terminal, and could carry the password in its text.
+// FeedsPassword tells whether a command could carry a password in its text: it
+// runs chpasswd, or passwd with an input that is not the terminal, or it writes
+// one as an argument or to the input of another program (shell.go).
 func FeedsPassword(s string) bool {
+	if len(argPasswords(s, false)) > 0 || len(fedPasswords(s)) > 0 || docPassword(s) {
+		return true
+	}
+	if !prints.MatchString(s) && !strings.Contains(s, "<<") && !strings.Contains(s, "tee") {
+		s = hashesFile.ReplaceAllString(s, "$$HASH")
+	}
 	s = looks.ReplaceAllString(pipeNL.ReplaceAllString(joined.Replace(s), "| "), "${1}true")
 	for setsPassword(s) {
 		safe := safeSetting.FindString(s)

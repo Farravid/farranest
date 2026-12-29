@@ -228,7 +228,8 @@ func TestConfigKeepsWhatIsNoSecret(t *testing.T) {
 // the limit leaves room for -race on a busy machine.
 func TestMaskingIsLinear(t *testing.T) {
 	for _, piece := range []string{`password=`, `password="`, `"token":[`, `{`, `\"`, `"'`, `authorization `, `authorization: a `, `mysql -p`, `--token -`, `<Password>`,
-		`name: SECRET value `, `value: x name: a `, `redis-cli -a ok `, `password: ok `, `?key=`, `Environment="`, `a=b `, "- -a\n", `cookie: "a`, `<![CDATA[`, `<a><![CDATA[`, `key,-p`, `PWD=/`, `?key=a&key=`, `identified by `, `--user a`, `-u 1:1 `, `docker run -u 1:1 `, `curl -u 1:1 `, `password="a"b`} {
+		`name: SECRET value `, `value: x name: a `, `redis-cli -a ok `, `password: ok `, `?key=`, `Environment="`, `a=b `, "- -a\n", `cookie: "a`, `<![CDATA[`, `<a><![CDATA[`, `key,-p`, `PWD=/`, `?key=a&key=`, `identified by `, `--user a`, `-u 1:1 `, `docker run -u 1:1 `, `curl -u 1:1 `, `password="a"b`,
+		`echo `, `echo a | sudo `, `echo "$A" | sudo -S x `, "A=b; echo $A | sudo -S x\n", `sudo -S a<<<`, `htpasswd -b `, `htpasswd -b a b $A `, `openssl passwd -6 "$(`, `(echo a; `, `usermod -p "`} {
 		took := func(size int) time.Duration {
 			s := strings.Repeat(piece, size/len(piece))
 			start := time.Now()
@@ -257,11 +258,13 @@ func TestOpenCDATAIsLinear(t *testing.T) {
 }
 
 func FuzzMasking(f *testing.F) {
-	for _, s := range []string{`{"a":"{\"token\":\"x\"}"}`, "a:\n  - password: |\n    x\n", `<add key="a" value='b'/>`, "sshpass -p 'x", `Environment="A=b\" c" \` + "\n", "-----BEGIN PRIVATE KEY-----"} {
+	for _, s := range []string{`{"a":"{\"token\":\"x\"}"}`, "a:\n  - password: |\n    x\n", `<add key="a" value='b'/>`, "sshpass -p 'x", `Environment="A=b\" c" \` + "\n", "-----BEGIN PRIVATE KEY-----",
+		`A='b'; (echo "$A" 2>&1; { echo c; }) | sudo -S x <<< "$(echo d)"`, "htpasswd -nb a `b` \\\n $(c \"d\")", "usermod -p"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		Text(s)
+		FeedsPassword(s)
 		Unit(s)
 		Env(s)
 		if got := Config(s); strings.Count(got, "\n") != strings.Count(s, "\n") {
