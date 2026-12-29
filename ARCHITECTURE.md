@@ -1233,6 +1233,14 @@ one was made). If they do not fit, nothing is touched and the run ends as
 `revert_failed`. `main` waits up to 8 s
 for running updates, and then stores the notices still queued.
 
+While it is kept stopped, the old container has the restart policy `no`
+(`POST /containers/{id}/update`, which `socket-proxy-updater` already allows
+with `CONTAINERS` and `POST`): with `always`, a Docker restart would start it next to the
+new one, both on the same data. The new container has the app's policy. Going
+back (`putBack`), the one that failed gives it up before the old one gets it,
+and carries it in its name in between
+(`<app>-farranest-failed-<time>-<policy>.<retries>`), so a cut does not lose it.
+
 **Special containers.** Containers that lend their network to others
 (`network_mode: service:…`) never update alone. Farranest's own containers
 (`farranest.self: "true"`) are `pinned` and never recreated in place, not even

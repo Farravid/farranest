@@ -25,6 +25,7 @@ type ctr struct {
 	Mounts          []map[string]any // what docker inspect says is mounted
 	Created         time.Time
 	Finished        time.Time // when it last stopped
+	Started         bool      // at some time
 }
 
 // fakeDocker is the slice of the Engine API in-place updates use.
@@ -40,6 +41,56 @@ type fakeDocker struct {
 	onStop    func()                    // runs when a stop arrives, before it ends
 	lives     int                       // with dies: how many changes go through before the caller is cut off
 	dies      bool
+	together  string // two containers that ran at once
+}
+
+// alone notes when more than one container runs: they share their data.
+func (f *fakeDocker) alone() {
+	var up []string
+	for _, c := range f.ctrs {
+		if c.Running {
+			up = append(up, c.Name)
+		}
+	}
+	if len(up) > 1 {
+		f.together = strings.Join(up, " and ")
+	}
+}
+
+func (c *ctr) restart() string {
+	p, _ := c.HostConfig["RestartPolicy"].(map[string]any)
+	return fmt.Sprintf("%v:%v", p["Name"], p["MaximumRetryCount"])
+}
+
+// cut lets only n more changes through; revive ends that, and says whether
+// some were left.
+func (f *fakeDocker) cut(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dies, f.lives = true, n
+}
+
+func (f *fakeDocker) revive() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dies = false
+	return f.lives > 0
+}
+
+// reboot restarts Docker: whatever ever ran comes up again, even if someone
+// had stopped it, unless its restart policy is "no".
+func (f *fakeDocker) reboot() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.clock++
+	for _, c := range f.ctrs {
+		if c.Running {
+			c.Finished = f.time()
+		}
+		p, _ := c.HostConfig["RestartPolicy"].(map[string]any)
+		c.Running = c.Started && p != nil && p["Name"] != "no" && c.Image != f.failStart
+	}
+	f.alone()
 }
 
 var fakeStart = time.Date(2026, 11, 27, 3, 0, 0, 0, time.UTC)
@@ -160,8 +211,19 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				js(500, map[string]string{"message": "exec format error"})
 				return
 			}
-			c.Running = true
+			c.Running, c.Started = true, true
+			f.alone()
 			w.WriteHeader(204)
+		case parts[2] == "update":
+			var body map[string]any
+			json.NewDecoder(r.Body).Decode(&body)
+			hc := map[string]any{}
+			for k, v := range c.HostConfig {
+				hc[k] = v
+			}
+			hc["RestartPolicy"] = body["RestartPolicy"]
+			c.HostConfig = hc
+			js(200, map[string]any{"Warnings": nil})
 		case parts[2] == "rename":
 			if other := f.find(q.Get("name")); other != nil && other != c {
 				js(409, map[string]string{"message": "name in use"})
@@ -177,10 +239,10 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func setup(t *testing.T) (*fakeDocker, *Client) {
 	f := &fakeDocker{ctrs: map[string]*ctr{}}
-	f.ctrs["old0123456789abcdef"] = &ctr{ID: "old0123456789abcdef", Name: "jellyfin", Image: "jellyfin/jellyfin:10.11.2", Running: true, Created: fakeStart.Add(-240 * time.Hour),
+	f.ctrs["old0123456789abcdef"] = &ctr{ID: "old0123456789abcdef", Name: "jellyfin", Image: "jellyfin/jellyfin:10.11.2", Running: true, Started: true, Created: fakeStart.Add(-240 * time.Hour),
 		Config: map[string]any{"Image": "jellyfin/jellyfin:10.11.2", "Hostname": "old012345678", "StopTimeout": 30.0,
 			"Labels": map[string]any{"com.docker.compose.project": "media", "com.docker.compose.service": "jellyfin"}, "Env": []any{"TZ=Europe/Berlin"}},
-		HostConfig: map[string]any{"NetworkMode": "media_default", "Binds": []any{"/srv/media:/media"}},
+		HostConfig: map[string]any{"NetworkMode": "media_default", "Binds": []any{"/srv/media:/media"}, "RestartPolicy": map[string]any{"Name": "always", "MaximumRetryCount": 0}},
 		Networks: map[string]map[string]any{
 			"media_default": {"Aliases": []any{"jellyfin"}},
 			"proxy":         {"Aliases": []any{"jf"}, "IPAMConfig": map[string]any{"IPv4Address": "172.30.0.5"}},
@@ -253,6 +315,7 @@ func TestRecreateKeepsConfigAndOldContainer(t *testing.T) {
 		"POST /containers/create jellyfin-farranest-new-20261127030000",
 		"POST /networks/proxy/connect",
 		"POST /containers/old0123456789abcdef/stop",
+		"POST /containers/old0123456789abcdef/update",
 		"POST /containers/old0123456789abcdef/rename jellyfin-farranest-old-20261127030000",
 		"POST /containers/" + newID + "/rename jellyfin",
 		"POST /containers/" + newID + "/start",
@@ -386,7 +449,7 @@ func TestRollback(t *testing.T) {
 		t.Fatalf("%q %v", back, err)
 	}
 	old := f.ctrs["old0123456789abcdef"]
-	if !old.Running || old.Name != "jellyfin" || len(f.ctrs) != 1 {
+	if !old.Running || old.Name != "jellyfin" || len(f.ctrs) != 1 || old.restart() != "always:0" {
 		t.Fatalf("rollback: %+v (%d containers)", old, len(f.ctrs))
 	}
 
@@ -445,57 +508,130 @@ func TestRecreateCancelledDuringTheStopStartsTheOldOne(t *testing.T) {
 }
 
 // Farranest dies (power, SIGKILL) after each change a swap makes, whether the
-// new container works or its failure is being undone. Whatever is left, the
-// next start leaves the app up under its name, with one version or the other.
+// new container works or its failure is being undone, and Docker may restart
+// too. Whatever is left, the next start leaves the app up under its name, with
+// one version or the other, and the two never run at once.
 func TestRecoverFromEveryPointOfASwap(t *testing.T) {
-	for _, bad := range []bool{false, true} {
+	const old = "old0123456789abcdef"
+	for _, x := range []struct {
+		bad, boot bool
+		policy    string
+		retries   int
+	}{
+		{false, false, "always", 0}, {true, false, "always", 0},
+		{false, true, "always", 0}, {true, true, "always", 0},
+		{false, true, "on-failure", 5}, {true, true, "on-failure", 5},
+		{false, true, "no", 0}, {true, true, "no", 0},
+	} {
 		for lives := 0; ; lives++ {
 			f, c := setup(t)
-			if bad {
+			policy := fmt.Sprintf("%s:%d", x.policy, x.retries)
+			f.ctrs[old].HostConfig["RestartPolicy"] = map[string]any{"Name": x.policy, "MaximumRetryCount": x.retries}
+			if x.bad {
 				f.failStart = "jellyfin/jellyfin:10.11.3"
 			}
-			since := fakeStart
 			// A copy that an older update could not delete.
 			f.ctrs["stale"] = &ctr{ID: "stale", Name: "jellyfin-farranest-old-20261001030000", Image: "jellyfin/jellyfin:10.10.0", Created: fakeStart.Add(-900 * time.Hour), Finished: fakeStart.Add(-800 * time.Hour)}
-			f.dies, f.lives = true, lives
+			f.cut(lives)
 			c.Recreate(context.Background(), "jellyfin", ref(t, "jellyfin/jellyfin:10.11.3"))
-			if f.lives > 0 {
-				break // it got to the end
+			ended := f.revive()
+			if x.boot {
+				f.reboot()
 			}
-			f.dies = false
+			at := fmt.Sprintf("%+v, dead after %d changes", x, lives)
 			left := map[string]bool{}
 			for _, x := range f.ctrs {
 				left[x.Name] = x.Running
 			}
+			if ended && x.boot && f.together != "" {
+				t.Fatalf("%+v: after the swap, %s run at once", x, f.together)
+			}
+			if ended {
+				break
+			}
+			if x.policy == "no" && len(f.ctrs) == 2 {
+				continue // down because of the reboot, not of the update
+			}
 			c.second = time.Millisecond
-			rec, err := c.Recover(context.Background(), "jellyfin", since)
+			rec, err := c.Recover(context.Background(), "jellyfin", fakeStart)
 			app := f.find("jellyfin")
 			if err != nil || app == nil || !app.Running {
-				t.Fatalf("bad %v, dead after %d changes, left %v: %+v %v, app %+v", bad, lives, left, rec, err, app)
+				t.Fatalf("%s, left %v: %+v %v, app %+v", at, left, rec, err, app)
 			}
 			if f.ctrs["stale"] == nil || f.ctrs["stale"].Running {
-				t.Fatalf("dead after %d changes: the older copy was touched", lives)
+				t.Fatalf("%s: the older copy was touched", at)
 			}
 			if rec.NewID != "" {
 				if app.ID != rec.NewID || rec.OldImageID != "sha256:img-jellyfin/jellyfin:10.11.2" || f.find("jellyfin-farranest-old-20261127030000") == nil {
-					t.Fatalf("dead after %d changes: %+v", lives, rec)
+					t.Fatalf("%s: %+v", at, rec)
 				}
-			} else if app.ID != "old0123456789abcdef" || len(f.ctrs) != 2 {
-				t.Fatalf("dead after %d changes, left %v: app %+v, %d containers", lives, left, app, len(f.ctrs))
+			} else if app.ID != old || len(f.ctrs) != 2 {
+				t.Fatalf("%s, left %v: app %+v, %d containers", at, left, app, len(f.ctrs))
 			}
 			if down := !left["jellyfin"]; down && !rec.Restored {
-				t.Fatalf("dead after %d changes, left %v: not said that it was down", lives, left)
+				t.Fatalf("%s, left %v: not said that it was down", at, left)
+			}
+			f.reboot()
+			if f.together != "" || app.restart() != policy {
+				t.Fatalf("%s, left %v: %q ran at once; restart policy %s", at, left, f.together, app.restart())
 			}
 		}
+	}
+}
+
+// The recovery is cut too, after each of its changes, and Docker restarts.
+func TestRecoverCutHalfwayGoesOn(t *testing.T) {
+	for lives := 1; lives <= 6; lives++ { // the new container exists, but does not run
+		for again := 0; ; again++ {
+			f, c := setup(t)
+			c.second = time.Millisecond
+			f.cut(lives)
+			c.Recreate(context.Background(), "jellyfin", ref(t, "jellyfin/jellyfin:10.11.3"))
+			f.cut(again)
+			c.Recover(context.Background(), "jellyfin", fakeStart)
+			ended := f.revive()
+			f.reboot()
+			_, err := c.Recover(context.Background(), "jellyfin", fakeStart)
+			f.reboot()
+			app := f.find("jellyfin")
+			if err != nil || app == nil || !app.Running || app.ID != "old0123456789abcdef" || len(f.ctrs) != 1 || f.together != "" || app.restart() != "always:0" {
+				t.Fatalf("dead after %d and %d changes: %v, app %+v, %d containers, %q ran at once", lives, again, err, app, len(f.ctrs), f.together)
+			}
+			if ended {
+				break
+			}
+		}
+	}
+}
+
+// Docker restarts while the new container is being verified, and then it goes
+// back: only one version runs at a time, and the policy is the app's own.
+func TestDockerRestartsDuringTheVerification(t *testing.T) {
+	f, c := setup(t)
+	newID, image, err := c.Recreate(context.Background(), "jellyfin", ref(t, "jellyfin/jellyfin:10.11.3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.reboot()
+	if f.together != "" || !f.ctrs[newID].Running {
+		t.Fatalf("%q run at once", f.together)
+	}
+	id, err := c.Rollback(context.Background(), newID, image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.reboot()
+	if f.together != "" || !f.ctrs[id].Running || f.ctrs[id].restart() != "always:0" {
+		t.Fatalf("%q run at once, back: %+v", f.together, f.ctrs[id])
 	}
 }
 
 // The stop was asked for, Farranest died, and Docker stops the app later.
 func TestRecoverWaitsForAStopUnderWay(t *testing.T) {
 	f, c := setup(t)
-	f.dies, f.lives = true, 2 // create, connect
+	f.cut(2) // create, connect
 	c.Recreate(context.Background(), "jellyfin", ref(t, "jellyfin/jellyfin:10.11.3"))
-	f.dies = false
+	f.revive()
 	c.second = 5 * time.Millisecond
 	go func() {
 		time.Sleep(15 * time.Millisecond)
@@ -524,6 +660,8 @@ func TestRecoverInDoubtTouchesNothing(t *testing.T) {
 		"the copy was started by hand":       {{Name: old, Finished: at(3), Running: true}},
 		"the new one was started by hand":    {{Name: "jellyfin", Finished: at(3)}, {Name: fresh, Created: at(1), Running: true}},
 		"started by hand, no app":            {{Name: old, Finished: at(3)}, {Name: fresh, Created: at(1), Running: true}},
+		"the failed one was started by hand": {{Name: old, Finished: at(3)}, {Name: "jellyfin-farranest-failed-20261127030000-always.0", Created: at(1), Running: true}},
+		"the new one was removed":            {{Name: old, Finished: at(3)}},
 		"two copies":                         {{Name: old, Finished: at(3)}, {Name: "jellyfin-farranest-old-20261127040000", Finished: at(3600)}},
 		"a name that only looks like a mark": {{Name: "jellyfin-farranest-old-photos", Finished: at(3)}},
 		"a mark of another app":              {{Name: "my-" + old, Finished: at(3)}},

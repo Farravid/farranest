@@ -270,6 +270,8 @@ Farranest reads the image again when you apply an update. If the tag has moved t
 
 If Farranest stops while it recreates a container in place, for example because the machine loses power, it looks at that container when it starts again. If the new version is up, the verification goes on. If the app is down, the previous container goes back. Farranest only does this when Docker's records show that the update itself left the app that way. If someone changed the containers meanwhile, it touches nothing and sends a notice.
 
+Until the new version is verified, the previous container stays stopped as `<app>-farranest-old-<time>`, with its restart policy set to `no` so that a restart of Docker does not run both versions on the same data. It gets its policy back when Farranest goes back to it. If you ever start that container by hand to keep it, set its policy again with `docker update --restart`.
+
 After you roll an update back, Farranest does not install that same version again by itself. For a tag that moves, such as `latest`, that means the same image: a later one under the tag still comes.
 
 #### The data copy before an update
