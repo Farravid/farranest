@@ -1686,7 +1686,8 @@ the copy.
 
 - `GET /api/v1/system/backup` (person-only, admin) builds the copy in the data
   directory and streams it. `backup.Auto` writes `farranest-auto-*.db` to
-  `settings.selfBackup.dir` on a schedule and prunes only those files.
+  `settings.selfBackup.dir` on a schedule and prunes only those files. A copy
+  is `.farranest-auto.tmp` until it is whole, so a half one never counts.
 - Restore is `farranest restore FILE`, with the hub stopped, never a route.
   The hub holds `flock` on `<data>/farranest.lock` (`store.Lock`) for its
   lifetime, and the restore refuses while the lock is held. It checks
