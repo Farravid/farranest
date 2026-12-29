@@ -739,7 +739,14 @@ func (m *Manager) assess(ctx context.Context, ref upd.ImageRef, from Version, to
 		}
 		notes = n
 		if notes != nil && to.Change == "major" {
-			notes = m.crossedNotes(ctx, ref, src, to.Tag, notes)
+			all, missing := m.crossedNotes(ctx, ref, src, to.Tag, notes)
+			if len(missing) > 0 {
+				notes = nil // so nobody clears the jump without a person
+			} else if len(all) > 1 {
+				joined := *notes
+				joined.Body = joinNotes(all)
+				notes = &joined
+			}
 		}
 	}
 	var a upd.Assessment
@@ -769,35 +776,38 @@ func (m *Manager) assess(ctx context.Context, ref upd.ImageRef, from Version, to
 	return &a, up
 }
 
+// versionNotes are the release notes of one version.
+type versionNotes struct{ tag, text string }
+
+func joinNotes(all []versionNotes) string {
+	var b strings.Builder
+	for _, n := range all {
+		fmt.Fprintf(&b, "## %s\n%s\n\n", n.tag, n.text)
+	}
+	return b.String()
+}
+
 // crossedNotes puts before the notes of `to` those of the first release of
 // every major the jump crosses (2.0.0 for 1.9 → 3.1): breaking changes are
-// told there, not in the newest release. If one can't be read there are no
-// notes at all, so nobody clears the jump without a person.
-func (m *Manager) crossedNotes(ctx context.Context, ref upd.ImageRef, src, to string, last *upd.ReleaseNotes) *upd.ReleaseNotes {
-	if m.MajorStarts == nil {
-		return last
-	}
-	tags, err := m.Registry.Tags(ctx, ref)
-	if err != nil {
-		return nil
-	}
-	starts := m.MajorStarts(ref, to, tags)
-	if len(starts) == 0 {
-		return last
-	}
-	var b strings.Builder
-	for _, t := range starts {
-		n, err := m.Notes.Notes(ctx, src, t)
-		if err != nil || n == nil {
-			m.log().Debug("release notes: an intermediate major is missing", "image", ref.Name(), "tag", t, "err", err)
-			return nil
+// told there, not in the newest release. missing says what could not be read.
+func (m *Manager) crossedNotes(ctx context.Context, ref upd.ImageRef, src, to string, last *upd.ReleaseNotes) (all []versionNotes, missing []string) {
+	if m.MajorStarts != nil {
+		tags, err := m.Registry.Tags(ctx, ref)
+		if err != nil {
+			missing = append(missing, "any major version in between")
+		} else {
+			for _, t := range m.MajorStarts(ref, to, tags) {
+				n, err := m.Notes.Notes(ctx, src, t)
+				if err != nil || n == nil {
+					m.log().Debug("release notes: an intermediate major is missing", "image", ref.Name(), "tag", t, "err", err)
+					missing = append(missing, t)
+					continue
+				}
+				all = append(all, versionNotes{t, n.Title + "\n" + n.Body})
+			}
 		}
-		fmt.Fprintf(&b, "## %s\n%s\n%s\n\n", t, n.Title, n.Body)
 	}
-	fmt.Fprintf(&b, "## %s\n%s\n%s\n", to, last.Title, last.Body)
-	out := *last
-	out.Body = b.String()
-	return &out
+	return append(all, versionNotes{to, last.Title + "\n" + last.Body}), missing
 }
 
 // locate finds the compose file in a repo, if GitOps is configured.

@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/gitops"
 	"github.com/farravid/farranest/internal/notify"
@@ -700,6 +700,57 @@ func TestHeldMajorLetsTheCurrentMajorGoOn(t *testing.T) {
 	if len(items) != 1 || !strings.Contains(items[0].Summary, "1.2.3 → 2.0.0") {
 		t.Errorf("the held major still asks a person: %+v", items)
 	}
+}
+
+// The «before» review reads the same notes: it is told which major could not be
+// read, and a long one does not push out the notes of the others.
+func TestBeforeReviewKnowsWhichNotesItLacks(t *testing.T) {
+	long := strings.Repeat("x", 20000)
+	for _, c := range []struct {
+		name       string
+		notes      upd.NotesFetcher
+		want, lack []string
+	}{
+		{"all read", fakeNotes{"2.0.0": "config moved", "3.0.0": "port changed"}, []string{"config moved", "port changed"}, []string{"could not be read", "too long"}},
+		{"2.0.0 has none", fakeNotes{"3.0.0": "port changed"}, []string{"could not be read: 2.0.0.", "port changed"}, []string{"too long"}},
+		{"GitHub fails", &failingNotes{down: true}, []string{"could not be read: 3.0.0."}, []string{"There are no release notes"}},
+		{"2.0.0 is very long", fakeNotes{"2.0.0": long, "3.0.0": "port changed"}, []string{"too long: 2.0.0.", "port changed"}, []string{"could not be read"}},
+		{"both are very long", fakeNotes{"2.0.0": long, "3.0.0": "port changed " + long}, []string{"too long: 2.0.0, 3.0.0.", "port changed"}, nil},
+	} {
+		w := newWorld()
+		w.tags["acme/app"] = []string{"1.2.3", "2.0.0", "3.0.0"}
+		w.created["acme/app:3.0.0"], w.digests["acme/app:3.0.0"] = w.created["acme/app:2.0.0"], "sha256:30"
+		m, _ := setup(t, w, nil)
+		m.Notes = c.notes
+		facts := m.factsBefore(context.Background(), &Item{Name: "app", Image: "acme/app:1.2.3", CurrentTag: "1.2.3",
+			Available: &Available{Tag: "3.0.0", Change: "major"}}, gitTarget("1:app", "acme/app:1.2.3"))
+		for _, s := range c.want {
+			if !strings.Contains(facts, s) {
+				t.Errorf("%s: %q is not in the facts:\n%.600s", c.name, s, facts)
+			}
+		}
+		for _, s := range c.lack {
+			if strings.Contains(facts, s) {
+				t.Errorf("%s: %q is in the facts", c.name, s)
+			}
+		}
+		if len(facts) > maxNotes+1500 {
+			t.Errorf("%s: %d characters", c.name, len(facts))
+		}
+	}
+}
+
+// failingNotes is GitHub, that answers with an error while it is down.
+type failingNotes struct {
+	fakeNotes
+	down bool
+}
+
+func (f *failingNotes) Notes(ctx context.Context, src, tag string) (*upd.ReleaseNotes, error) {
+	if f.down {
+		return nil, errors.New("github: 403")
+	}
+	return f.fakeNotes.Notes(ctx, src, tag)
 }
 
 type fakeNotes map[string]string

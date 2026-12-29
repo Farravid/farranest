@@ -196,9 +196,13 @@ func (m *Manager) factsBefore(ctx context.Context, it *Item, t Target) string {
 	if a := it.Assessment; a != nil {
 		fmt.Fprintf(&b, "Earlier assessment (%s): %s. %s\n", a.By, riskWord(a), a.Summary)
 	}
-	if notes := m.runNotes(ctx, it.Image, it.CurrentTag, av.Tag, av.Change); notes != "" {
+	notes, gaps := m.runNotes(ctx, it.Image, it.CurrentTag, av.Tag, av.Change)
+	if gaps != "" {
+		b.WriteString("\n" + gaps)
+	}
+	if notes != "" {
 		b.WriteString("\nRelease notes:\n" + untrusted("release notes", notes) + "\n")
-	} else {
+	} else if gaps == "" {
 		b.WriteString("\nThere are no release notes: judge by the kind of change.\n")
 	}
 	if it.Compose != nil && m.host() != nil {
@@ -225,34 +229,76 @@ func (m *Manager) factsBefore(ctx context.Context, it *Item, t Target) string {
 	return b.String()
 }
 
+// maxNotes is what the release notes may take in the facts of a review.
+const maxNotes = 12000
+
 // runNotes: the release notes of the new version, and those of every major
-// the jump crosses.
-func (m *Manager) runNotes(ctx context.Context, image, from, to, change string) string {
+// the jump crosses. gaps says what is not in them.
+func (m *Manager) runNotes(ctx context.Context, image, from, to, change string) (notes, gaps string) {
 	if m.Notes == nil || m.Registry == nil || change == "digest" {
-		return ""
+		return "", ""
 	}
 	ref, err := upd.ParseImageRef(image)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	ref.Tag, ref.Digest = from, ""
 	r := ref
 	r.Tag = to
 	mf, err := m.Registry.Resolve(ctx, r)
 	if err != nil {
-		return ""
+		return "", notesUnread(to)
 	}
 	src := mf.Labels["org.opencontainers.image.source"]
 	n, err := m.Notes.Notes(ctx, src, to)
-	if err != nil || n == nil {
-		return ""
+	if err != nil {
+		return "", notesUnread(to)
 	}
+	if n == nil {
+		return "", ""
+	}
+	all := []versionNotes{{to, n.Title + "\n" + n.Body}}
 	if change == "major" {
-		if all := m.crossedNotes(ctx, ref, src, to, n); all != nil {
-			n = all
+		var missing []string
+		if all, missing = m.crossedNotes(ctx, ref, src, to, n); len(missing) > 0 {
+			gaps = notesUnread(missing...)
 		}
 	}
-	return clip(n.Title+"\n"+n.Body, 12000)
+	if cut := shareNotes(all, maxNotes); len(cut) > 0 {
+		gaps += fmt.Sprintf("Release notes cut because they are too long: %s. The rest of them was not read.\n", strings.Join(cut, ", "))
+	}
+	if len(all) == 1 {
+		return all[0].text, gaps
+	}
+	return joinNotes(all), gaps
+}
+
+func notesUnread(tags ...string) string {
+	return fmt.Sprintf("Release notes that could not be read: %s. What breaks there is not known.\n", strings.Join(tags, ", "))
+}
+
+// shareNotes cuts the longest notes so that all of them take up to n: one
+// version's never push out another's. It returns the versions it cut.
+func shareNotes(all []versionNotes, n int) (cut []string) {
+	sizes := make([]int, len(all))
+	for i, v := range all {
+		sizes[i] = len(v.text)
+	}
+	slices.Sort(sizes)
+	each := n
+	for i, size := range sizes {
+		if each = n / (len(sizes) - i); size > each {
+			break
+		}
+		n -= size
+	}
+	for i, v := range all {
+		if len(v.text) > each {
+			all[i].text = clip(v.text, each)
+			cut = append(cut, v.tag)
+		}
+	}
+	return cut
 }
 
 func envKeys(s string) []string {

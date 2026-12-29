@@ -1376,7 +1376,8 @@ commands that look harmless.
    untrusted; the AI can only raise the heuristic's risk.
 4. **Before review** by the updates agent for automatic tag changes:
    `proceed` or `wait` (with an explanation; a person can
-   still apply).
+   still apply). It is told which release notes could not be read or were cut;
+   the versions of a jump share the space for them.
 5. **Apply** inside a maintenance window, in the configured windows (local
    time, checked every 5 min). Up to 3 updates at once, from different compose
    projects; within a project one at a time; a network provider alone.
