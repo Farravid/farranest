@@ -724,8 +724,12 @@ func (r *Runner) SetStatus(st ProviderStatus) {
 	r.mu.Unlock()
 }
 
+// listKeep: what no scan has found for this long is gone. Long enough for a
+// proxy or Docker that is down a few days not to empty the tray.
+const listKeep = 7 * 24 * time.Hour
+
 func List(ctx context.Context, db *sql.DB) ([]Discovered, error) {
-	rows, err := db.QueryContext(ctx, `SELECT id,name,url,grp,icon,source,source_ref,image,ports,first_seen,check_url,no_check,protected,unit,container FROM discovered WHERE state='pending' ORDER BY first_seen DESC`)
+	rows, err := db.QueryContext(ctx, `SELECT id,name,url,grp,icon,source,source_ref,image,ports,first_seen,check_url,no_check,protected,unit,container FROM discovered WHERE state='pending' AND last_seen>? ORDER BY first_seen DESC`, time.Now().Add(-listKeep).UnixMilli())
 	if err != nil {
 		return nil, err
 	}

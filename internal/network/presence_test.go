@@ -385,3 +385,36 @@ func TestPresenceHistoryRetention(t *testing.T) {
 		t.Fatalf("timeline left behind: %d", n)
 	}
 }
+
+func TestForgetUndoKeepsTheAnnouncedAbsence(t *testing.T) {
+	e := newEnv(t)
+	a, b := dev("aa:00:00:00:00:01", "192.0.2.10", false), dev("aa:00:00:00:00:02", "192.0.2.11", false)
+	e.scan(t, a, b)
+	e.watch(t, b.MAC)
+	e.scanFor(t, 60, a)
+	if k := kinds(e); len(k) != 1 || k[0] != "device_away" {
+		t.Fatalf("setup: %v", k)
+	}
+	since := e.get(t, b.MAC).AwaySince
+	if err := e.svc.Delete(e.ctx, b.MAC, "sam"); err != nil {
+		t.Fatal(err)
+	}
+	var id int64
+	if err := e.svc.DB.QueryRow(`SELECT max(id) FROM audit WHERE action='device.delete'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Audit.Undo(e.ctx, id, "sam"); err != nil {
+		t.Fatal(err)
+	}
+	e.scan(t, a)
+	if k := kinds(e); len(k) != 1 {
+		t.Fatalf("the same absence alerted again: %v", k)
+	}
+	if d := e.get(t, b.MAC); d.AwaySince == nil || !d.AwaySince.Equal(*since) {
+		t.Fatalf("away since %v, want %v", d.AwaySince, since)
+	}
+	e.scan(t, a, b)
+	if k := kinds(e); len(k) != 2 || k[1] != "device_back" {
+		t.Fatalf("its return is news: %v", k)
+	}
+}

@@ -397,13 +397,12 @@ func (s *Service) ips(ctx context.Context) map[string][]IPSeen {
 
 // Devices lists by filter (all, unknown, new, online, random) and a free-text q.
 func (s *Service) Devices(ctx context.Context, filter, q string) ([]Device, error) {
-	seq, now := s.seq(ctx), s.now()
+	seq, now, ips := s.seq(ctx), s.now(), s.ips(ctx) // before the rows: they need a connection too
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+devCols+` FROM devices`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	ips := s.ips(ctx)
 	q = strings.ToLower(strings.TrimSpace(q))
 	out := []Device{}
 	for rows.Next() {
@@ -460,7 +459,8 @@ func ipLess(a, b string) bool {
 
 func (s *Service) Device(ctx context.Context, mac string) (Device, bool) {
 	mac = normMAC(mac)
-	d, err := s.scanDevice(s.DB.QueryRowContext(ctx, `SELECT `+devCols+` FROM devices WHERE mac=?`, mac), s.seq(ctx), s.now())
+	seq := s.seq(ctx) // before the row, which holds its connection until it is scanned
+	d, err := s.scanDevice(s.DB.QueryRowContext(ctx, `SELECT `+devCols+` FROM devices WHERE mac=?`, mac), seq, s.now())
 	if err != nil {
 		return Device{}, false
 	}
@@ -550,6 +550,11 @@ func (s *Service) Delete(ctx context.Context, mac, actor string) error {
 	if !ok {
 		return ErrNotFound
 	}
+	var away sql.NullInt64
+	var alerted bool
+	if err := s.DB.QueryRowContext(ctx, `SELECT away_since,away_alerted FROM devices WHERE mac=?`, prev.MAC).Scan(&away, &alerted); err != nil {
+		return err
+	}
 	if _, err := s.DB.ExecContext(ctx, `DELETE FROM devices WHERE mac=?`, prev.MAC); err != nil {
 		return err
 	}
@@ -559,7 +564,7 @@ func (s *Service) Delete(ctx context.Context, mac, actor string) error {
 		lastScan = s.seq(ctx)
 	}
 	row := map[string]any{"ip": prev.IP, "vendor": prev.Vendor, "random": prev.Random, "mdns": prev.Names.MDNS, "netbios": prev.Names.NetBIOS,
-		"dns": prev.Names.DNS, "first": prev.FirstSeen.UnixMilli(), "last": prev.LastSeen.UnixMilli(), "lastScan": lastScan}
+		"dns": prev.Names.DNS, "first": prev.FirstSeen.UnixMilli(), "last": prev.LastSeen.UnixMilli(), "lastScan": lastScan, "awaySince": away.Int64, "awayAlerted": alerted}
 	s.Audit.Record(ctx, actor, "device.delete", "device:"+prev.MAC, fmt.Sprintf("Forgot the device '%s'", deviceLabel(prev)),
 		audit.NewUndo("device.restore", snapshot{MAC: prev.MAC, Row: row, IPs: prev.IPs, Name: prev.Name, Notes: prev.Notes, Group: prev.Group,
 			Known: prev.Known, Muted: prev.Muted, Watch: prev.Watch, Deleted: true}))
@@ -573,9 +578,10 @@ func (s *Service) restore(ctx context.Context, d snapshot) error {
 		num := func(k string) int64 { f, _ := r[k].(float64); return int64(f) }
 		str := func(k string) string { v, _ := r[k].(string); return v }
 		rnd, _ := r["random"].(bool)
-		if _, err := s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO devices(mac,ip,vendor,random,mdns,netbios,dns,first_seen,last_seen,last_scan,alerted_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?)`, d.MAC, str("ip"), str("vendor"), rnd, str("mdns"), str("netbios"), str("dns"),
-			num("first"), num("last"), num("lastScan"), s.now().UnixMilli()); err != nil {
+		alerted, _ := r["awayAlerted"].(bool)
+		if _, err := s.DB.ExecContext(ctx, `INSERT OR IGNORE INTO devices(mac,ip,vendor,random,mdns,netbios,dns,first_seen,last_seen,last_scan,alerted_at,away_since,away_alerted)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,nullif(?,0),?)`, d.MAC, str("ip"), str("vendor"), rnd, str("mdns"), str("netbios"), str("dns"),
+			num("first"), num("last"), num("lastScan"), s.now().UnixMilli(), num("awaySince"), alerted); err != nil {
 			return err
 		}
 		for _, ip := range d.IPs {

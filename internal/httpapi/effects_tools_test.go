@@ -70,7 +70,7 @@ func TestUndoingTheAutomaticArchive(t *testing.T) {
 	add := func(name, port string) {
 		t.Helper()
 		if _, err := c.srv.Store.DB.ExecContext(ctx, `INSERT INTO discovered(name,url,grp,icon,source,source_ref,image,ports,first_seen,last_seen,check_url,protected,unit,container)
-			VALUES(?,?,'','','docker',?,'','[]',1,1,'',0,'',?)`, name, "http://localhost:"+port, "data/"+name, name); err != nil {
+			VALUES(?,?,'','','docker',?,'','[]',1,unixepoch()*1000,'',0,'',?)`, name, "http://localhost:"+port, "data/"+name, name); err != nil {
 			t.Fatal(err)
 		}
 	}
