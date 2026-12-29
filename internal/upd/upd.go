@@ -310,9 +310,12 @@ type HostLocation struct {
 	Project    string   `json:"project"`
 	WorkingDir string   `json:"workingDir"`
 	Files      []string `json:"files"` // every compose file of the project, as docker compose got them
-	Path       string   `json:"path"`  // the one with the service's image: line
-	Service    string   `json:"service"`
-	Line       int      `json:"line"` // 1-based; 0 with a NeedsPerson error: Farranest can't edit it
+	// EnvFiles is what it was started with (--env-file); empty: Compose reads
+	// the .env of WorkingDir without being told.
+	EnvFiles []string `json:"envFiles,omitempty"`
+	Path     string   `json:"path"` // the one with the service's image: line
+	Service  string   `json:"service"`
+	Line     int      `json:"line"` // 1-based; 0 with a NeedsPerson error: Farranest can't edit it
 }
 
 // HostEdit is a change Farranest wrote to files on a machine. Its agent keeps the
@@ -329,6 +332,10 @@ type HostCompose interface {
 	// Locate finds the compose file with the service's image line. nil, nil:
 	// the container isn't from a compose project the agent may change.
 	Locate(ctx context.Context, machineID int64, project, workingDir string, configFiles []string, service, image string) (*HostLocation, error)
+	// EnvFiles returns the full paths of the --env-file files of loc's project
+	// once its agent can start the app with them; a gitops.NeedsPersonError
+	// says why it can't.
+	EnvFiles(ctx context.Context, loc HostLocation, files []string) ([]string, error)
 	// ReadFile: RepoFile.SHA is the hex sha256 of the content.
 	ReadFile(ctx context.Context, machineID int64, path string) (*RepoFile, error)
 	// WriteFiles writes files whose SHA is still the one they were read with.

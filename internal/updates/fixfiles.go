@@ -38,8 +38,9 @@ func maskFor(kind, s string) string {
 
 // envFiles lists the env files a service of a compose uses: its env_file
 // entries and the .env next to the compose (variable substitution), as repo
-// paths that stay inside the repo.
-func envFiles(composePath string, content []byte, service string) []string {
+// paths that stay inside the repo. given: the --env-file files the app was
+// started with, which Compose reads instead of that .env.
+func envFiles(composePath string, content []byte, service string, given ...string) []string {
 	dir := path.Dir(composePath)
 	seen := map[string]bool{}
 	var out []string
@@ -77,7 +78,15 @@ func envFiles(composePath string, content []byte, service string) []string {
 			}
 		}
 	}
-	add(".env")
+	if len(given) == 0 {
+		add(".env")
+	}
+	for _, p := range given {
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
 	return out
 }
 

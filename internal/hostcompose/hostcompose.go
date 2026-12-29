@@ -7,6 +7,7 @@ package hostcompose
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/farravid/farranest/internal/agentproto"
+	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/gitops"
 	"github.com/farravid/farranest/internal/upd"
 )
@@ -21,6 +23,8 @@ import (
 type Client struct {
 	// Call sends one command to a machine's agent (fleet.Fleet.Call).
 	Call func(ctx context.Context, machineID int64, name string, args any) (json.RawMessage, error)
+	// Knows says whether a machine's agent has a feature (fleet.Fleet.Knows).
+	Knows func(machineID int64, feature string) bool
 }
 
 var composeNames = []string{"compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml"}
@@ -126,6 +130,35 @@ func (c *Client) Locate(ctx context.Context, machineID int64, project, workingDi
 	return nil, lastErr
 }
 
+func (c *Client) EnvFiles(ctx context.Context, loc upd.HostLocation, files []string) ([]string, error) {
+	var out []string
+	for _, f := range files {
+		if !path.IsAbs(f) {
+			f = path.Join(loc.WorkingDir, f)
+		}
+		out = append(out, path.Clean(f))
+	}
+	for _, f := range out {
+		_, err := c.read(ctx, loc.MachineID, f)
+		var refused *fleet.RemoteError
+		if errors.As(err, &refused) {
+			return nil, &gitops.NeedsPersonError{Reason: fmt.Sprintf("the app takes its variables from %s (--env-file), and the machine's agent cannot use that file: %s", f, err)}
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
+	// After reading: now the agent is connected and has said what it knows.
+	return out, c.passesEnv(loc.MachineID, out)
+}
+
+func (c *Client) passesEnv(machineID int64, files []string) error {
+	if len(files) == 0 || c.Knows != nil && c.Knows(machineID, agentproto.FeatureComposeEnv) {
+		return nil
+	}
+	return &gitops.NeedsPersonError{Reason: fmt.Sprintf("the app takes its variables from %s (--env-file), and the machine's agent is too old to pass that on: update it with install.sh", strings.Join(files, ", "))}
+}
+
 func (c *Client) ReadFile(ctx context.Context, machineID int64, p string) (*upd.RepoFile, error) {
 	f, err := c.read(ctx, machineID, p)
 	if err != nil {
@@ -166,7 +199,10 @@ func (c *Client) Forget(ctx context.Context, e upd.HostEdit) error {
 }
 
 func (c *Client) Up(ctx context.Context, loc upd.HostLocation, retagFrom, retagTo string) error {
-	args := agentproto.ComposeUpArgs{Project: loc.Project, WorkingDir: loc.WorkingDir, Files: loc.Files, Service: loc.Service}
+	if err := c.passesEnv(loc.MachineID, loc.EnvFiles); err != nil {
+		return err // the agent was changed for an older one since
+	}
+	args := agentproto.ComposeUpArgs{Project: loc.Project, WorkingDir: loc.WorkingDir, Files: loc.Files, EnvFiles: loc.EnvFiles, Service: loc.Service}
 	if retagFrom != "" {
 		args.Retag = &agentproto.ComposeRetag{From: retagFrom, To: retagTo}
 	}

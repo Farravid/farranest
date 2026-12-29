@@ -268,6 +268,8 @@ Farranest reads the image again when you apply an update. If the tag has moved t
 | is only on its machine, inside the agent's `compose.roots` | The agent edits the `image:` line and runs `docker compose pull` and `up -d` for that service. Before every update it copies the service's data, so a failed update can go back. A revert edits the same line again and does not touch the data. See [what the copy needs](#the-data-copy-before-an-update). |
 | is neither, or only the digest changed | In place: pull and recreate with the same configuration, through the `socket-proxy-updater` proxy. This is off until you start the compose profile `updater`, set `FARRANEST_DOCKER_UPDATER_HOST` and switch on *Update in place* in *Settings → Update policy*, because creating containers is equivalent to root on the host. |
 
+If you started the app with `docker compose --env-file`, the agent passes the same files again, so its variables keep their values. For that, each file has to be inside `compose.roots`, its name has to end in `.env` or start with `.env`, and the agent has to be recent enough. Otherwise Farranest does not touch the compose file, and the update says what is missing. To update an older agent, run `install.sh` on its machine again.
+
 #### The data copy before an update
 
 Farranest copies the data before every update it makes through the agent: a major, a minor, a patch, and a new image under the same tag, such as `latest`. A patch can migrate a database too, and its release notes do not always say so. Updates through git or in place have no copy.

@@ -1139,9 +1139,18 @@ Containers write in those folders, so the file is opened through `os.Root` and
 refused if, once open, it is not at the path that was checked (a file or a
 folder of the path swapped for a link meanwhile); outside the roots, a missing
 path and an existing one get the same answer. `compose.up` runs only `docker compose -p <project>
---project-directory <dir> -f <files> pull|up -d --no-deps <service>` and, to
+--project-directory <dir> --env-file <files> -f <files> pull|up -d --no-deps <service>` and, to
 revert, `docker image tag <image>@<digest> <image>:<tag>`. Running Docker
 needs the `docker` group, which is root-equivalent on that machine.
+
+An app started with `--env-file` says so in its container's
+`com.docker.compose.project.environment_file` label. Without those files Compose
+would leave its variables empty and still start it, so `hostLocate` puts them in
+`HostLocation.EnvFiles`, and every `compose.up` (update, revert, fix) carries
+them. If one is outside `compose.roots` or not readable, or the agent does not
+announce `compose.env` (an older one would ignore the field), the compose file
+counts as one Farranest cannot change: nothing is written and the update says
+why. An app without the label is started as always.
 
 `compose.write` writes only if every file still has the sha256 it was read
 with, saves the previous content under the agent's state directory and writes
