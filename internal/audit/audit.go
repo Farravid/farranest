@@ -208,6 +208,13 @@ var (
 	ErrSuperseded = errors.New("superseded")
 )
 
+// Undone is what an undo handler returns when the change is undone and something
+// is still wrong: the entry stays undone, and whoever asked hears Err.
+type Undone struct{ Err error }
+
+func (u *Undone) Error() string { return u.Err.Error() }
+func (u *Undone) Unwrap() error { return u.Err }
+
 type undoerKey struct{}
 
 type recordedKey struct{}
@@ -228,6 +235,13 @@ func RecordedAt(ctx context.Context) time.Time {
 func (l *Log) Reverted(ctx context.Context, id int64, by string) {
 	l.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE audit SET undone_at=?, undone_by=? WHERE id=? AND undone_at IS NULL`, time.Now().UnixMilli(), by, id)
 	l.Hub.Publish("audit", map[string]any{"id": id})
+}
+
+// WhoUndid is who undid an entry, "" while nobody has.
+func (l *Log) WhoUndid(ctx context.Context, id int64) string {
+	var by string
+	l.DB.QueryRowContext(ctx, `SELECT coalesce(undone_by,'') FROM audit WHERE id=? AND undone_at IS NOT NULL`, id).Scan(&by)
+	return by
 }
 
 func (l *Log) Undo(ctx context.Context, id int64, actor string) error {
@@ -281,11 +295,12 @@ func (l *Log) Undo(ctx context.Context, id int64, actor string) error {
 	if now != nil {
 		back = now(in, u.Data)
 	}
-	if err := fn(in, u.Data); err != nil {
+	err = fn(in, u.Data)
+	if err != nil && !errors.As(err, new(*Undone)) {
 		l.DB.ExecContext(context.WithoutCancel(ctx), `UPDATE audit SET undone_at=NULL, undone_by=NULL WHERE id=?`, id)
 		return err
 	}
 	// On the same target: undoing is one more change of it.
 	l.Record(ctx, actor, "audit.undo", target, "Undone: "+strings.TrimPrefix(summary, "Undone: "), back)
-	return nil
+	return err
 }
