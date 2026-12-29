@@ -234,7 +234,7 @@ func runTransient(ctx context.Context, r resticRun) (bool, error) {
 			err := &unitError{Err: failureError(kind, stderr, stdout), Exit: exitStatus(conn.Object(sd, p))}
 			// Stderr goes to a file, not the journal, so the journal only says
 			// «status=1/FAILURE»; log the cause where the agent's logs are read.
-			slog.Warn("unidad transitoria fallida", "unit", name, "error", err.Error())
+			slog.Warn("failed transient unit", "unit", name, "error", err.Error())
 			return false, err
 		case "inactive":
 			return true, nil

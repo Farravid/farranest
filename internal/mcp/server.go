@@ -487,7 +487,7 @@ func (s *Server) Invoke(ctx context.Context, c caller.Caller, name string, raw m
 	case status >= 200 && status <= 299:
 		pretty, _ := json.MarshalIndent(v, "", "  ")
 		if v == nil {
-			pretty = []byte("Hecho.")
+			pretty = []byte("Done.")
 		}
 		res := Result{Status: status, Text: string(pretty), Structured: structured(v), Untrusted: t.Untrusted, Trusted: t.Trusted}
 		if text, ok := res.Structured[t.Plain].(string); ok && t.Plain != "" {

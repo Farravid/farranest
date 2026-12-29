@@ -31,6 +31,10 @@ func getWith(path func(a args) string, params ...string) func(a args) call {
 	}
 }
 
+func staticPath(path string) func(a args) string {
+	return func(args) string { return path }
+}
+
 func ofMachine(rest string) func(a args) string {
 	return func(a args) string { return "/api/v1/machines/" + id(a, "machineId") + rest }
 }

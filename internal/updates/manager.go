@@ -561,7 +561,7 @@ func hasCred(set settings.Updates, host string) bool {
 // homeBuilt is the strategy of an image no registry has: nothing to compare.
 func homeBuilt(registry string) upd.Strategy {
 	return upd.Strategy{Kind: "pinned", Auto: "none", Source: "inferred",
-		Reason: fmt.Sprintf("Image built on this machine: %s does not have it, so there are no versions to compare and Farranest does not update it. If it is private, add its credential in Settings → Updates.", registry)}
+		Reason: fmt.Sprintf("Image built on this machine: %s does not have it, so there are no versions to compare and Farranest does not update it. If it is private, add its credential in Settings → Update policy.", registry)}
 }
 
 func (m *Manager) isDB(ref upd.ImageRef) bool {

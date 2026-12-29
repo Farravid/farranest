@@ -95,7 +95,7 @@ const registryOf = (image: string) => {
   return image.includes('/') && /[.:]/.test(first) ? first : 'Docker Hub'
 }
 
-/** The verification window: 0 on an item means «the default in Settings → Updates». */
+/** The verification window: 0 on an item means «the default in Settings → Update policy». */
 function useVerifyDefault() {
   return useQuery<UpdateSettings>('/settings/updates').data?.verifySeconds || 600
 }
@@ -224,6 +224,7 @@ function useApply() {
   const { t, fmt } = useI18n()
   const { confirm, toast } = useFeedback()
   const verifyDefault = useVerifyDefault()
+  const chatOn = !!useChatStatus().data?.enabled
   return async (it: UpdateItem, tag?: string) => {
     const to = tag ?? it.available?.tag ?? it.currentTag
     const verify = fmt.dur((it.verifySeconds || verifyDefault) * 1000)
@@ -238,7 +239,7 @@ function useApply() {
               ? t('upd.confirm.compose', { name: it.name, tag: to, path: it.compose?.path ?? '' })
               : t(`upd.confirm.${it.repo?.mode ?? 'commit'}` as Key, { name: it.name, tag: to, repo: it.repo?.repo ?? '', path: it.repo?.path ?? '' })}
         </span>
-        <span>{t(it.source === 'inplace' ? 'upd.confirm.verifyInplace' : it.source === 'compose' ? 'upd.confirm.verifyCompose' : 'upd.confirm.verifyGit', { d: verify })}</span>
+        <span>{t(it.source === 'inplace' ? 'upd.confirm.verifyInplace' : it.source === 'compose' ? 'upd.confirm.verifyCompose' : 'upd.confirm.verifyGit', { d: verify })}{chatOn && it.source === 'compose' && ` ${t('upd.confirm.verifyComposeAi')}`}</span>
         {it.assessment && it.assessment.risk !== 'low' && (
           <span style={{ color: it.assessment.risk === 'high' ? 'var(--down)' : 'var(--warn)' }}>
             {t('upd.confirm.risk', { risk: t(`upd.risk.${it.assessment.risk}` as Key) })}

@@ -281,7 +281,7 @@ func (m *Manager) apply(ctx context.Context, id, tag, seen string, actor Actor, 
 		return Run{}, ErrNotFound
 	}
 	if !m.Settings().Enabled || m.airgapped() {
-		return Run{}, &ApplyError{"disabled", "Update checking is turned off (Settings → Updates)"}
+		return Run{}, &ApplyError{"disabled", "Update checking is turned off (Settings → Update policy)"}
 	}
 	if it.Strategy.Kind == "pinned" && person == false && actor.Kind == "system" {
 		return Run{}, &ApplyError{"pinned", "This image is pinned: Farranest does not touch it by itself"}
@@ -554,7 +554,7 @@ func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assess
 			return Run{}, &ApplyError{"no_path", "This container is not on the Farranest host and its compose file is not in a git repo: update it on its machine"}
 		}
 		if !set.InPlace || m.InPlace == nil || m.InPlace() == nil {
-			return Run{}, &ApplyError{"inplace_off", "In-place updating is turned off (Settings → Updates; it needs the socket-proxy-updater proxy)"}
+			return Run{}, &ApplyError{"inplace_off", "In-place updating is turned off (Settings → Update policy; it needs the socket-proxy-updater proxy)"}
 		}
 	}
 	now := m.now()

@@ -215,7 +215,7 @@ func (s *Server) updatesSkip(w http.ResponseWriter, r *http.Request, c *req) {
 
 func (s *Server) updatesCheck(w http.ResponseWriter, r *http.Request, c *req) {
 	if !s.Settings.Get().Updates.Enabled {
-		writeErr(w, 409, "disabled", "Update checking is turned off (Settings → Updates)")
+		writeErr(w, 409, "disabled", "Update checking is turned off (Settings → Update policy)")
 		return
 	}
 	s.Updates.CheckNow()

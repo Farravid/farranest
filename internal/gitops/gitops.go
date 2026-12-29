@@ -47,7 +47,7 @@ var _ upd.GitOps = (*Client)(nil)
 
 func (c *Client) forge() (Forge, error) {
 	if c.o.Forge == nil {
-		return nil, errors.New("the git server address is missing in Settings → Updates")
+		return nil, errors.New("the git server address is missing in Settings → Update policy")
 	}
 	return c.o.Forge()
 }
