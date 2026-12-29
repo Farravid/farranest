@@ -2,9 +2,14 @@ package netcheck
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"io"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -91,5 +96,26 @@ func TestJSONExpectedNumbers(t *testing.T) {
 		if r.Outcome != c.out {
 			t.Errorf("%s=%s: %v %s", c.path, c.want, r.Outcome, r.Message)
 		}
+	}
+}
+
+func TestExpiredCertIgnored(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.Add(-120 * 24 * time.Hour), NotAfter: now.Add(-30 * 24 * time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
+	srv.StartTLS()
+	defer srv.Close()
+	r := New().HTTP(context.Background(), Spec{Target: srv.URL, ExpectedStatus: "200", IgnoreTLS: true, TLSWarnDays: 14, Timeout: 5})
+	if r.Outcome != Degraded || r.Message != "Answers fine, but the certificate has expired" {
+		t.Fatalf("%v %s", r.Outcome, r.Message)
 	}
 }

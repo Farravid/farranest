@@ -379,6 +379,9 @@ func (c *Checker) HTTP(ctx context.Context, cfg Spec) Result {
 			days := left.Hours() / 24
 			o.Outcome = Degraded
 			o.Message = answersCertMsg(int(days))
+			if left < 0 { // accepted only with IgnoreTLS
+				o.Message = "Answers fine, but the certificate has expired"
+			}
 			return o
 		}
 	}
