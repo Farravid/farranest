@@ -275,7 +275,7 @@ func Text(s string) string {
 		s = hideStdin(s)
 	}
 	if has("passw", "useradd", "usermod", "pihole", "sudo", "cryptsetup", "-stdin", " login") {
-		s = hidePasswords(s)
+		s = hideArguments(s)
 	}
 	return s
 }

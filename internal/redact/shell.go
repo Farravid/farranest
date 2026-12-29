@@ -535,16 +535,26 @@ func docPassword(s string) bool {
 	return false
 }
 
-// hidePasswords hides them in a log or any other text.
-func hidePasswords(s string) string {
+// hideArguments hides those passwords in a log or any other text. Where two
+// overlap, the one that starts later is hidden.
+func hideArguments(s string) string {
 	found := append(argPasswords(s, true), fedPasswords(s)...)
 	slices.SortFunc(found, func(a, b span) int { return b.from - a.from })
 	last := len(s) + 1
-	for _, w := range found {
+	found = slices.DeleteFunc(found, func(w span) bool {
 		if w.to > last {
-			continue
+			return true
 		}
-		s, last = s[:w.from]+Masked+s[w.to:], w.from
+		last = w.from
+		return false
+	})
+	var out strings.Builder
+	at := 0
+	for _, w := range slices.Backward(found) {
+		out.WriteString(s[at:w.from])
+		out.WriteString(Masked)
+		at = w.to
 	}
-	return s
+	out.WriteString(s[at:])
+	return out.String()
 }
