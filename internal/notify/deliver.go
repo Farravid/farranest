@@ -219,9 +219,7 @@ type lane struct {
 	mu      sync.Mutex
 	jobs    []*job
 
-	// Only the worker uses these.
-	fails int       // tries in a row that did not reach the channel
-	next  time.Time // when to try to reach it again
+	fails int // tries in a row that did not reach the channel; only the worker uses it
 }
 
 // add queues j and returns the notice that had to leave to make room: the
