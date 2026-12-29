@@ -2166,7 +2166,9 @@ run as the user and their result goes back to the model.
 `POST /chat/actions/{id}` and `POST …/continue` answer 202 and the turn goes on by itself.
 There is one at a time per conversation, held in memory (`Service.live`) and marked in
 `chat_conversations.turn_at`. No query runs with a lock of the chat held, and no lock is taken with
-rows open: with four connections for the whole hub, either one stops it.
+rows open: with four connections for the whole hub, either one stops it. The same goes for any
+query made while rows or a transaction are open, in every package: read the rows to the end first,
+or use the transaction. `store.Open` gives tests a single connection, so there it hangs at once.
 
 - **Following it.** `GET /chat/conversations/{id}` gives the messages, the text so far included,
   and `turn` (`id`, `seq`, `elapsedMs`, `stopping`). Each step then arrives as a `chat-turn` event of

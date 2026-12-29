@@ -323,3 +323,23 @@ func TestScannerSubnetsSurviveRestart(t *testing.T) {
 		t.Fatalf("subnets %v", got)
 	}
 }
+
+// With one connection, a second one asked for while the devices are being read
+// never comes.
+func TestDevicesNeedOneConnection(t *testing.T) {
+	e := newEnv(t)
+	e.scan(t, dev("aa:00:00:00:00:01", "192.0.2.10", false))
+	ctx, cancel := context.WithTimeout(e.ctx, 2*time.Second)
+	defer cancel()
+	all, err := e.svc.Devices(ctx, "all", "")
+	if err != nil || len(all) != 1 || len(all[0].IPs) != 1 {
+		t.Fatalf("list: %+v %v", all, err)
+	}
+	d, ok := e.svc.Device(ctx, "aa:00:00:00:00:01")
+	if !ok || len(d.IPs) != 1 || !d.Online {
+		t.Fatalf("one: %+v %v", d, ok)
+	}
+	if ctx.Err() != nil {
+		t.Fatal("it waited for a second connection")
+	}
+}

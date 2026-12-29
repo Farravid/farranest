@@ -6,10 +6,14 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/caller"
+	"github.com/farravid/farranest/internal/fleet"
 	"github.com/farravid/farranest/internal/mcp"
+	"github.com/farravid/farranest/internal/store"
+	"github.com/farravid/farranest/internal/uptime"
 )
 
 // assistant uses the tools over the real API, as the person of the session.
@@ -337,5 +341,25 @@ func TestAuditToolsFilterAndUndo(t *testing.T) {
 		if res := a.raw("undo_change", map[string]any{"auditId": n}); !res.IsError || strings.Contains(res.Text, "sql:") {
 			t.Errorf("%s: %s", what, res.Text)
 		}
+	}
+}
+
+// The machine's name is asked of the fleet, which reads the monitors' uptimes
+// again: with the ignored rows still open, that needs a second connection.
+func TestIgnoredNeedsOneConnection(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	if _, err := st.DB.Exec(`INSERT INTO ignored(resource,ref,at) VALUES('container','1:web',1)`); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Store: st, Fleet: &fleet.Fleet{DB: st.DB, Engine: &uptime.Engine{DB: st.DB}}}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	list, err := s.ignored(ctx)
+	if err != nil || ctx.Err() != nil || len(list) != 1 || list[0].Name != "web" {
+		t.Fatalf("ignored: %+v %v %v", list, err, ctx.Err())
 	}
 }

@@ -397,13 +397,12 @@ func (s *Service) ips(ctx context.Context) map[string][]IPSeen {
 
 // Devices lists by filter (all, unknown, new, online, random) and a free-text q.
 func (s *Service) Devices(ctx context.Context, filter, q string) ([]Device, error) {
-	seq, now := s.seq(ctx), s.now()
+	seq, now, ips := s.seq(ctx), s.now(), s.ips(ctx) // before the rows: they need a connection too
 	rows, err := s.DB.QueryContext(ctx, `SELECT `+devCols+` FROM devices`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	ips := s.ips(ctx)
 	q = strings.ToLower(strings.TrimSpace(q))
 	out := []Device{}
 	for rows.Next() {
@@ -460,7 +459,8 @@ func ipLess(a, b string) bool {
 
 func (s *Service) Device(ctx context.Context, mac string) (Device, bool) {
 	mac = normMAC(mac)
-	d, err := s.scanDevice(s.DB.QueryRowContext(ctx, `SELECT `+devCols+` FROM devices WHERE mac=?`, mac), s.seq(ctx), s.now())
+	seq := s.seq(ctx) // before the row, which holds its connection until it is scanned
+	d, err := s.scanDevice(s.DB.QueryRowContext(ctx, `SELECT `+devCols+` FROM devices WHERE mac=?`, mac), seq, s.now())
 	if err != nil {
 		return Device{}, false
 	}
