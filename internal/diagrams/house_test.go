@@ -353,3 +353,32 @@ func TestSecondPassThatSpoilsAPassedDiagram(t *testing.T) {
 		t.Fatalf("failed %+v", st.Failed)
 	}
 }
+
+// Over the most diagrams, the second pass can take back one it had just added.
+func TestSecondPassDropsANewDiagram(t *testing.T) {
+	ir := string(Build(From(demoGraph(t)), "en", nil)[1].IR)
+	s, _, _, _ := drawnOnce(t)
+	ctx := context.Background()
+	var topics []Diagram
+	for i := range MaxDiagrams - 3 {
+		topics = append(topics, Diagram{Name: fmt.Sprintf("flow-%d", i), Type: "architecture", By: "ai", IR: ir})
+	}
+	s.Store.Save(ctx, topics, nil)
+	passes := 0
+	s.Agents = &fakeModel{reply: func(c perfiles.Call, _ int) string {
+		if c.Mode != "regenerate" {
+			return `{"ok": true}`
+		}
+		if passes++; passes == 1 {
+			return fmt.Sprintf(`{"diagrams":[{"name":"flow-access","type":"architecture","ir":%s},{"name":"flow-copies","type":"architecture","ir":%s}]}`, ir, ir)
+		}
+		return `{"diagrams":[],"deleted":["flow-copies"]}`
+	}}
+	if err := s.Regenerate(ctx, Options{Scope: "all"}); err != nil {
+		t.Fatal(err)
+	}
+	ds, _ := s.Store.All(ctx)
+	if got := s.Store.State(ctx).Last.Redone; len(ds) != MaxDiagrams || fmt.Sprint(got) != "[flow-access]" {
+		t.Fatalf("%d diagrams, redone %v", len(ds), got)
+	}
+}

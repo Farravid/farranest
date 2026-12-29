@@ -173,6 +173,7 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 			}
 			deleted = union(d.Deleted, p.gone)
 			for _, n := range deleted {
+				delete(put, n)
 				delete(failed, n)
 			}
 		}
@@ -366,7 +367,7 @@ func (s *Service) checkDelivery(p *plan, editable []string, d delivery, done map
 		switch {
 		case !exists && !delivered:
 			return fmt.Errorf("%q cannot be deleted: it is not a diagram", clean(n, 60))
-		case !slicesContains(editable, n):
+		case !delivered && !slicesContains(editable, n):
 			return fmt.Errorf("%s was not editable in this call: it cannot be deleted", n)
 		case seen[n]:
 			return fmt.Errorf("%s is both delivered and deleted", n)
