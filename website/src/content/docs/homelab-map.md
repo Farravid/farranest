@@ -71,6 +71,8 @@ The prompts are large. Small local models may fail to produce valid diagrams, an
 
 archify may still reject a diagram after the agent's two corrections. The others that passed are kept. The failed one stays as it was, or is not added if it is new (a new overview or machine diagram is drawn by the rules instead). The map says which diagram failed and why, the date of the version you see, and which apps or routes no diagram shows meanwhile. Links to a diagram that was not added are removed. The changes stay pending, so the next pass tries again.
 
+Without AI it works the same way: the diagrams archify accepts are kept, and the rejected one is tried again on its own, waiting 20 times what the attempt took, up to 6 hours.
+
 If no diagram passes, nothing changes: the diagrams in force stay and the map shows the error.
 
 ## When it redraws

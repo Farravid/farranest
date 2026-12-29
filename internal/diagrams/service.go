@@ -1,6 +1,7 @@
 package diagrams
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -178,7 +179,11 @@ func (s *Service) Step(ctx context.Context) {
 	if early || !first && now.Sub(st.Changed) < or(s.Settle, 10*time.Minute) {
 		return
 	}
-	if !waits && s.aiOn() && now.Before(st.NextAI) {
+	next := st.NextRules
+	if s.aiOn() {
+		next = st.NextAI
+	}
+	if !waits && now.Before(next) {
 		return
 	}
 	if _, err := s.Renderer.Health(ctx); err != nil {
@@ -364,10 +369,16 @@ func (s *Service) Regenerate(ctx context.Context, o Options) error {
 		sort.Strings(run.Redone)
 		st.Failed, st.Missing = leftOut(p, st.Failed, run.failed, put, deleted)
 		// A diagram for one name does not bring the rest up to date: the
-		// baseline moves only when the scope covered every change, and the AI
-		// still owes those of a diagram that failed.
+		// baseline moves only when the scope covered every change, and those
+		// of a diagram that failed are still owed.
 		if o.Scope != "one" && len(run.failed) == 0 {
 			st.Facts, st.Fingerprint, st.Lang, st.Changed = &p.facts, p.facts.Fingerprint(), p.lang, time.Time{}
+		}
+	}
+	if run.By == "rules" {
+		st.NextRules = time.Time{}
+		if err != nil || len(run.failed) > 0 {
+			st.NextRules = s.now().Add(schedule.Retry(time.Duration(run.Duration)*time.Millisecond, or(s.AIEvery, 6*time.Hour)))
 		}
 	}
 	st.Last = &run
@@ -495,31 +506,48 @@ func slicesContains(l []string, s string) bool {
 	return false
 }
 
-// rulesPass renders the rules' diagrams the plan touches.
+// rulesPass renders the rules' diagrams the plan touches. One that fails does
+// not take the others with it; with none drawn, the run fails.
 func (s *Service) rulesPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []string, error) {
-	var put []Diagram
+	put := map[string]Diagram{}
+	var firstErr error
 	for _, name := range p.order {
 		if _, ok := p.affected[name]; !ok {
 			continue
 		}
 		d, res, err := s.render(ctx, p.specs[name], false)
-		if err != nil {
-			return nil, nil, err
+		why := "renderer"
+		if err == nil && !res.OK {
+			why, err = "rejected", fmt.Errorf("archify refused %s (%s): %s", name, res.FailedGate, diagSummary(res.Diagnostics, 3))
 		}
-		if !res.OK {
-			return nil, nil, fmt.Errorf("archify refused %s (%s): %s", name, res.FailedGate, diagSummary(res.Diagnostics, 3))
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, nil, err
+			}
+			s.log().Warn("homelab map: a diagram was not redrawn", "diagram", name, "err", err)
+			firstErr = cmp.Or(firstErr, err)
+			_, kept := p.current[name]
+			run.failed = append(run.failed, Failure{Name: name, Title: clean(title(p.specs[name].IR), 120), Reason: why, Kept: kept})
+			continue
 		}
 		d.By, d.Position = "rules", s.position(p, name)
-		put = append(put, d)
+		put[name] = d
+	}
+	if len(put) == 0 && firstErr != nil {
+		return nil, nil, firstErr
 	}
 	// A diagram the agent added stays; one of the rules goes with its subject.
 	deleted := append([]string{}, p.gone...)
-	if final := finalSet(p.current, put, deleted); len(final) > 0 {
+	final := finalSet(p.current, values(put), deleted)
+	if len(run.failed) > 0 {
+		s.unlinkMissing(ctx, final, put)
+	}
+	if len(final) > 0 {
 		if miss := Missing(p.facts, Visible(irFiles(final))); len(miss) > 0 {
 			run.Summary = "Not in any diagram: " + strings.Join(clipList(miss, 8), "; ")
 		}
 	}
-	return put, deleted, nil
+	return values(put), deleted, nil
 }
 
 func (s *Service) position(p *plan, name string) int {

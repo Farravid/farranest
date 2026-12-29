@@ -3014,6 +3014,7 @@ export const en: Record<keyof typeof es, string> = {
   'map.failure.refused': 'the diagram engine still rejected it after two corrections',
   'map.failure.model': 'the model did not answer when asked to correct it',
   'map.failure.renderer': 'the diagram engine could not render it',
+  'map.failure.rejected': 'the diagram engine rejected it',
   'map.failure.missing': 'Not shown in any diagram right now: {names}.',
   'map.regenerate': 'Regenerate now',
   'map.dlg.title': 'Regenerate the map',

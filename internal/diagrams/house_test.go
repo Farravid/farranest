@@ -1,9 +1,11 @@
 package diagrams
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/farravid/farranest/internal/homelab"
 )
@@ -50,5 +52,40 @@ func TestBuildManyNodesInAFrame(t *testing.T) {
 				checkLayout(t, sp)
 			}
 		}
+	}
+}
+
+// Without AI, a diagram archify refuses does not take the others with it, and
+// the renderer is not kept busy with it.
+func TestRulesPassKeepsTheOthersWhenOneFails(t *testing.T) {
+	s, r := newService(t, demoGraph(t), nil)
+	r.refuse["machine-atlas"] = 1 << 20
+	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	now := start
+	s.Now = func() time.Time { return now }
+	r.spend = func() { now = now.Add(10 * time.Second) }
+	ctx := context.Background()
+	run := func(d time.Duration) {
+		for end := now.Add(d); now.Before(end); now = now.Add(time.Minute) {
+			s.Step(ctx)
+		}
+	}
+	run(6 * time.Hour)
+	if n := len(r.calls()); n > 120 {
+		t.Fatalf("rendered %d times in 6 hours", n)
+	}
+	ds, _ := s.Store.All(ctx)
+	if len(ds) != 1 || ds[Overview].By != "rules" || len(Dangling(ds)) != 0 {
+		t.Fatalf("stored %v, links to nothing %v", len(ds), Dangling(ds))
+	}
+	st := s.Store.State(ctx)
+	if len(st.Failed) != 1 || st.Failed[0].Name != "machine-atlas" || st.Failed[0].Reason != "rejected" || st.Failed[0].Kept || st.Fingerprint != "" {
+		t.Fatalf("failed %+v, fingerprint %q", st.Failed, st.Fingerprint)
+	}
+	r.refuse["machine-atlas"] = 0
+	run(time.Hour)
+	ds, _ = s.Store.All(ctx)
+	if st := s.Store.State(ctx); len(ds) != 2 || len(st.Failed) != 0 || st.Fingerprint == "" || !strings.Contains(ds[Overview].IR, "machine-atlas.html") {
+		t.Fatalf("not drawn once archify takes it: %d diagrams, failed %+v", len(ds), st.Failed)
 	}
 }
