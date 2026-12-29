@@ -123,14 +123,19 @@ type State struct {
 	Notified      Status      `json:"notified"` // last status the person was told about
 	IncidentStart time.Time   `json:"incidentStart"`
 	SuppressedBy  int64       `json:"suppressedBy"`
-	InMaintenance bool        `json:"inMaintenance"`
-	LastCheck     time.Time   `json:"lastCheck"`
-	LastMessage   string      `json:"lastMessage"`
-	LatencyMs     *float64    `json:"latencyMs"`
-	CertExpiresAt *time.Time  `json:"certExpiresAt,omitempty"`
-	CertIssuedAt  *time.Time  `json:"certIssuedAt,omitempty"`
-	DomainExpires *time.Time  `json:"domainExpiresAt,omitempty"`
-	Stage         string      `json:"stage,omitempty"` // Observation.Stage of the last counted check
+	// ReleasedAt: when the parent in SuppressedBy came back, while this monitor
+	// has yet to show whether it did too (see Release). StillBad: a check since
+	// then failed; not saved, so a restart checks again before telling anyone.
+	ReleasedAt    time.Time  `json:"releasedAt,omitzero"`
+	StillBad      bool       `json:"-"`
+	InMaintenance bool       `json:"inMaintenance"`
+	LastCheck     time.Time  `json:"lastCheck"`
+	LastMessage   string     `json:"lastMessage"`
+	LatencyMs     *float64   `json:"latencyMs"`
+	CertExpiresAt *time.Time `json:"certExpiresAt,omitempty"`
+	CertIssuedAt  *time.Time `json:"certIssuedAt,omitempty"`
+	DomainExpires *time.Time `json:"domainExpiresAt,omitempty"`
+	Stage         string     `json:"stage,omitempty"` // Observation.Stage of the last counted check
 }
 
 func NewState() State { return State{Status: StatusUnknown} }
@@ -231,9 +236,22 @@ func Step(s State, o Observation, p Policy, env Env) (State, []Effect, time.Dura
 	}
 	s.InMaintenance = env.InMaintenance || closing && o.Outcome == OutcomeInconclusive && s.Status.Bad() && s.Notified != s.Status
 
-	// The parent recovered while this monitor stayed down (normally released by
-	// ReleaseChildren; this covers restarts).
-	if s.SuppressedBy != 0 && env.DownParent == 0 {
+	switch {
+	case s.SuppressedBy == 0:
+	case env.DownParent != 0:
+		s = Release(s, now, env)
+	case !s.ReleasedAt.IsZero():
+		// The engine tells of it, together with its siblings.
+		if env.InMaintenance {
+			s.StillBad = false
+		} else if stillBad {
+			s.StillBad = true
+		}
+	case o.Outcome == OutcomeInconclusive && s.Status.Bad():
+		// Wait for a check that can tell.
+	default:
+		// Silenced by a parent that is no longer down but did not recover: it
+		// was paused, deleted or is only degraded.
 		s.SuppressedBy = 0
 		if stillBad && s.Status.Bad() && s.Notified != s.Status && !s.Flapping && !env.InMaintenance && p.Notify {
 			eff = append(eff, Effect{Kind: EffectNotify, Notify: notifyFor(s.Status), Status: s.Status, Message: o.Message})
@@ -309,7 +327,8 @@ func stageTold(s State, o Observation) State {
 // broken, a normal confirmed failure.
 func retire(s State, env Env, now time.Time, to Status) State {
 	s.InMaintenance = env.InMaintenance
-	s.FailCount, s.Suspect, s.SuppressedBy = 0, "", 0
+	s.FailCount, s.Suspect = 0, ""
+	s = free(s)
 	s.Flapping, s.FlapNotified, s.Transitions = false, false, nil
 	if s.Status != to {
 		s.Status, s.Since = to, now
@@ -369,6 +388,9 @@ func transition(s State, to Status, p Policy, env Env, now time.Time, msg, kind 
 
 	if p.FlapThreshold > 0 && len(s.Transitions) >= p.FlapThreshold {
 		s.Flapping = true
+		if !s.ReleasedAt.IsZero() {
+			s = free(s)
+		}
 		notify := !s.FlapNotified && p.Notify && !env.InMaintenance
 		// Open the incident first so the notice can refer to it.
 		if to.Bad() {
@@ -382,9 +404,11 @@ func transition(s State, to Status, p Policy, env Env, now time.Time, msg, kind 
 	}
 
 	if to.Bad() {
-		if env.DownParent != 0 {
-			s.SuppressedBy = env.DownParent
-			eff = append(eff, Effect{Kind: EffectOpenIncident, Status: to, Cause: "dependency", Message: msg, SuppressedBy: env.DownParent, IncidentKind: kind})
+		if env.DownParent != 0 || !s.ReleasedAt.IsZero() {
+			if env.DownParent != 0 {
+				s.SuppressedBy = env.DownParent
+			}
+			eff = append(eff, Effect{Kind: EffectOpenIncident, Status: to, Cause: "dependency", Message: msg, SuppressedBy: s.SuppressedBy, IncidentKind: kind})
 			return s, eff
 		}
 		if env.ReopenID != 0 { // the person was told already: no second notice, and no recovery notice for this one
@@ -401,7 +425,7 @@ func transition(s State, to Status, p Policy, env Env, now time.Time, msg, kind 
 	}
 
 	// Back up. Only announce a recovery the person heard the outage of.
-	s.SuppressedBy = 0
+	s = free(s)
 	if s.Notified.Bad() && p.Notify {
 		eff = append(eff, Effect{Kind: EffectNotify, Notify: NotifyRecovered, Status: to, Duration: badFor, Message: msg})
 	}
@@ -427,28 +451,31 @@ func settleFlapping(s State, p Policy, env Env, now time.Time, eff []Effect) (St
 	return s, eff
 }
 
-// Child is a dependent monitor's state, by reference.
-type Child struct {
-	ID    int64
-	State *State
+// Release is a silenced monitor's state once a parent recovers. With another
+// parent down it stays silent for that one. Otherwise its failure is from
+// before the parent came back: it may only need a moment to start, so the
+// notice waits releaseWait for a new check.
+func Release(s State, at time.Time, env Env) State {
+	by := s.SuppressedBy
+	s = free(s)
+	switch {
+	case env.DownParent != 0:
+		s.SuppressedBy = env.DownParent
+	case s.Status.Bad() && !s.Flapping:
+		s.SuppressedBy, s.ReleasedAt = by, at
+	}
+	return s
 }
 
-// ReleaseChildren runs when parent recovers: monitors it was silencing that
-// are still bad are returned so the scheduler sends one grouped notice.
-func ReleaseChildren(parent int64, children []Child) []int64 {
-	var out []int64
-	for _, c := range children {
-		if c.State.SuppressedBy != parent {
-			continue
-		}
-		c.State.SuppressedBy = 0
-		if c.State.Status.Bad() && !c.State.InMaintenance && !c.State.Flapping {
-			c.State.Notified = c.State.Status
-			out = append(out, c.ID)
-		}
-	}
-	return out
+func free(s State) State {
+	s.SuppressedBy, s.ReleasedAt, s.StillBad = 0, time.Time{}, false
+	return s
 }
+
+const (
+	releaseWait  = 90 * time.Second
+	releaseRetry = 30 * time.Second // between checks during that wait
+)
 
 // PushObservation decides whether a push monitor has missed its deadline.
 // due is false while the deadline has not passed (nothing to record yet).

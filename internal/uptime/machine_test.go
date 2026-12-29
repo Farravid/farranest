@@ -172,23 +172,38 @@ func TestDependencySuppressesChildAndGroupsOnParentRecovery(t *testing.T) {
 		t.Fatal("expected a silent dependency incident")
 	}
 
-	other := newRun(t)
-	other.env = Env{DownParent: 7}
-	other.feed(OutcomeFail).feed(OutcomeFail).feed(OutcomeFail)
-	healthy := newRun(t)
-
-	released := ReleaseChildren(7, []Child{{1, &child.s}, {2, &other.s}, {3, &healthy.s}})
-	if len(released) != 2 || released[0] != 1 || released[1] != 2 {
-		t.Fatalf("released = %v", released)
-	}
-	if child.s.SuppressedBy != 0 || child.s.Notified != StatusDown {
+	// The parent is back: the child's failure is announced by the engine, not
+	// by its own checks, once one of them has failed since.
+	child.s = Release(child.s, child.now, Env{})
+	child.env = Env{}
+	if child.s.SuppressedBy != 7 || child.s.ReleasedAt.IsZero() || child.s.StillBad {
 		t.Fatalf("child after release: %+v", child.s)
 	}
-	// The child's next check must not alert a second time.
-	child.env = Env{}
-	child.notes = nil
 	child.feed(OutcomeFail)
 	child.wantNotes()
+	if !child.s.StillBad {
+		t.Fatalf("a failed check after the release: %+v", child.s)
+	}
+	// Going from down to degraded meanwhile is still the same silence.
+	child.feed(OutcomeDegraded).feed(OutcomeDegraded).feed(OutcomeDegraded)
+	child.wantStatus(StatusDegraded)
+	child.wantNotes()
+	child.feed(OutcomeOK)
+	child.wantNotes()
+	if child.s.SuppressedBy != 0 || !child.s.ReleasedAt.IsZero() || child.s.StillBad {
+		t.Fatalf("child back up: %+v", child.s)
+	}
+}
+
+// A state saved before ReleasedAt existed: its parent is no longer down, so
+// the next check that fails tells of it.
+func TestSuppressedStateFromBefore(t *testing.T) {
+	r := newRun(t)
+	r.s = State{Status: StatusDown, SuppressedBy: 7, IncidentStart: t0}
+	r.feed(OutcomeInconclusive)
+	r.wantNotes()
+	r.feed(OutcomeFail).feed(OutcomeFail)
+	r.wantNotes(NotifyDown)
 }
 
 func TestChildRecoveringWithParentIsQuiet(t *testing.T) {

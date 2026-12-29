@@ -379,7 +379,9 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
   answer.
 - **Dependencies.** `parentIds`. A child that fails while a parent is down is
   down with `suppressedBy`: the incident is recorded, no notice. When the
-  parent recovers, children still down notify then, grouped. While a parent
+  parent recovers, its children are checked again for `releaseWait` (90 s,
+  `releasedAt` in the saved state) and `announceReleased` sends one notice
+  with those that still fail and have no other parent down. While a parent
   fails without confirmation the child waits up to 10 min
   (`parentSuspectWait`) before confirming.
 - **Flapping.** More than `flapThreshold` changes in `flapWindow` set
