@@ -499,3 +499,77 @@ func TestTheCaseIsWritten(t *testing.T) {
 		t.Fatalf("%+v", vs)
 	}
 }
+
+// The action of a follow-up fails too, and by then the monitor is down a third
+// time.
+func TestThirdFallIsDiagnosed(t *testing.T) {
+	v, a, now, paths := overSetup(t)
+	v.MaxPerHour = 6
+	ctx := context.Background()
+	act := func(id, inc int64, target string) {
+		if _, err := v.DB.Exec(`INSERT INTO pilot_actions(id,action,target,title,source,mode,state,created_at,params) VALUES(?,?,?,'Restart','agent:watchdog','auto','verifying',?,?)`,
+			id, pilotgate.RunbooksOnAlert, target, now.UnixMilli(), fmt.Sprintf(`{"incidentId":%d,"monitorId":10,"runbookId":"restart","target":"1:gluetun"}`, inc)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	falls := func(old, id int64) {
+		paths[fmt.Sprintf("/api/v1/incidents/%d?lines=100", id)] = fmt.Sprintf(`{"id":%d,"monitorId":10,"monitorName":"sonarr","startedAt":"%s"}`, id, now.Format(time.RFC3339))
+		v.DB.Exec(`UPDATE incidents SET ended_at=? WHERE id=?`, now.UnixMilli(), old)
+		if _, err := v.DB.Exec(`INSERT INTO incidents(id,monitor_id,status,started_at,cause) VALUES(?,10,'down',?,'x')`, id, now.UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+		if v.Opened(ctx, id) {
+			t.Fatal("the action of the same monitor is still being checked")
+		}
+	}
+	v.Opened(ctx, 1)
+	v.Flush(ctx)
+	act(9, 1, "incident:1")
+	falls(1, 34)
+	v.DB.Exec(`UPDATE pilot_actions SET state='failed' WHERE id=9`)
+	v.FollowUp(ctx, 9)
+	act(10, 34, "incident:34")
+	if _, err := v.DB.Exec(`UPDATE incident_diagnoses SET action_id=10 WHERE incident_id=34`); err != nil {
+		t.Fatal(err)
+	}
+	falls(34, 35)
+	v.DB.Exec(`UPDATE pilot_actions SET state='failed' WHERE id=10`)
+	v.FollowUp(ctx, 10)
+	if vs := For(ctx, v.DB, 35); len(vs) != 1 || vs[0].State != "done" || len(a.calls) != 3 {
+		t.Fatalf("%d calls, %+v", len(a.calls), vs)
+	}
+	// Told again, it does not repeat it.
+	if v.FollowUp(ctx, 10); len(a.calls) != 3 {
+		t.Fatalf("%d calls", len(a.calls))
+	}
+}
+
+// What waited for its retry goes in the groups that started together, each with a
+// run of its own.
+func TestRetryKeepsIncidentsApart(t *testing.T) {
+	v, a, now := setup(t)
+	v.MaxPerHour = 1
+	ctx := context.Background()
+	for id, ago := range map[int64]time.Duration{1: 40 * time.Minute, 2: 40*time.Minute - 30*time.Second, 3: 5 * time.Minute} {
+		v.DB.Exec(`UPDATE incidents SET started_at=? WHERE id=?`, now.Add(-ago).UnixMilli(), id)
+		if _, err := v.DB.Exec(`INSERT INTO incident_diagnoses(incident_id,kind,state,at,retry_at) VALUES(?,?,'failed',0,0)`, id, kindFirst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v.Retry(ctx); len(a.calls) != 1 || !strings.Contains(a.calls[0].User, "2 incidents started at the same time") {
+		t.Fatalf("the first group: %d calls", len(a.calls))
+	}
+	if st := For(ctx, v.DB, 3)[0].State; st != "failed" {
+		t.Fatalf("over the limit: %s", st)
+	}
+	*now = now.Add(61 * time.Minute)
+	if v.Retry(ctx); len(a.calls) != 2 || strings.Contains(a.calls[1].User, "started at the same time") {
+		t.Fatalf("the other: %d calls", len(a.calls))
+	}
+	// With room for both, both go in one pass.
+	v.DB.Exec(`UPDATE incident_diagnoses SET state='failed', retry_at=0`)
+	*now, v.MaxPerHour = now.Add(61*time.Minute), 2
+	if v.Retry(ctx); len(a.calls) != 4 {
+		t.Fatalf("both: %d calls", len(a.calls))
+	}
+}

@@ -376,3 +376,46 @@ func TestSystemLanguageLine(t *testing.T) {
 		t.Error("the assistant answers in the person's language")
 	}
 }
+
+// The same error is one line, unless it spent tokens or came from somewhere else.
+func TestRepeatedErrors(t *testing.T) {
+	ctx := context.Background()
+	for _, tt := range []struct {
+		name   string
+		tokens int
+		links  [2]string
+		rows   int
+	}{
+		{"server down", 0, [2]string{"/agents", "/agents"}, 1},
+		{"paid answers that are no good", 1000, [2]string{"/agents", "/agents"}, 2},
+		{"two conversations", 0, [2]string{"/chat/1", "/chat/2"}, 2},
+	} {
+		s := openStore(t)
+		for _, l := range tt.links {
+			s.Record(ctx, Activity{Agent: "inventory", Mode: "pilot", Subject: "x", Link: l, Error: "no", Tokens: tt.tokens, Paid: true})
+		}
+		es, _ := s.Activity(ctx, "inventory", 10)
+		if n := s.Spent(ctx, "inventory"); len(es) != tt.rows || n != 2*tt.tokens {
+			t.Errorf("%s: %d rows, %d tokens spent", tt.name, len(es), n)
+		}
+	}
+}
+
+// The chat has a limit per message: a budget saved for the assistant before is
+// not one.
+func TestAssistantHasNoBudget(t *testing.T) {
+	ctx := context.Background()
+	s := openStore(t)
+	for _, id := range []string{"assistant", "updates"} {
+		if _, err := s.Save(ctx, id, "", nil, "", 5000, "sam", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	v, _ := s.Version(ctx, "assistant", 1)
+	if a, u := s.Current("assistant").Budget, s.Current("updates").Budget; a != 0 || v.Budget != 0 || u != 5000 {
+		t.Fatalf("assistant %d (version %d), updates %d", a, v.Budget, u)
+	}
+}

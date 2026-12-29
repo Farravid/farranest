@@ -1014,3 +1014,53 @@ func TestExpiredCardTheDatabaseRefuses(t *testing.T) {
 	}
 	turn.Release()
 }
+
+// Anyone who may read sees the activity: it says nothing of what was written, and
+// a failure of each conversation is its own line.
+func TestActivityKeepsTheConversationPrivate(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.send(t, sam, e.conv(t, sam), "my secret is 1234")
+	e.svc.Provider = func() (llm.Provider, Info) {
+		return provFunc(func(context.Context, llm.Request, func(string)) (llm.Msg, error) {
+			return llm.Msg{}, errors.New("no route")
+		}), Info{Enabled: true, Model: "m"}
+	}
+	e.send(t, sam, e.conv(t, sam), "my secret is 1234")
+	e.send(t, sam, e.conv(t, sam), "my secret is 5678")
+	es, err := e.svc.Agents.Activity(ctx, "assistant", 10)
+	if err != nil || len(es) != 3 {
+		t.Fatalf("%d entries, %v", len(es), err)
+	}
+	if b, _ := json.Marshal(es); strings.Contains(string(b), "secret") {
+		t.Fatalf("%s", b)
+	}
+}
+
+// The activity says what a turn spent on a paid model, once, also with a card in
+// between.
+func TestPaidTurnIsCounted(t *testing.T) {
+	e := newEnv(t)
+	e.svc.Provider = func() (llm.Provider, Info) {
+		return e.prov, Info{Enabled: true, Provider: "openai", Model: "m", Paid: true}
+	}
+	spends := func(in, out int, f func(llm.Request) llm.Msg) func(llm.Request) llm.Msg {
+		return func(r llm.Request) llm.Msg { m := f(r); m.InTokens, m.OutTokens = in, out; return m }
+	}
+	spent := func(want int) {
+		t.Helper()
+		if n := e.svc.Agents.Spent(context.Background(), "assistant"); n != want {
+			t.Fatalf("spent %d, want %d", n, want)
+		}
+	}
+	e.svc.Agents.Now = e.svc.Now
+	conv := e.conv(t, sam)
+	e.prov.steps = append(e.prov.steps, spends(100, 20, answersWith("done")))
+	e.send(t, sam, conv, "hello")
+	spent(120)
+	e.prov.steps = append(e.prov.steps, spends(70, 10, calls(tc("s", "stop_container", `{"container":"1:jellyfin"}`))), spends(30, 10, answersWith("stopped")))
+	id := actionID(t, e.send(t, sam, conv, "stop jellyfin"))
+	spent(200)
+	e.decide(t, sam, id, true)
+	spent(240)
+}

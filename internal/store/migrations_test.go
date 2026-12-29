@@ -257,3 +257,29 @@ func TestAppEditsOverData(t *testing.T) {
 		s.Close()
 	}
 }
+
+// The titles of conversations leave the activity, and only them.
+func TestChatSubjectsLeaveTheActivity(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`DELETE FROM schema_migrations WHERE name='0024_chat_subjects.sql'`,
+		`INSERT INTO agent_activity(agent,mode,at,subject) VALUES('assistant','chat',0,'my secret is 1234'),('watchdog','diagnosis',0,'sonarr')`,
+	} {
+		if _, err := s.DB.Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	s.Close()
+	if s, err = Open(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var got string
+	if err := s.DB.QueryRow(`SELECT group_concat(subject) FROM (SELECT subject FROM agent_activity ORDER BY id)`).Scan(&got); err != nil || got != "Conversation,sonarr" {
+		t.Fatalf("%q, %v", got, err)
+	}
+}

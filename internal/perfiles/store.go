@@ -213,6 +213,9 @@ func scan(row interface{ Scan(...any) error }) (Version, error) {
 	if err := row.Scan(&v.Agent, &v.Version, &v.Criteria, &model, &v.Autonomy, &v.By, &at, &v.Note, &v.Budget); err != nil {
 		return v, err
 	}
+	if v.Agent == "assistant" {
+		v.Budget = 0 // one saved before: the chat has a limit per message instead
+	}
 	v.At = time.UnixMilli(at)
 	if model != "" {
 		v.Model = &Model{}

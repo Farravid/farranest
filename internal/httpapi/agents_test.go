@@ -124,6 +124,11 @@ func TestAgentsByPerson(t *testing.T) {
 		t.Fatalf("sonnet is Claude's: %+v", mm)
 	}
 
+	// The chat has a limit per message, not a budget.
+	if resp, d := c.do("PUT", "/api/v1/agents/assistant", map[string]any{"budget": 50000}, true); resp.StatusCode != 400 {
+		t.Fatalf("budget of the assistant: %d %v", resp.StatusCode, d)
+	}
+
 	// Back to the original criteria and the default connection.
 	_, d = c.do("PUT", "/api/v1/agents/updates", map[string]any{"original": true, "model": nil, "budget": 0}, true)
 	if d["modified"] != false || d["version"] != float64(2) || d["model"].(map[string]any)["chosen"] != false || d["budget"].(map[string]any)["paid"] != false ||
