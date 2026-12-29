@@ -97,6 +97,8 @@ func init() {
 		"Make the monitor %s accept %s instead of %s":                                      "Hacer que el monitor %s acepte %s en vez de %s",
 		"The alert closed, and the app has kept answering since":                           "El aviso se cerró y la app sigue respondiendo desde entonces",
 		"Farranest restarted before the diagnosis ended":                                   "Farranest se reinició antes de terminar el diagnóstico",
+		"The AI did not finish after two tries, so this one is for a person: %s":           "La IA no terminó tras dos intentos, así que esto queda para una persona: %s",
+		"The AI did not finish with the alert on %s":                                       "La IA no terminó con el aviso de %s",
 		"the hourly limit of diagnoses was reached":                                        "se llegó al límite de diagnósticos por hora",
 		"Farranest could not read the incident or keep the diagnosis":                      "Farranest no pudo leer la incidencia o guardar el diagnóstico",
 		"the alert closed before the diagnosis":                                            "el aviso se cerró antes del diagnóstico",

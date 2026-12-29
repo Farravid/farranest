@@ -30,6 +30,7 @@ import (
 	"github.com/farravid/farranest/internal/caller"
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/llm"
+	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/pilotgate"
 	"github.com/farravid/farranest/internal/uptime"
@@ -60,6 +61,8 @@ type Vigilante struct {
 	On        func() bool
 	Subscribe func() (<-chan events.Event, func())
 	Publish   func(typ string, data any)
+	// Notify tells people that the AI did not finish and the case is theirs.
+	Notify func(notify.Notification)
 	// LocalMachine is the hub's machine (a systemd service found by
 	// discovery runs there).
 	LocalMachine func() int64
@@ -111,8 +114,8 @@ func (v *Vigilante) Start(ctx context.Context) {
 	}
 	ch, cancel := v.Subscribe()
 	// Nothing runs yet: a pending diagnosis is one that died with Farranest.
-	v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='failed', error='Farranest restarted before the diagnosis ended', tries=tries+1, retry_at=? WHERE state='pending'`,
-		v.now().Add(retryAfter[0]).UnixMilli())
+	v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='failed', error=?, tries=tries+1, retry_at=? WHERE state='pending'`,
+		errDied, v.now().Add(retryAfter[0]).UnixMilli())
 	go func() {
 		defer cancel()
 		tick := time.NewTicker(cmp.Or(v.Every, 30*time.Second))
@@ -310,7 +313,11 @@ const (
 	errLost   = "Farranest could not read the incident or keep the diagnosis"
 	ErrClosed = "the alert closed before the diagnosis"
 	errAgain  = "the alert opened again"
+	errDied   = "Farranest restarted before the diagnosis ended"
 	errOver   = "The alert is still open after what was tried: a person has to look at it"
+	// forPerson goes before the AI's second error in a row, and marks that
+	// people were told.
+	forPerson = "The AI did not finish after two tries, so this one is for a person: "
 )
 
 // sweep keeps the rule of the open incidents the vigilante took: each has a
@@ -588,6 +595,7 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, kind string, failed *i
 			again = v.now().UnixMilli()
 		}
 	}
+	var left []*incident // the AI failed twice in a row on them, and nobody was told yet
 	for _, in := range incs {
 		switch {
 		case errors.Is(err, perfiles.ErrOff):
@@ -595,17 +603,29 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, kind string, failed *i
 			continue
 		case err != nil:
 			var tries int
+			var before string
 			var retry any
-			v.DB.QueryRowContext(ctx, `SELECT tries FROM incident_diagnoses WHERE incident_id=? AND kind=?`, in.ID, kind).Scan(&tries)
+			why := err.Error()
+			v.DB.QueryRowContext(ctx, `SELECT tries, error FROM incident_diagnoses WHERE incident_id=? AND kind=?`, in.ID, kind).Scan(&tries, &before)
 			if down != nil && rep.ActionID == 0 {
-				retry = v.now().Add(retryAfter[min(tries, len(retryAfter)-1)]).UnixMilli()
+				again := tries > 0 && !slices.Contains([]string{"", errLimit, errLost, ErrClosed, errAgain, errDied}, before)
+				// The AI may be back later; one that does not get to an answer won't.
+				if !again || down.Why != agentloop.Answer {
+					retry = v.now().Add(retryAfter[min(tries, len(retryAfter)-1)]).UnixMilli()
+				}
+				if again {
+					why = forPerson + why
+					if !strings.HasPrefix(before, forPerson) {
+						left = append(left, in)
+					}
+				}
 			}
 			var action any
 			if rep.ActionID != 0 {
 				action = rep.ActionID
 			}
 			v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='failed', at=?, error=?, model=?, tries=?, retry_at=?, action=?, action_id=? WHERE incident_id=? AND kind=?`,
-				v.now().UnixMilli(), clip(err.Error(), 300), rep.Model, tries+1, retry, rep.Action, action, in.ID, kind)
+				v.now().UnixMilli(), clip(why, 300), rep.Model, tries+1, retry, rep.Action, action, in.ID, kind)
 		default:
 			d, _ := parse(rep.Text)
 			body, _ := json.Marshal(map[string]any{"cause": d.Cause, "confidence": d.Confidence, "evidence": d.Evidence,
@@ -622,6 +642,11 @@ func (v *Vigilante) run(ctx context.Context, ids []int64, kind string, failed *i
 				v.now().UnixMilli(), clip(d.Summary, 200), string(body), rep.Action, action, lost, rep.Model, again, in.ID, kind)
 		}
 		v.publish(in.ID)
+	}
+	if len(left) > 0 && v.Notify != nil {
+		v.Notify(notify.Notification{Kind: "agent.unfinished", Severity: notify.SeverityWarning, Tags: []string{"warning"},
+			Title: fmt.Sprintf("The AI did not finish with the alert on %s", subject(left)), Message: clip(forPerson+err.Error(), 300),
+			MonitorID: left[0].MonitorID, Click: call.Link})
 	}
 }
 
