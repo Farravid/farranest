@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -307,4 +308,18 @@ func TestScannerLinkRoleAndConfigPush(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatal("scan over the link was not ingested")
+}
+
+func TestScannerSubnetsSurviveRestart(t *testing.T) {
+	e := newEnv(t)
+	if err := e.svc.Ingest(e.ctx, agentproto.ScanResult{Subnets: []string{"192.0.2.0/24"}}); err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{DB: e.svc.DB, Review: e.svc.Review, Audit: e.svc.Audit, Settings: e.svc.Settings}
+	if err := s.Start(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Status()["subnets"]; !reflect.DeepEqual(got, []string{"192.0.2.0/24"}) {
+		t.Fatalf("subnets %v", got)
+	}
 }

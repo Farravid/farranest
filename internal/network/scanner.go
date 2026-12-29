@@ -26,6 +26,8 @@ type LastScan struct {
 	EndedAt   time.Time `json:"endedAt"`
 	Devices   int       `json:"devices"`
 	Errors    []string  `json:"errors"`
+	// Kept so the map still has the scanner's networks after a restart.
+	Subnets []string `json:"subnets,omitempty"`
 }
 
 type scannerState struct {
@@ -41,7 +43,7 @@ type scannerState struct {
 func (st *scannerState) loadLast(ctx context.Context, db *sql.DB) {
 	var l LastScan
 	if kvGet(ctx, db, kvLast, &l) {
-		st.Last = &l
+		st.Last, st.Subnets = &l, l.Subnets
 	}
 }
 
@@ -50,10 +52,10 @@ func (st *scannerState) recordScan(res agentproto.ScanResult, _ int64) {
 	if errs == nil {
 		errs = []string{}
 	}
-	st.Last = &LastScan{StartedAt: time.UnixMilli(res.StartedAt).UTC(), EndedAt: time.UnixMilli(res.EndedAt).UTC(), Devices: len(res.Devices), Errors: errs}
 	if len(res.Subnets) > 0 {
 		st.Subnets = res.Subnets
 	}
+	st.Last = &LastScan{StartedAt: time.UnixMilli(res.StartedAt).UTC(), EndedAt: time.UnixMilli(res.EndedAt).UTC(), Devices: len(res.Devices), Errors: errs, Subnets: st.Subnets}
 	if len(res.Interfaces) > 0 {
 		st.Interfaces = res.Interfaces
 	}

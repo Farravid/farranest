@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -448,5 +449,53 @@ func TestChecksDoNotRebuildTheMap(t *testing.T) {
 	}
 	if !triggers["incident"] {
 		t.Fatal("status changes arrive as «incident» and must rebuild the map")
+	}
+}
+
+// cycleDoer rejects a parent list for monitor 11 that closes the loop through 10.
+type cycleDoer struct{ fakeDoer }
+
+func (d *cycleDoer) Do(ctx context.Context, c caller.Caller, method, path string, body any, h map[string]string) (int, json.RawMessage, error) {
+	st, res, err := d.fakeDoer.Do(ctx, c, method, path, body, h)
+	if m, _ := body.(map[string]any); path == "/api/v1/monitors/11" && slices.Contains(m["parentIds"].([]int64), 10) {
+		return 400, json.RawMessage(`{"error":"dependency_cycle"}`), nil
+	}
+	return st, res, err
+}
+
+func TestParentsSkipOnlyTheLoop(t *testing.T) {
+	f := Facts{Monitors: map[int64]Monitor{10: {ID: 10}, 11: {ID: 11}, 12: {ID: 12}}}
+	s, _ := newService(t, &f)
+	d := &cycleDoer{}
+	s.Doer = d
+	node := func(id string, mon int64) Node {
+		return Node{ID: id, Label: id, Props: map[string]any{"monitorId": mon}}
+	}
+	g := &Graph{Nodes: []Node{node("frontend", 10), node("backend", 11), node("postgres", 12)}, Edges: []Edge{
+		{Kind: "references", From: "frontend", To: "backend"},
+		{Kind: "references", From: "backend", To: "frontend"},
+		{Kind: "depends_on", From: "backend", To: "postgres"},
+	}}
+	s.parents(context.Background(), g, f)
+	want := `PATCH /api/v1/monitors/11 {"parentIds":[12]}`
+	if !slices.Contains(d.calls, want) {
+		t.Fatalf("missing %s in %v", want, d.calls)
+	}
+	d.calls = nil
+	s.parents(context.Background(), g, f)
+	if len(d.calls) != 0 {
+		t.Fatalf("asked again: %v", d.calls)
+	}
+}
+
+func TestCardWithoutAddressLinksNoDevice(t *testing.T) {
+	g := Build(Facts{Now: t0, Services: []InicioService{{ID: 1, Name: "Worker"}}, Devices: []Device{
+		{MAC: "02:00:00:00:00:01", IP: "192.0.2.10", Online: true, LastSeen: t0},
+		{MAC: "02:00:00:00:00:02", IP: "192.0.2.11", Online: true, LastSeen: t0},
+	}})
+	for _, e := range g.Edges {
+		if e.From == "svc:1" {
+			t.Errorf("edge %s -> %s", e.From, e.To)
+		}
 	}
 }

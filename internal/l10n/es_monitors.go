@@ -27,6 +27,7 @@ func init() {
 		"Answers %d (%s); expected %s":                                  "Responde %d (%s); se esperaba %s",
 		"Answers fine, but the certificate expires in %d days":          "Responde bien, pero el certificado caduca en %d días",
 		"Answers fine, but the certificate expires in 1 day":            "Responde bien, pero el certificado caduca en 1 día",
+		"Answers fine, but the certificate has expired":                 "Responde bien, pero el certificado ha caducado",
 		"A saved password, token or secret header of this monitor can't be decrypted (did FARRANEST_SECRET_KEY change?): enter it again": "No se puede descifrar una contraseña, un token o una cabecera secreta guardada de este monitor (¿cambió FARRANEST_SECRET_KEY?): vuelve a escribirla",
 		"Choose GET, HEAD, POST, PUT, PATCH, DELETE or OPTIONS":                                                                          "Elige GET, HEAD, POST, PUT, PATCH, DELETE u OPTIONS",
 		"Each header needs a valid name, used once, and a value on one line":                                                             "Cada cabecera necesita un nombre válido, sin repetir, y un valor en una sola línea",
