@@ -133,18 +133,3 @@ func (w *Weather) Get(ctx context.Context) WeatherData {
 	w.mu.Unlock()
 	return base
 }
-
-type Machine struct {
-	ID        int64     `json:"id"`
-	Name      string    `json:"name"`
-	Status    string    `json:"status"`
-	CPU       float64   `json:"cpu"`
-	Mem       float64   `json:"mem"`
-	Disk      float64   `json:"disk"`
-	CPUSeries []float64 `json:"cpuSeries"`
-}
-
-type MachinesData struct {
-	Available bool      `json:"available"`
-	Machines  []Machine `json:"machines"`
-}
