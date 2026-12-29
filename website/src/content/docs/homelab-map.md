@@ -85,6 +85,8 @@ The first map is drawn right away. After that, it depends on who draws:
 - **With AI, right away**: after a change has been stable for 10 minutes, the agent redraws only the diagrams that change affects, at most every 6 hours, counting the passes whose result was not kept. When the model gives no answer, the next try comes sooner the faster it failed: within minutes if nothing listens at its address, and up to 6 hours later if it failed after minutes of work.
 - **Without AI**: after a change has been stable for 10 minutes, the rules redraw the diagrams that change affects.
 
+If the homelab keeps changing, those 10 minutes start again with each change, for an hour at most.
+
 The hub checks the facts every minute. With no change, nothing is redrawn and the model is not called, except for the weekly analysis. A change in backups or tasks redraws only the topic diagrams that name a backup or task of that machine. Statuses and versions do not count as changes.
 
 **Regenerate now** (admins) lets you choose the scope: what changed, this diagram, or all. You can also add instructions for the AI, up to 1500 characters, such as "group the media apps together". They reach the model as your request, separate from the facts. It does not wait for the time of day, and is stopped after 2 hours.

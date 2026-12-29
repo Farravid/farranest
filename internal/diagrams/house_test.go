@@ -382,3 +382,64 @@ func TestSecondPassDropsANewDiagram(t *testing.T) {
 		t.Fatalf("%d diagrams, redone %v", len(ds), got)
 	}
 }
+
+// The wait counts from the last change, not from the first, up to an hour.
+func TestChangesSettleBeforeARedraw(t *testing.T) {
+	g := demoGraph(t)
+	model := &fakeModel{local: true, reply: deliver(t, "", "")}
+	s, r := newService(t, g, nil)
+	ctx := context.Background()
+	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	now := start
+	s.Now = func() time.Time { return now }
+	s.Step(ctx)
+	drawn := func() int { return len(r.calls()) + len(model.modes()) }
+	// at runs the hub until the minute m and says whether it drew.
+	at := func(m int) bool {
+		n := drawn()
+		for ; !now.After(start.Add(time.Duration(m) * time.Minute)); now = now.Add(time.Minute) {
+			s.Step(ctx)
+		}
+		return drawn() > n
+	}
+	setPort(g, "1/tcp") // minute 0
+	at(7)
+	setPort(g, "2/tcp") // minute 8
+	if at(17) {
+		t.Fatal("drawn before the last change settled")
+	}
+	if !at(18) {
+		t.Fatal("not drawn 10 minutes after the last change")
+	}
+	// Something that never stops changing.
+	n := drawn()
+	for m := 20; m < 75; m += 5 {
+		setPort(g, fmt.Sprintf("%d/tcp", m))
+		at(m)
+	}
+	if drawn() > n {
+		t.Fatal("drawn while it was changing")
+	}
+	for m := 75; m < 90; m += 5 {
+		setPort(g, fmt.Sprintf("%d/tcp", m))
+		at(m)
+	}
+	if drawn() == n {
+		t.Fatal("a homelab that keeps changing is never drawn")
+	}
+	// The wait between AI passes does not use up that hour.
+	at(110)
+	s.Agents, s.AIOn = model, func() bool { return true }
+	if err := s.Regenerate(ctx, Options{Scope: "all"}); err != nil {
+		t.Fatal(err)
+	}
+	setPort(g, "5001/tcp")
+	at(110 + 355)
+	setPort(g, "5002/tcp") // the next pass may go at 471
+	if at(475) {
+		t.Fatal("a pass 6 hours later caught a change that had not settled")
+	}
+	if !at(477) {
+		t.Fatal("no pass once it settled")
+	}
+}

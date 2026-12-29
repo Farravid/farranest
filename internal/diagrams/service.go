@@ -81,6 +81,10 @@ func or(d, def time.Duration) time.Duration {
 	return def
 }
 
+// maxSettle is how long facts that don't stop changing may hold back a redraw
+// that could already go out.
+const maxSettle = time.Hour
+
 // facts are the graph's facts and the jobs.
 func (s *Service) facts(ctx context.Context) Facts {
 	f := From(s.Graph())
@@ -149,7 +153,8 @@ func (s *Service) Step(ctx context.Context) {
 	daily := s.daily()
 	waits := daily.On() && st.Fingerprint != ""
 	early := waits && (now.Before(st.retryAt()) || !daily.Due(now, st.lastDaily()))
-	if f.Fingerprint() == st.Fingerprint && s.Lang() == st.Lang {
+	fp := f.Fingerprint()
+	if fp == st.Fingerprint && s.Lang() == st.Lang {
 		if !st.Changed.IsZero() {
 			st.Changed = time.Time{}
 			s.Store.SetState(ctx, st)
@@ -173,19 +178,30 @@ func (s *Service) Step(ctx context.Context) {
 		return
 	}
 	first := st.Fingerprint == ""
-	if st.Changed.IsZero() && !first {
-		st.Changed = now
+	if !first && (st.Changed.IsZero() || st.Seen != fp) {
+		if st.Changed.IsZero() {
+			st.Changed = now
+		}
+		st.Seen, st.SeenAt = fp, now
 		s.Store.SetState(ctx, st)
-		return
 	}
-	if early || !first && now.Sub(st.Changed) < or(s.Settle, 10*time.Minute) {
+	if early {
 		return
 	}
 	next := st.NextRules
 	if s.aiOn() {
 		next = st.NextAI
 	}
-	if !waits && now.Before(next) {
+	since := st.Changed
+	if !waits {
+		if now.Before(next) {
+			return
+		}
+		if next.After(since) {
+			since = next
+		}
+	}
+	if !first && now.Sub(st.SeenAt) < or(s.Settle, 10*time.Minute) && now.Sub(since) < maxSettle {
 		return
 	}
 	if _, err := s.Renderer.Health(ctx); err != nil {

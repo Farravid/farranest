@@ -2383,8 +2383,9 @@ stores; `Service.Jobs`, wired from the fleet in `cmd/farranest/map.go`).
 | `cmd/farranest/map.go` | Wires the service into the hub. |
 
 **Flow.** The service reads the fact graph every minute. A change in the
-fingerprint that has been stable for 10 minutes (30 s in demo mode) makes it
-redraw the affected diagrams. Without a model, `build.go` produces the
+fingerprint that has been stable for 10 minutes (30 s in demo mode; each new
+change starts the wait again, up to an hour, `maxSettle`) makes it redraw the
+affected diagrams. Without a model, `build.go` produces the
 specs; the renderer finalizes them (archify validates, delivers and checks
 them in a browser) and they are stored with `by = rules`. With a model, the
 agent receives the specs and the diagrams in force and returns IR. The hub then

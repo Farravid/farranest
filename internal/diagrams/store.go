@@ -63,8 +63,11 @@ type State struct {
 	Fingerprint string `json:"fingerprint,omitempty"`
 	Lang        string `json:"lang,omitempty"`
 	// Changed is when the facts first differed from Fingerprint (zero when
-	// they don't): the debounce before regenerating.
+	// they don't), Seen their fingerprint at the last look and SeenAt since
+	// when it is that one: the debounce before regenerating.
 	Changed time.Time `json:"changed,omitzero"`
+	Seen    string    `json:"seen,omitempty"`
+	SeenAt  time.Time `json:"seenAt,omitzero"`
 	LastAI  time.Time `json:"lastAi,omitzero"`
 	// NextAI is when an automatic AI pass may run again (aiWait).
 	NextAI time.Time `json:"nextAi,omitzero"`
