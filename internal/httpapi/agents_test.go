@@ -17,6 +17,7 @@ import (
 
 func newAgentsServer(t *testing.T, with ...func(*Server)) *client {
 	c := newServerWith(t, func(ctx context.Context, s *Server) {
+		s.Review = review.New(s.Store.DB, s.Hub)
 		s.Agents = &perfiles.Store{DB: s.Store.DB}
 		if err := s.Agents.Load(ctx); err != nil {
 			t.Fatal(err)
@@ -669,5 +670,60 @@ func TestIncidentListKeepsEachOnesOwn(t *testing.T) {
 	}
 	if got[first] != "[one one] false" || got[second] != "[two two] true" || got[bare] != "[] false" {
 		t.Fatalf("%v", got)
+	}
+}
+
+// Deleting the connection Farranest found answers its card: it would come back
+// at the next search, and the card would be left without what it asks about.
+func TestDeletingTheFoundAIRejectsItsCard(t *testing.T) {
+	const found = "http://ollama.home.arpa:11434/v1"
+	for name, x := range map[string]struct {
+		card    any
+		decided bool // approved before
+		mine    bool // the person added another one, now the default
+		delete  string
+		want    string
+		ignored bool
+	}{
+		"only one":              {card: settings.AIConn{BaseURL: found}, delete: "c1", want: "rejected", ignored: true},
+		"with another":          {card: settings.AIConn{BaseURL: found}, mine: true, delete: "c1", want: "rejected", ignored: true},
+		"the other one":         {card: settings.AIConn{BaseURL: "http://gone.home.arpa/v1"}, mine: true, delete: "c1", want: "open"},
+		"already approved":      {card: settings.AIConn{BaseURL: found}, decided: true, delete: "c1", want: "approved", ignored: true},
+		"old card":              {card: nil, delete: "c1", want: "rejected", ignored: true},
+		"old card, another one": {card: nil, mine: true, delete: "c1", want: "open"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newAgentsServer(t)
+			ctx := context.Background()
+			yes := func(context.Context, json.RawMessage) error { return nil }
+			c.srv.Review.HandleApprove("ai.auto", yes)
+			c.srv.Review.HandleReject("ai.auto", yes)
+			c.srv.Settings.Update(ctx, func(a *settings.All) error {
+				a.AI = settings.AI{Default: "c1", Source: "auto", AutoFrom: "Ollama", Conns: []settings.AIConn{{ID: "c1", Name: "Local", Provider: "openai", BaseURL: found, Model: "qwen3"}}}
+				return nil
+			})
+			id := c.srv.Review.NeedsApproval(ctx, "ai", "auto", "Use Ollama as the AI?", "", review.NewAction("ai.auto", x.card))
+			if x.decided {
+				c.srv.Review.Decide(ctx, id, "approve", "sam")
+			}
+			if x.mine {
+				if resp, out := c.do("POST", "/api/v1/settings/ai/connections", map[string]any{"name": "Mine", "provider": "openai", "baseUrl": "https://ai.example.com/v1", "model": "big", "default": true}, true); resp.StatusCode != 201 {
+					t.Fatalf("add: %d %v", resp.StatusCode, out)
+				}
+				if ai := c.srv.Settings.Get().AI; ai.Source != "person" || ai.AutoFrom != "" {
+					t.Errorf("the person's own is shown as found on the network: %+v", ai)
+				}
+			}
+			if resp, out := c.do("DELETE", "/api/v1/settings/ai/connections/"+x.delete, nil, true); resp.StatusCode != 200 {
+				t.Fatalf("delete: %d %v", resp.StatusCode, out)
+			}
+			it, _, err := c.srv.Review.Get(ctx, id)
+			if err != nil || it.State != x.want || x.want == "rejected" && it.DecidedBy == "" {
+				t.Errorf("the card: %q by %q %v, want %q", it.State, it.DecidedBy, err, x.want)
+			}
+			if got := review.Ignored(ctx, c.srv.Store.DB, "ai", "auto"); got != x.ignored {
+				t.Errorf("ignored: %v", got)
+			}
+		})
 	}
 }

@@ -2,15 +2,18 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 )
 
@@ -179,7 +182,7 @@ func (s *Server) aiConnsCreate(w http.ResponseWriter, r *http.Request, c *req) {
 		}
 		a.Conns = append(a.Conns, conn)
 		if in.Default || a.Default == "" {
-			a.Default = conn.ID
+			a.Default, a.Source, a.AutoFrom = conn.ID, "person", ""
 		}
 		return fmt.Sprintf("new connection “%s” (%s · %s)", conn.Name, conn.Provider, conn.Model), nil
 	})
@@ -224,6 +227,8 @@ func (s *Server) aiConnsUpdate(w http.ResponseWriter, r *http.Request, c *req) {
 
 func (s *Server) aiConnsDelete(w http.ResponseWriter, r *http.Request, c *req) {
 	id := r.PathValue("id")
+	card, act, cardErr := s.Review.Last(r.Context(), "ai", "auto")
+	found := false
 	err := s.saveConns(r.Context(), c, func(a *settings.AI) (string, error) {
 		conn, ok := a.Conn(id)
 		if !ok {
@@ -248,6 +253,14 @@ func (s *Server) aiConnsDelete(w http.ResponseWriter, r *http.Request, c *req) {
 			}
 		}
 		a.Conns = kept
+		if cardErr == nil && act != nil {
+			// A card from before it kept its connection has only Source.
+			var shown settings.AIConn
+			json.Unmarshal(act.Data, &shown)
+			found = shown.BaseURL == "" && a.Source == "auto" && id == a.Default ||
+				shown.BaseURL != "" && conn.BaseURL == shown.BaseURL &&
+					!slices.ContainsFunc(kept, func(x settings.AIConn) bool { return x.BaseURL == shown.BaseURL })
+		}
 		if id == a.Default {
 			a.Default, a.Source, a.AutoFrom = "", "", ""
 		}
@@ -256,6 +269,15 @@ func (s *Server) aiConnsDelete(w http.ResponseWriter, r *http.Request, c *req) {
 	if err != nil {
 		s.aiConnErr(w, err)
 		return
+	}
+	if found {
+		// Deleting the one Farranest found is a no: it must not come back.
+		review.Ignore(r.Context(), s.Store.DB, "ai", "auto")
+		if card.State == "open" {
+			if _, err := s.Review.Decide(r.Context(), card.ID, "reject", c.actor()); err != nil && !errors.Is(err, review.ErrDecided) {
+				s.Log.Warn("could not close the card of the AI that was found", "err", err)
+			}
+		}
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }

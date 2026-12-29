@@ -19,7 +19,7 @@ Models that reason before they answer work too, if the server sends the reasonin
 
 How much each agent reasons is on its page (see [When an agent works and how much it reasons](../ai-agents/#when-an-agent-works-and-how-much-it-reasons)). Farranest sends the level as `reasoning_effort` to an OpenAI-compatible server and as `output_config.effort` to Anthropic, where *A lot* also turns on adaptive thinking, because some models do not reason without it. A server that refuses one of these fields, or the temperature, is asked again without it.
 
-If you have not set one up and Farranest finds Ollama or llama.cpp on your network, it saves the connection but leaves it **off** and asks you under *Overview › Waiting for you*. Until a person with a session approves it, it receives nothing. API keys and the autopilot cannot approve it.
+If you have not set one up and Farranest finds Ollama or llama.cpp on your network, it saves the connection but leaves it **off** and asks you under *Overview › Waiting for you*. Until a person with a session approves it, it receives nothing. API keys and the autopilot cannot approve it. If you reject it or delete that connection, Farranest does not ask again.
 
 ## Claude Code: bring your own binary
 

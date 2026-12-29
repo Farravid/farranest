@@ -9,3 +9,8 @@ export function approvalBody(item: { command?: boolean }, card?: CardProof | nul
   if (!item.command) return {}
   return card?.sha256 && card.seen ? { sha256: card.sha256, seen: card.seen } : null
 }
+
+/** Why the hub did not do it (409), in its own words; undefined when it was only decided elsewhere. */
+export function stillWaits(item: { resource: string }, e: { code: string; message: string }): string | undefined {
+  return item.resource === 'pilot' || e.code === 'not_now' ? e.message : undefined
+}
