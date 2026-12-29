@@ -1631,7 +1631,6 @@ export const es = {
   'chat.stopping': "Parando…",
   'chat.continue': "Continuar",
   'chat.queued': "Lo lee antes de su próximo paso",
-  'chat.hint': "Intro para enviar · Mayús+Intro para otra línea. La IA puede equivocarse: Farranest te pide confirmación antes de cualquier cambio que no tenga fácil arreglo.",
   'chat.thinking': "Pensando…",
   'chat.writing': "Escribiendo la respuesta…",
   'chat.elapsed': "Tiempo trabajando",

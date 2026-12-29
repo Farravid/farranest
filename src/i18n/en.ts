@@ -1633,7 +1633,6 @@ export const en: Record<keyof typeof es, string> = {
   'chat.stopping': "Stopping…",
   'chat.continue': "Continue",
   'chat.queued': "It reads this before its next step",
-  'chat.hint': "Enter to send · Shift+Enter for a new line. The AI can be wrong: Farranest asks you before any change that is not easy to put right.",
   'chat.thinking': "Thinking…",
   'chat.writing': "Writing the answer…",
   'chat.elapsed': "Time working",

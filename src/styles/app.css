@@ -1883,10 +1883,6 @@ mark {
   background: var(--surface-3);
   color: var(--text-3);
 }
-.chat__hint {
-  padding: 0 var(--s-4) var(--s-3);
-  font-size: var(--text-xs);
-}
 .chat-msg {
   display: flex;
   gap: var(--s-3);
