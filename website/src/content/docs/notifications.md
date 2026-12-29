@@ -25,6 +25,17 @@ Each channel has a *Receives* setting: *Everything* (the default), *Warnings and
 
 A recovery is info, but it goes to every channel that got a notice about the outage it ends, with the highest severity sent while it lasted. An outage that reached a critical-only channel is followed there by its recovery, even if the service was only degraded just before it recovered. On the webhook, an `alert.resolved` always follows its `alert.opened`.
 
+## When a channel does not answer
+
+Farranest stores each notice, encrypted, until its channel takes it, and keeps trying for a day: after an outage of your connection, or a restart of Farranest, what happened meanwhile still arrives. Each channel waits on its own, so one that is down does not delay the others.
+
+- A channel that cannot be reached is tried every five minutes at most, and also whenever there is a new notice for it. If it answers with an error, or does not answer in time, the waits grow up to four hours, because it may have delivered the notice.
+- On ntfy and shoutrrr channels, a notice that arrives more than two minutes late ends with the time it happened. It arrives even if the problem is already over, followed by its recovery.
+- A late notice that is not critical waits for the end of quiet hours.
+- Up to 200 notices wait for each channel. Past that, the oldest of the least severe is discarded. So are the notices older than a day and those of a channel you remove or turn off. The log names each one.
+
+A notice normally arrives once. It can arrive twice if Farranest stops just as it is being sent, or if the channel delivered it and still reported an error.
+
 ## Message templates
 
 The title and body of ntfy and shoutrrr messages can be rewritten per channel, under *Message* in that channel. A template is a [Go text/template](https://pkg.go.dev/text/template). Leave a field empty to keep the default text. The editor shows a preview over a sample outage as you type.
@@ -78,7 +89,7 @@ The report has three parts:
 
 Archived monitors and the ones Farranest creates by itself for machines, disks and tasks are not in the first two parts.
 
-It goes out from 09:00 in the time zone of *This server*, in the language of the notices, to every channel that accepts info notices, the webhook included (`kind` is `report.monthly`). During quiet hours it waits until they end. If Farranest was stopped on the 1st, the report goes out about ten minutes after it is back. Each month is reported once, whatever the number of restarts, and turning the report on does not send the months that had already ended. If a channel does not answer at that moment, Farranest tries again for less than a minute, as with any other notice; the preview still shows the report until the next month ends. With no channel to take it, the report waits for one.
+It goes out from 09:00 in the time zone of *This server*, in the language of the notices, to every channel that accepts info notices, the webhook included (`kind` is `report.monthly`). During quiet hours it waits until they end. If Farranest was stopped on the 1st, the report goes out about ten minutes after it is back. Each month is reported once, whatever the number of restarts, and turning the report on does not send the months that had already ended. If a channel does not answer at that moment, Farranest keeps trying for a day, as with any other notice; the preview still shows the report until the next month ends. With no channel to take it, the report waits for one.
 
 ## ntfy
 

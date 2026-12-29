@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/farravid/farranest/internal/l10n"
@@ -237,12 +238,19 @@ func check(resp *http.Response, err error) error {
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
-		return fmt.Errorf("response %d: %s", resp.StatusCode, strings.TrimSpace(string(b)))
+		return &statusError{resp.StatusCode, strings.TrimSpace(string(b))}
 	}
 	return nil
 }
 
-// Dispatcher queues notifications and delivers them with retries.
+type statusError struct {
+	code int
+	body string
+}
+
+func (e *statusError) Error() string { return fmt.Sprintf("response %d: %s", e.code, e.body) }
+
+// Dispatcher queues notifications and delivers them with retries (deliver.go).
 type Dispatcher struct {
 	Settings *settings.Service
 	Out      *outbound.Registry
@@ -255,15 +263,22 @@ type Dispatcher struct {
 	// Muted reports whether people asked to hear no more about all these
 	// incidents (acknowledged or silenced); set by the API server.
 	Muted func(ids []int64) bool
-	// Store keeps the notices held during quiet hours across restarts (nil: memory only).
+	// Store keeps the pending deliveries and the notices held during quiet
+	// hours across restarts (nil: memory only).
 	Store *store.Store
 	queue chan Notification
 	now   func() time.Time
 	tick  time.Duration // how often Run looks for the end of quiet hours
+
+	// Only Run uses these, and Stop once Run is over.
+	held    heldNotices
+	lanes   map[string]*lane
+	workers sync.WaitGroup
+	done    chan struct{} // closed when Run is over
 }
 
 func NewDispatcher(s *settings.Service, out *outbound.Registry, demo bool, log *slog.Logger) *Dispatcher {
-	d := &Dispatcher{Settings: s, Out: out, Demo: demo, Log: log, queue: make(chan Notification, 256), now: time.Now, tick: 30 * time.Second}
+	d := &Dispatcher{Settings: s, Out: out, Demo: demo, Log: log, queue: make(chan Notification, 256), now: time.Now, tick: 30 * time.Second, lanes: map[string]*lane{}, done: make(chan struct{})}
 	out.AddSource(d.destinations)
 	return d
 }
@@ -385,69 +400,74 @@ func (d *Dispatcher) Send(n Notification) {
 	}
 }
 
-// Run delivers queued notices. Each channel has its own queue and worker: a
-// channel that is down retries for ~40 s per notice, and that must not hold
-// back the others (ntfy runs on a machine that can be the one that failed).
+// Run delivers queued notices, starting with those the last run left pending.
+// It returns when ctx ends and no delivery is under way.
 func (d *Dispatcher) Run(ctx context.Context) {
-	type job struct {
-		ch routed
-		n  Notification
+	defer close(d.done)
+	defer d.workers.Wait()
+	d.held = d.loadHeld(ctx)
+	if !d.Demo {
+		d.enqueue(ctx, d.restore(ctx))
 	}
-	lanes := map[string]chan job{}
-	held := d.loadHeld(ctx)
 	tick := time.NewTicker(d.tick)
 	defer tick.Stop()
 	for {
-		var n Notification
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if held.Count == 0 || d.quiet(d.now()) {
+			if d.held.Count == 0 || d.quiet(d.now()) {
 				continue
 			}
-			n = d.summary(held)
-			held = heldNotices{}
-			d.saveHeld(ctx, held)
-		case n = <-d.queue:
-		}
-		if d.Demo {
-			d.Log.Info("demo: notification not sent", "title", n.Title, "message", n.Message)
-			continue
-		}
-		// Notices about an incident that resolves always go out: they close it.
-		muted := n.Event != "alert.resolved" && len(n.AlertIDs) > 0 && d.Muted != nil && d.Muted(n.AlertIDs)
-		hold := !muted && !n.peopleOnly && n.Effective() != SeverityCritical && d.quiet(n.At)
-		if hold {
-			held.add(n)
-			d.saveHeld(ctx, held)
-		}
-		for _, ch := range d.channels("") {
-			if !n.Passes(ch.route.MinSeverity) || forPeople(ch) && (muted || hold) || n.peopleOnly && !forPeople(ch) {
-				continue
-			}
-			lane := lanes[ch.Name()]
-			if lane == nil {
-				lane = make(chan job, cap(d.queue))
-				lanes[ch.Name()] = lane
-				go func() {
-					for {
-						select {
-						case <-ctx.Done():
-							return
-						case j := <-lane:
-							d.deliver(ctx, j.ch, j.n)
-						}
-					}
-				}()
-			}
-			select {
-			case lane <- job{ch, n}:
-			default:
-				d.Log.Warn("notification queue full, dropping", "channel", ch.Name(), "title", n.Title)
-			}
+			n := d.summary(d.held)
+			d.held = heldNotices{}
+			d.enqueue(ctx, d.accept(ctx, n))
+		case n := <-d.queue:
+			d.enqueue(ctx, d.accept(ctx, n))
 		}
 	}
+}
+
+// Stop stores the notices still queued, for the next start. Call it once
+// nothing sends any more, after Run's context ends and before the store closes.
+func (d *Dispatcher) Stop(ctx context.Context) {
+	select {
+	case <-d.done:
+	case <-ctx.Done():
+		d.Log.Warn("notices still being sent at shutdown; they may arrive twice")
+		return
+	}
+	for {
+		select {
+		case n := <-d.queue:
+			d.accept(ctx, n)
+		default:
+			return
+		}
+	}
+}
+
+// accept decides which channels get n and stores a delivery for each.
+func (d *Dispatcher) accept(ctx context.Context, n Notification) []*job {
+	if d.Demo {
+		d.Log.Info("demo: notification not sent", "title", n.Title, "message", n.Message)
+		return nil
+	}
+	// Notices about an incident that resolves always go out: they close it.
+	muted := n.Event != "alert.resolved" && len(n.AlertIDs) > 0 && d.Muted != nil && d.Muted(n.AlertIDs)
+	hold := !muted && !n.peopleOnly && n.Effective() != SeverityCritical && d.quiet(n.At)
+	if hold {
+		d.held.add(n)
+	}
+	var jobs []*job
+	for _, ch := range d.channels("") {
+		if !n.Passes(ch.route.MinSeverity) || forPeople(ch) && (muted || hold) || n.peopleOnly && !forPeople(ch) {
+			continue
+		}
+		jobs = append(jobs, &job{channel: ch.Name(), n: n, at: d.now()})
+	}
+	d.keep(ctx, jobs, hold || n.peopleOnly)
+	return jobs
 }
 
 func (d *Dispatcher) quiet(t time.Time) bool {
@@ -492,15 +512,6 @@ func (d *Dispatcher) loadHeld(ctx context.Context) heldNotices {
 	return h
 }
 
-func (d *Dispatcher) saveHeld(ctx context.Context, h heldNotices) {
-	if d.Store == nil {
-		return
-	}
-	if err := d.Store.PutJSON(ctx, heldKey, h); err != nil {
-		d.Log.Warn("could not keep the notices held by quiet hours", "err", err)
-	}
-}
-
 // summary is the one notice people get when quiet hours end: what was held,
 // oldest first, at the highest severity among them so it reaches every
 // channel one of them would have.
@@ -526,26 +537,6 @@ func (d *Dispatcher) summary(h heldNotices) Notification {
 	}
 	out.Message = strings.Join(lines, "\n")
 	return out
-}
-
-func (d *Dispatcher) deliver(ctx context.Context, ch routed, n Notification) {
-	n = d.prepare(ch, n)
-	delays := []time.Duration{0, 2 * time.Second, 10 * time.Second, 30 * time.Second}
-	var err error
-	for _, wait := range delays {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
-		}
-		c, cancel := context.WithTimeout(ctx, 15*time.Second)
-		err = ch.Send(c, n)
-		cancel()
-		if err == nil || errors.Is(err, outbound.ErrAirgap) {
-			return
-		}
-	}
-	d.Log.Warn("notification failed", "channel", ch.Name(), "title", n.Title, "err", err)
 }
 
 // Test sends a test notification synchronously through one channel.

@@ -786,6 +786,7 @@ without an account, so its port is treated as reachable by anyone
   applies it.
 - **ntfy buttons.** Only the approvals an API key asks for have them. Each button is a single-use link (random token,
   stored as SHA-256, compared in constant time, deleted when decided).
+  A notice waiting for its channel is stored sealed, links included.
   Accepted risk: whoever can read the ntfy topic can approve. Mitigation: private
   topic with token, 24 h expiry and an audit entry "approved by ntfy". Reading
   the notification settings (with the topic) is for people only, so a key

@@ -293,6 +293,40 @@ func TestMaintenanceEndingHealthyIsQuiet(t *testing.T) {
 	r.wantNotes()
 }
 
+// It failed inside the window and answers on the first check after it: nothing
+// is wrong, so neither an outage nor a recovery is news.
+func TestMaintenanceEndingAsItRecoversIsQuiet(t *testing.T) {
+	r := newRun(t)
+	r.env = Env{InMaintenance: true}
+	r.feed(OutcomeFail).feed(OutcomeFail).feed(OutcomeFail)
+	r.wantStatus(StatusDown)
+	r.env = Env{}
+	r.feed(OutcomeOK)
+	r.wantStatus(StatusUp)
+	r.wantNotes()
+}
+
+// A check that could not tell says nothing about the outage: the notice waits
+// for one that can.
+func TestMaintenanceEndingInconclusiveWaits(t *testing.T) {
+	for _, c := range []struct {
+		then Outcome
+		want []NotifyKind
+	}{{OutcomeFail, []NotifyKind{NotifyDown}}, {OutcomeOK, nil}} {
+		r := newRun(t)
+		r.env = Env{InMaintenance: true}
+		r.feed(OutcomeFail).feed(OutcomeFail).feed(OutcomeFail)
+		r.env = Env{}
+		r.feed(OutcomeInconclusive).feed(OutcomeInconclusive)
+		r.wantNotes()
+		r.feed(c.then).feed(c.then)
+		r.wantNotes(c.want...)
+		if r.s.InMaintenance {
+			t.Errorf("still in maintenance after a check that could tell")
+		}
+	}
+}
+
 func TestNotifyDisabled(t *testing.T) {
 	r := newRun(t)
 	r.p.Notify = false

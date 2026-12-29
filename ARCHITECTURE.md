@@ -257,7 +257,7 @@ type Widget interface {
 }
 
 // notify.Channel: a notification channel, each with its own queue and
-// retries (0, 2, 10, 30 s) so a dead channel does not delay the others.
+// retries (see "Notifications") so a dead channel does not delay the others.
 type Channel interface {
     Name() string
     Send(ctx context.Context, n Notification) error
@@ -387,7 +387,9 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
   `flapWindow`, then the final state is notified.
 - **Maintenance.** Inside an active window the monitor is still checked (for
   history) but shows `maintenance` and does not notify. If it is down when the
-  window closes, that is a new failure. Daily and weekly windows repeat at the
+  window closes, that is a new failure: it notifies on the first check that
+  still fails, not on one that passes. While checks are inconclusive a failing
+  monitor stays in `maintenance`. Daily and weekly windows repeat at the
   same local time (`TZ`), also across DST changes. Container actions, runbooks
   and updates open windows through the API.
 - **Changing the target, pausing, archiving or deleting** a down monitor closes
@@ -478,6 +480,22 @@ Farranest is noticed from outside.
 Notice title and message are translated with the language in
 `settings.general.language` before queuing (see "Localization").
 
+**Delivery** (`internal/notify/deliver.go`). `Send` only queues in memory, so
+it never waits for the database or a channel. `Run` decides the channels and
+stores one `notice_deliveries` row for each before trying it; the row goes
+away once the channel takes the notice, so a crash in between repeats it
+rather than losing it. A crash before the row is written, moments after
+`Send`, does lose it; a clean stop does not (`Stop`). The notice is sealed,
+because it can carry single-use approval links, and the row names the channel
+only: its address and credentials are read from the settings at each try. If
+the row cannot be written (a full disk) the notice still goes out from memory.
+Failures are of two kinds. When the channel surely did not take the notice (no
+connection, 401, 403, 404, 429, 502, 503) the whole channel waits, up to
+5 min, and keeps the order. When it may have (any other error, a timeout) only
+that notice waits, up to 4 h, since each retry can be a duplicate. A new
+notice starts a round at once. Limits: 24 h, and 200 per channel, dropping the
+oldest of the least severe; each discard is logged.
+
 **Severity and routing.** Each notice carries `info`, `warning` or
 `critical`. Each channel has `minSeverity`; a notice reaches it when its
 `RouteSeverity` (or, unset, its severity) is at least that. A recovery is info
@@ -518,7 +536,8 @@ new incident (degraded → down does not: worse sounds again). Quiet hours (`not
 hold every notice whose effective severity (the higher of `Severity` and
 `RouteSeverity`) is below critical; kv `notify.quiet.held` keeps the first
 20, a count and the highest severity, sent as one `quiet.summary` when the
-span ends. Planned maintenance windows send `maintenance.started` /
+span ends; it is cleared in the transaction that stores the deliveries of the
+summary. A notice still undelivered when quiet hours begin waits for their end. Planned maintenance windows send `maintenance.started` /
 `maintenance.ended` (info; off with `maintenanceNotices`); windows Farranest
 opens around its own actions carry `quiet` and are not announced. kv
 `uptime.maintenance.announced` keeps the occurrences open at the last look,

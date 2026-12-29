@@ -219,22 +219,22 @@ func Step(s State, o Observation, p Policy, env Env) (State, []Effect, time.Dura
 		return retire(s, env, now, o.status()), retireEffects(s, now), p.Interval
 	}
 
-	// A maintenance window just closed: whatever is still wrong is news now.
-	if s.InMaintenance && !env.InMaintenance {
-		s.InMaintenance = false
-		if s.Status.Bad() && s.Notified != s.Status && s.SuppressedBy == 0 && !s.Flapping && p.Notify {
-			eff = append(eff, Effect{Kind: EffectNotify, Notify: notifyFor(s.Status), Status: s.Status, Message: o.Message})
-			s.Notified = s.Status
-			s = stageTold(s, o)
-		}
+	// A maintenance window just closed: whatever is still wrong is news now. If
+	// this check could not tell, the window stays open for a failing monitor
+	// until one can.
+	stillBad := o.Outcome == OutcomeFail || o.Outcome == OutcomeDegraded
+	closing := s.InMaintenance && !env.InMaintenance
+	if closing && stillBad && s.Status.Bad() && s.Notified != s.Status && s.SuppressedBy == 0 && !s.Flapping && p.Notify {
+		eff = append(eff, Effect{Kind: EffectNotify, Notify: notifyFor(s.Status), Status: s.Status, Message: o.Message})
+		s.Notified = s.Status
+		s = stageTold(s, o)
 	}
-	s.InMaintenance = env.InMaintenance
+	s.InMaintenance = env.InMaintenance || closing && o.Outcome == OutcomeInconclusive && s.Status.Bad() && s.Notified != s.Status
 
 	// The parent recovered while this monitor stayed down (normally released by
 	// ReleaseChildren; this covers restarts).
 	if s.SuppressedBy != 0 && env.DownParent == 0 {
 		s.SuppressedBy = 0
-		stillBad := o.Outcome == OutcomeFail || o.Outcome == OutcomeDegraded
 		if stillBad && s.Status.Bad() && s.Notified != s.Status && !s.Flapping && !env.InMaintenance && p.Notify {
 			eff = append(eff, Effect{Kind: EffectNotify, Notify: notifyFor(s.Status), Status: s.Status, Message: o.Message})
 			s.Notified = s.Status

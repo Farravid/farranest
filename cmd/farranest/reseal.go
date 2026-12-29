@@ -10,6 +10,7 @@ import (
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/auth"
 	"github.com/farravid/farranest/internal/fleet"
+	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outside"
 	"github.com/farravid/farranest/internal/secrets"
 	"github.com/farravid/farranest/internal/settings"
@@ -46,6 +47,9 @@ func resealSecrets(ctx context.Context, st *store.Store, box *secrets.Box, set *
 	}
 	o, err := outside.Reseal(ctx, st.DB, box)
 	if err != nil {
+		return err
+	}
+	if err := notify.Reseal(ctx, st.DB, box); err != nil {
 		return err
 	}
 	n, err := set.ResealLegacy(ctx)
