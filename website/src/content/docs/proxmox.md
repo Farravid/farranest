@@ -30,7 +30,7 @@ You can hide a single guest from Farranest with NoAccess on it (`/vms/100`) or o
 
 ## Let Farranest start guests
 
-This is optional. With `VM.PowerMgmt`, Farranest can start a guest that must always run and is stopped: from MCP (`start_guest`), or on its own when the [watchdog](../ai/#what-the-watchdog-can-do) diagnoses the alert and its policy allows it. Create a role with that privilege and give it to the user and the token, next to PVEAuditor:
+This is optional. With `VM.PowerMgmt`, Farranest can start a guest that must always run and is stopped: from MCP (`start_guest`), or on its own when the [watchdog](../ai-watchdog/#what-the-watchdog-can-do) diagnoses the alert and its policy allows it. Create a role with that privilege and give it to the user and the token, next to PVEAuditor:
 
 ```sh
 pveum role add FarranestStart --privs VM.PowerMgmt
