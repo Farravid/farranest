@@ -347,7 +347,7 @@ func serve() error {
 	fl := &fleet.Fleet{DB: st.DB, Hub: hub, Audit: auditLog, Review: rev, Settings: set, Box: box, Log: log, Demo: cfg.Demo, Agents: agents, AgentDist: cfg.AgentDist, DockerAPI: checker.Forbidden, Restarts: &checker.Restarts}
 	engine := &uptime.Engine{
 		DB: st.DB, Hub: hub, Notifier: disp, Probe: fl.Prober(probe), Log: log,
-		Self:         &uptime.SelfCheck{Target: func() string { return set.Get().General.SelfCheckTarget }},
+		Self:         &uptime.SelfCheck{Target: func() string { return set.Get().General.SelfCheckTarget }, Host: fl.LocalNetwork},
 		PublicURL:    func() string { return set.Get().General.PublicURL },
 		HostPower:    fl.HostPower,
 		Seal:         set.Seal,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -88,10 +89,15 @@ func (c *Checker) DockerHealth(ctx context.Context, cfg Config) Observation {
 
 // SelfCheck tells Farranest's own network failure apart from a service failure.
 type SelfCheck struct {
-	Target func() string // optional host:port to dial; empty uses the default gateway
-	mu     sync.Mutex
-	last   time.Time
-	ok     bool
+	Target func() string // optional host:port to dial; empty uses the gateway
+	// Host is the default gateway and the addresses of the machine Farranest runs
+	// on, as its agent last said: both empty without an agent. In a container on
+	// a bridge network, Farranest's own default route is Docker, which answers
+	// with the router off.
+	Host func(ctx context.Context) (gateway string, addrs []net.IP, err error)
+	mu   sync.Mutex
+	last time.Time
+	ok   bool
 	// seen is the gateway that has answered a ping: one that never did (many
 	// routers drop them) says nothing of the network when it does not answer.
 	seen string
@@ -102,7 +108,7 @@ type SelfCheck struct {
 	// gateway, ping and leaves are replaced by tests.
 	gateway func() net.IP
 	ping    func(ctx context.Context, ip string) netcheck.Outcome
-	leaves  func(ctx context.Context, host, gw string) bool
+	leaves  func(ctx context.Context, host, gw string, own []net.IP) bool
 }
 
 func (s *SelfCheck) OK(ctx context.Context) bool {
@@ -170,7 +176,14 @@ func (s *SelfCheck) Reached(ctx context.Context, host string, started time.Time)
 	}
 	lookup, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	if !leaves(lookup, host, s.seen) {
+	var own []net.IP
+	if s.Host != nil {
+		var err error
+		if _, own, err = s.Host(lookup); err != nil {
+			return
+		}
+	}
+	if !leaves(lookup, host, s.seen, own) {
 		return
 	}
 	limited, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -195,16 +208,30 @@ func (s *SelfCheck) learned(gw string) {
 
 // leavesMachine says whether host is reached through the interface that leads
 // to the gateway. A service on this machine, or in one of its containers,
-// answers without any network.
-func leavesMachine(ctx context.Context, host, gw string) bool {
+// answers without any network. From a container on a bridge network everything
+// goes out through the same interface, so the machine is told by its own
+// addresses, and its containers by sharing a network the gateway is not in.
+func leavesMachine(ctx context.Context, host, gw string, own []net.IP) bool {
+	if host == "host.docker.internal" { // Docker's name for this machine; the agent does not list that address
+		return false
+	}
 	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", host)
 	if err != nil {
 		return false
 	}
-	out := sourceFor(gw)
+	nets, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	out, router := sourceFor(gw), net.ParseIP(gw)
 	for _, ip := range ips {
-		if src := sourceFor(ip.String()); src == nil || !src.Equal(out) || src.Equal(ip) {
+		if src := sourceFor(ip.String()); src == nil || !src.Equal(out) || src.Equal(ip) || slices.ContainsFunc(own, ip.Equal) {
 			return false
+		}
+		for _, a := range nets {
+			if n, ok := a.(*net.IPNet); ok && n.Contains(ip) && !n.Contains(router) {
+				return false
+			}
 		}
 	}
 	return len(ips) > 0
@@ -229,21 +256,39 @@ func sourceFor(ip string) net.IP {
 	return c.LocalAddr().(*net.UDPAddr).IP
 }
 
-func (s *SelfCheck) pingGateway(ctx context.Context) (gw string, o netcheck.Outcome) {
-	find, ping := s.gateway, s.ping
+// findGateway is the gateway the agent of this machine gives. If the agent has
+// none right now (it may have started before the router), it is the one that
+// last answered, never the container's.
+func (s *SelfCheck) findGateway(ctx context.Context) string {
+	if s.Host != nil {
+		gw, addrs, err := s.Host(ctx)
+		if gw != "" {
+			return gw
+		}
+		if err != nil || len(addrs) > 0 {
+			return s.seen
+		}
+	}
+	find := s.gateway
 	if find == nil {
 		find = DefaultGateway
 	}
+	if ip := find(); ip != nil {
+		return ip.String()
+	}
+	return ""
+}
+
+func (s *SelfCheck) pingGateway(ctx context.Context) (gw string, o netcheck.Outcome) {
+	ping := s.ping
 	if ping == nil {
 		ping = func(ctx context.Context, ip string) netcheck.Outcome {
 			return netcheck.Ping(ctx, netcheck.Spec{Target: ip, Timeout: 3}).Outcome
 		}
 	}
-	ip := find()
-	if ip == nil {
+	if gw = s.findGateway(ctx); gw == "" {
 		return "", ""
 	}
-	gw = ip.String()
 	switch o = ping(ctx, gw); {
 	case o == netcheck.OK:
 		s.learned(gw)
