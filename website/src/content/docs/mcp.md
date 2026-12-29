@@ -5,6 +5,8 @@ description: Drive Farranest from scripts and AI agents with scoped API keys. De
 
 Farranest is meant to be driven by an agent as much as by a person. Everything the UI does goes through a documented REST API, and the same operations are exposed as an MCP server.
 
+To have an agent install Farranest too, see [Install and run Farranest with an agent](../install-with-agent/).
+
 ## API keys
 
 Create a key under *Settings → API keys* with only the permissions it needs:
@@ -58,9 +60,37 @@ In n8n, use the *MCP Client Tool* node with "HTTP Streamable", that URL and the 
 
 Each key sees only the tools its permissions allow. [MCP tools](../mcp-tools/) lists them all with the permission each one needs. A `read` key never sees a tool that changes anything. Your MCP client lists the ones its key can see; *Settings → API & MCP* has the MCP and OpenAPI addresses.
 
+### Which tool, and which key
+
+These are the usual jobs. The permissions in each row are all the key needs for that job; [MCP tools](../mcp-tools/) has every tool.
+
+| Job | Tools, in order | Key |
+|---|---|---|
+| See if anything is wrong | `uptime_summary`, then `list_incidents` | `read` |
+| Find why something fails | `diagnose`, then `search_container_logs` or `search_machine_logs` for what it leaves out | `read`, `logs` |
+| Bring a container back | `diagnose`, `run_runbook` with `restart` and its `target`, `get_runbook_run` until it ends, `check_monitor` | `read`, `logs`, `restart` |
+| Work on something without alerts | `open_maintenance`, then `close_maintenance` | `read`, `restart` |
+| Find what fills a disk | `machine_storage`, then `folder_sizes` on the full mount | `read`, `logs` |
+| Update a container | `list_updates`, `get_update` for the risk, `apply_update`, `get_update_run` | `read`, `update` |
+| Go back from an update | `list_update_runs`, then `revert_update` | `read`, `update` |
+| Check the backups | `list_backups` and `list_repos`; `job_logs` for one that failed | `read`, `logs` |
+| Run a backup now | `list_backups`, `run_job`, `get_job` | `read`, `restart` |
+| Watch something new | `list_monitors` with `state` set to `any`, then `create_monitor` | `read`, `admin` |
+| Change an app's configuration | `list_app_files`, `read_app_file`, `edit_app_config` | `read`, `logs`, `admin` |
+| Free space from old images | `docker_prune`, then `get_approval` | `read`, `destructive` |
+| Learn how Farranest does something | `search_knowledge`, then `read_knowledge` | `read` |
+
+Start with `read` and `logs`, the preset *Look only*, and make another key when a job needs more. *Look and restart* adds `restart`. `admin` lets the agent change scripts that run as root, so keep it for an agent you would trust with the server. Give each agent its own key: the audit log then says which one did what, and you can revoke one without stopping the others.
+
+A `202` means that the change [waits for a person](#destructive-actions-need-a-person). `get_approval` says what they decided.
+
+### Diagnose a failure
+
 To find out why something fails, start with `diagnose`. It takes one monitor, container, machine or incident and answers in one call: its state and since when, the log of the moment it broke (not the latest lines), what changed just before, what it depends on and how that is (`dependsOn`; the containers that only share its compose project are in `sameProject`), what else failed at the same time, and what was already tried. Each line has its time and where it comes from. `abnormal` holds what points at the cause; `unread` says what it could not read and why. An empty `abnormal` means that it saw nothing wrong: with something in `unread`, that is not the same as healthy. When the app works, `errorsLast24h` has the errors and warnings of its log in the last 24 hours, grouped by message, with how many times each one appeared, the first and the last. It has five messages at most and counts the others. They are for you to know, not the cause of a failure. If the log is too long to read the whole day, it says so. The answer has at most 6,000 characters: it drops what is healthy first and counts the lines it left out in `omitted`. It waits 10 seconds at most for each read and 25 for all of them, so a machine that does not answer does not hold it up. Each key can have two in progress; the next ones wait. A key without the `logs` permission gets the same answer without the logs, the inside of the containers and the dates of their files; it does get the space of the disks and the failed systemd units. In the API it is `GET /api/v1/diagnose`, with one of `monitor`, `container`, `machine` or `incident`.
 
-For the details it does not give, there are tools that [read inside a machine](../security/#what-farranest-reads-inside-a-machine): `search_machine_logs`, `search_container_logs`, `machine_processes`, `machine_storage`, `folder_sizes`, `search_units`, `get_unit`, `listening_ports`, `inspect_container`, `list_app_files`, `read_app_file` and `check_from_machine`. They need an agent of this version or later on the machine; an older one answers `409` with the code `look_old`.
+### Other tools
+
+For the details `diagnose` does not give, there are tools that [read inside a machine](../security/#what-farranest-reads-inside-a-machine): `search_machine_logs`, `search_container_logs`, `machine_processes`, `machine_storage`, `folder_sizes`, `search_units`, `get_unit`, `listening_ports`, `inspect_container`, `list_app_files`, `read_app_file` and `check_from_machine`. They need an agent of this version or later on the machine; an older one answers `409` with the code `look_old`.
 
 `edit_app_config` [changes an app's compose file, `.env` or configuration](../security/#changing-an-apps-files) on a machine with `allow.edit`. It needs the `admin` permission. Read the file first with `read_app_file` and pass the `version` it gives. A change that needs a person answers `202` with a pending approval that shows the settings and lines that change. If something it depends on changes before the approval, nothing is written. If the app does not work afterwards, the file goes back as it was and the answer is `409` with the code `reverted`.
 
