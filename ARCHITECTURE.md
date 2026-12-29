@@ -391,7 +391,9 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
   history) but shows `maintenance` and does not notify. If it is down when the
   window closes, that is a new failure: it notifies on the first check that
   still fails, not on one that passes. While checks are inconclusive a failing
-  monitor stays in `maintenance`. Daily and weekly windows repeat at the
+  monitor stays in `maintenance`. The end of a window wakes its monitors
+  (`wakeClosedLocked`), spread over 20 s, so a monitor checked once a day
+  does not wait for its turn. Daily and weekly windows repeat at the
   same local time (`TZ`), also across DST changes. Container actions, runbooks
   and updates open windows through the API.
 - **Changing the target, pausing, archiving or deleting** a down monitor closes

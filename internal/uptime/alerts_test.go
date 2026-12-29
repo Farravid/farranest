@@ -191,20 +191,22 @@ func TestStillDownNoticeIsNotLost(t *testing.T) {
 			h.want("after the restart", want)
 		})
 	})
-	t.Run("maintenance", func(t *testing.T) {
-		inHouse(t, func(h *house) {
-			h.serverDown(60, "git")
-			back(h)
-			now := time.Now()
-			if _, err := h.OpenWindow(context.Background(), Window{Name: "disks", StartsAt: now, EndsAt: now.Add(time.Hour)}); err != nil {
-				h.t.Fatal(err)
-			}
-			h.wait(59 * time.Minute)
-			h.want("inside the window", "")
-			h.wait(5 * time.Minute)
-			h.want("after the window", want)
+	for _, interval := range []int{60, 86400} {
+		t.Run("maintenance, every "+itoa(interval)+" s", func(t *testing.T) {
+			inHouse(t, func(h *house) {
+				h.serverDown(interval, "git")
+				back(h)
+				now := time.Now()
+				if _, err := h.OpenWindow(context.Background(), Window{Name: "disks", StartsAt: now, EndsAt: now.Add(time.Hour)}); err != nil {
+					h.t.Fatal(err)
+				}
+				h.wait(59 * time.Minute)
+				h.want("inside the window", "")
+				h.wait(5 * time.Minute)
+				h.want("after the window", want)
+			})
 		})
-	})
+	}
 	t.Run("checked once a day", func(t *testing.T) {
 		inHouse(t, func(h *house) {
 			h.serverDown(86400, "git")
@@ -286,4 +288,139 @@ func TestAppWaitsForItsOtherParent(t *testing.T) {
 		h.wait(10 * time.Minute)
 		h.want("both back", "Recovered: router|Still down after router came back [git.]")
 	})
+}
+
+func (h *house) push(v View, status string) {
+	h.t.Helper()
+	if err := h.Push(v.PushURL[strings.LastIndex(v.PushURL, "/")+1:], status, "", nil); err != nil {
+		h.t.Fatal(err)
+	}
+	synctest.Wait()
+}
+
+func (h *house) status(v View) Status {
+	got, _ := h.View(v.ID)
+	return got.Status
+}
+
+// until sleeps to the next time the clock says hh:mm.
+func (h *house) until(hh, mm int) {
+	now := time.Now()
+	at := time.Date(now.Year(), now.Month(), now.Day(), hh, mm, 0, 0, now.Location())
+	if !at.After(now) {
+		at = at.AddDate(0, 0, 1)
+	}
+	h.wait(at.Sub(now))
+}
+
+func (h *house) nightly(from, to int) {
+	h.t.Helper()
+	now := time.Now()
+	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	if _, err := h.OpenWindow(context.Background(), Window{Name: "night", Recurrence: "daily",
+		StartsAt: day.Add(time.Duration(from) * time.Hour), EndsAt: day.Add(time.Duration(to) * time.Hour)}); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// A daily copy that stops arriving inside a daily window is due again inside
+// the next one: the notice has to go out when the window closes.
+func TestDailyJobMissedInsideADailyWindow(t *testing.T) {
+	inHouse(t, func(h *house) {
+		h.nightly(3, 5)
+		job := h.add(Config{Name: "copy", Type: "push", Interval: 86400, Grace: 300, Retries: 1})
+		h.until(3, 30)
+		h.push(job, "up")
+		h.until(5, 2)
+		if s := h.status(job); s != StatusUp {
+			h.t.Fatalf("after a window with a good signal: %s", s)
+		}
+		h.until(4, 59)
+		h.want("inside the window", "")
+		h.until(5, 2)
+		h.want("after the window", "Down: copy")
+		if s := h.status(job); s != StatusDown {
+			h.t.Fatalf("after the window: %s", s)
+		}
+		h.wait(4 * 24 * time.Hour)
+		h.want("days later", "")
+	})
+}
+
+// A job that says it failed inside a window has nothing overdue when the
+// window closes, and is still news then.
+func TestJobThatFailedInsideAWindow(t *testing.T) {
+	inHouse(t, func(h *house) {
+		h.nightly(3, 5)
+		job := h.add(Config{Name: "copy", Type: "push", Interval: 86400, Grace: 300, Retries: 1})
+		h.until(3, 30)
+		h.push(job, "down")
+		h.until(5, 2)
+		h.want("after the window", "Down: copy")
+		h.push(job, "up")
+		h.want("fixed", "Recovered: copy")
+	})
+}
+
+// A monitor whose check cannot tell when the window closes is asked again at
+// its own pace, not every half minute.
+func TestWindowCloseWakesOnce(t *testing.T) {
+	inHouse(t, func(h *house) {
+		v := h.add(Config{Name: "app", Interval: 86400, RetryInterval: 3600, Retries: 1})
+		now := time.Now()
+		if _, err := h.OpenWindow(context.Background(), Window{Name: "disks", StartsAt: now, EndsAt: now.Add(time.Hour)}); err != nil {
+			h.t.Fatal(err)
+		}
+		h.set(OutcomeFail, "app")
+		h.wait(time.Minute)
+		h.set(OutcomeInconclusive, "app")
+		h.wait(90 * time.Minute)
+		h.mu.Lock()
+		n := len(h.probes)
+		h.mu.Unlock()
+		if n != 2 || h.status(v) != StatusMaintenance {
+			h.t.Fatalf("%d checks, status %s", n, h.status(v))
+		}
+		h.set(OutcomeFail, "app")
+		h.wait(time.Hour)
+		h.want("once it can tell", "Down: app")
+	})
+}
+
+// The close of a window does not check every monitor at the same instant.
+func TestWindowCloseSpreadsTheChecks(t *testing.T) {
+	for _, byHand := range []bool{false, true} {
+		inHouse(t, func(h *house) {
+			for i := range 100 {
+				h.add(Config{Name: "app" + itoa(i), Interval: 86400})
+			}
+			h.wait(time.Minute)
+			now := time.Now()
+			id, err := h.OpenWindow(context.Background(), Window{Name: "disks", StartsAt: now, EndsAt: now.Add(time.Hour)})
+			if err != nil {
+				h.t.Fatal(err)
+			}
+			h.mu.Lock()
+			h.probes = nil
+			h.mu.Unlock()
+			if byHand {
+				h.CloseWindow(context.Background(), id)
+			}
+			h.wait(2 * time.Hour)
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			at := map[int64]int{}
+			for _, p := range h.probes {
+				at[p.Unix()]++
+			}
+			for s, n := range at {
+				if n > 25 {
+					h.t.Errorf("by hand %v: %d checks in second %d", byHand, n, s)
+				}
+			}
+			if len(h.probes) != 100 {
+				h.t.Errorf("by hand %v: %d checks, want one for each of the 100", byHand, len(h.probes))
+			}
+		})
+	}
 }

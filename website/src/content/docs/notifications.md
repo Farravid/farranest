@@ -77,6 +77,8 @@ Both are recorded in the audit log and apply to that incident only: a new outage
 
 When a planned maintenance window starts, an info notice says so and until when; another one says when it ends. A window that repeats daily or weekly is announced each time. A start or end that happens while Farranest is stopped is announced when it is back. Windows Farranest opens by itself around an update, a container action or a runbook step are not announced. Turn the notices off with *Settings → Alerts → Announce maintenance*.
 
+The monitors in a window are still checked but do not alert. When it ends, those that were in maintenance are checked again within a minute, also the ones that run once a day, and you hear about what still fails. A push monitor cannot be checked: if its signal is overdue, or the last thing its job said was that it failed, the notice goes out then.
+
 ## Monthly report
 
 *Settings → Alerts → Monthly report* sends one notice on the 1st with a summary of the month before. It is off by default. *Preview the report* shows the message as it would go out now, before you turn it on; on a new install, where last month has no data, it shows the current month so far.

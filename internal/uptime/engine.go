@@ -96,6 +96,9 @@ type runner struct {
 	openIncident   int64
 	closedIncident int64
 	configKey      string // see View.ConfigKey
+	// closeSeen: already woken for the window that closed (its check may not
+	// have been able to tell, and has its own pace to look again).
+	closeSeen bool
 }
 
 type Engine struct {
@@ -296,6 +299,7 @@ func (e *Engine) tick(ctx context.Context, id int64) time.Duration {
 		grace := time.Duration(cfg.Grace) * time.Second
 		o, due := PushObservation(lastPush, created, interval, grace, time.Now())
 		if !due {
+			e.closePushWindow(id)
 			ref := lastPush
 			if ref.IsZero() {
 				ref = created
@@ -859,6 +863,9 @@ func (e *Engine) announceLoop(ctx context.Context) {
 			return
 		case now := <-t.C:
 			e.announceWindows(now)
+			e.mu.Lock()
+			e.wakeClosedLocked(now)
+			e.mu.Unlock()
 			e.announceReleased(now)
 		}
 	}
@@ -873,18 +880,45 @@ func (e *Engine) ReloadWindows(ctx context.Context) error {
 	defer e.mu.Unlock()
 	now := time.Now()
 	for _, r := range e.mons {
-		in := e.inMaintenanceLocked(r.cfg.ID, now)
-		if in != r.state.InMaintenance {
-			r.state.InMaintenance = in
-			if !in {
-				// let the state machine see the window close on the next check
-				r.state.InMaintenance = true
-				e.wakeLocked(r)
-			}
+		if !r.state.InMaintenance && e.inMaintenanceLocked(r.cfg.ID, now) {
+			r.state.InMaintenance = true
 			e.Hub.Publish("monitor", e.viewLocked(r, nil))
 		}
 	}
+	e.wakeClosedLocked(now)
 	return nil
+}
+
+// wakeClosedLocked checks the monitors whose window has closed: the state
+// machine sees it on their next check, which may be a day away.
+func (e *Engine) wakeClosedLocked(now time.Time) {
+	for _, r := range e.mons {
+		closed := r.state.InMaintenance && !e.inMaintenanceLocked(r.cfg.ID, now)
+		if closed && !r.closeSeen {
+			e.wakeSoonLocked(r)
+		}
+		r.closeSeen = closed
+	}
+}
+
+// closePushWindow ends the maintenance of a push monitor that is not overdue.
+// It has no check to make, so a failure its job reported inside the window is
+// told now.
+func (e *Engine) closePushWindow(id int64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	r := e.mons[id]
+	if r == nil || !r.state.InMaintenance || e.inMaintenanceLocked(id, time.Now()) {
+		return
+	}
+	s := &r.state
+	s.InMaintenance = false
+	if s.Status.Bad() && s.Notified != s.Status && s.SuppressedBy == 0 && !s.Flapping && r.cfg.Notify {
+		s.Notified = s.Status
+		e.runEffectLocked(context.Background(), r, Effect{Kind: EffectNotify, Notify: notifyFor(s.Status), Status: s.Status, Message: s.LastMessage}, time.Now())
+	}
+	e.saveStateLocked(r)
+	e.Hub.Publish("monitor", e.viewLocked(r, e.lastUptimes(id)))
 }
 
 // wakeSoonLocked is wakeLocked for many monitors at a time.
