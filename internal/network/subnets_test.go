@@ -144,3 +144,21 @@ func TestWidenedSubnet(t *testing.T) {
 		t.Error("a new device of the part already swept became known")
 	}
 }
+
+// With another mask, what was already swept is not new, also when the first
+// sweeps after the change fail or find nothing.
+func TestSubnetWithAnotherMask(t *testing.T) {
+	const half = "198.51.100.0/25"
+	for _, c := range [][2]string{{iot, half}, {half, iot}} {
+		for name, first := range map[string][]string{"failed": {"ARP on " + c[1] + ": timeout"}, "empty": nil} {
+			t.Run(c[0]+" to "+c[1]+" "+name, func(t *testing.T) {
+				e := newEnv(t)
+				e.configure(t, c[0])
+				e.sweep(t, nil, plug)
+				e.configure(t, c[1])
+				e.sweep(t, first)
+				wantNotices(t, e.sweep(t, nil, plug, bulb), "unknown_device")
+			})
+		}
+	}
+}

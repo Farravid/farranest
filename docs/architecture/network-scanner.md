@@ -39,7 +39,8 @@ known and sends one `subnet_added` notice with their number, plus an entry in
 the review summary. A device that was already unknown stays unknown, and one
 inside a subnet that was already swept alerts as usual. The subnets swept so
 far are in `kv` (`network_known_subnets`). One that leaves the settings leaves
-the list, so putting it back makes it new again; when the scanner sweeps its own
+the list, unless another one there overlaps it (the same network with another
+mask), so putting it back makes it new again; when the scanner sweeps its own
 networks (no subnets in the settings), one that disappears for a while stays. An
 installation from before the list existed starts with what it had configured
 and swept.

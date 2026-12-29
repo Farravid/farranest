@@ -67,9 +67,17 @@ func (s *Service) sweptSubnets(ctx context.Context, cfg settings.Network, res ag
 			w.old = append(w.old, p.Masked())
 		}
 	}
-	// A subnet is forgotten when it leaves the settings. The scanner's own
-	// networks stay: one that drops for a while is not new when it returns.
-	gone := func(c string) bool { return len(cfg.Subnets) > 0 && !slices.Contains(cfg.Subnets, c) }
+	// A subnet is forgotten when it leaves the settings, unless one there
+	// overlaps it: with another mask, the part already swept is not new. The
+	// scanner's own networks stay: one that drops for a while is not new when it
+	// returns.
+	gone := func(c string) bool {
+		return len(cfg.Subnets) > 0 && !slices.ContainsFunc(cfg.Subnets, func(o string) bool {
+			a, errA := netip.ParsePrefix(c)
+			b, errB := netip.ParsePrefix(o)
+			return c == o || errA == nil && errB == nil && a.Overlaps(b)
+		})
+	}
 	w.known = slices.DeleteFunc(known, gone)
 	failed, all := failedSubnets(res.Errors)
 	if all {
