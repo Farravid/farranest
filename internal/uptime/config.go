@@ -96,6 +96,9 @@ func (c *Config) ApplyDefaults() {
 	}
 	if c.Retries == 0 {
 		c.Retries = 3
+		if c.Type == "push" {
+			c.Retries = 1 // the job itself says it failed, or has a grace period
+		}
 	}
 	if c.RetryInterval == 0 {
 		c.RetryInterval = 20

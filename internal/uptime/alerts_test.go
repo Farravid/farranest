@@ -504,3 +504,13 @@ func TestPushWaitIsKept(t *testing.T) {
 		})
 	})
 }
+
+// A job that says it failed is telling what happened: with the defaults, one
+// such signal is enough.
+func TestJobThatFailedAlertsWithTheDefaults(t *testing.T) {
+	inHouse(t, func(h *house) {
+		job := h.add(Config{Name: "copy", Type: "push", Interval: 86400})
+		h.push(job, "down")
+		h.want("one failed copy", "Down: copy")
+	})
+}

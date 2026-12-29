@@ -3,7 +3,7 @@ title: Notifications
 description: Send alerts to ntfy, to dozens of services through shoutrrr, or to a signed webhook.
 ---
 
-Farranest alerts only on confirmed failures. A check retries (three times by default, with an interval that doubles) before an alert opens, and a recovery message follows when it closes. Flapping services are grouped into one alert.
+Farranest alerts only on confirmed failures. A check retries (three times by default, with an interval that doubles; a push monitor alerts at the first failure) before an alert opens, and a recovery message follows when it closes. Flapping services are grouped into one alert.
 
 Set channels under *Settings → Alerts*. Each has a test button. ntfy, the shoutrrr channels and the quiet hours can also be set from a YAML file: see [Configuration as code](../configuration-as-code/).
 

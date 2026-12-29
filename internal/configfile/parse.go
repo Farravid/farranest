@@ -389,6 +389,7 @@ func (p *parser) monitor(e field) (Monitor, bool) {
 		// The body of a GET is dropped without a word; the file should not
 		// say something that is not done.
 		body := c.Body
+		m.Item.RetriesUnset = c.Retries == 0
 		c.ApplyDefaults()
 		if body != "" && c.Body == "" {
 			p.failAt(m.lineOf("body"), "A GET or HEAD request sends no body: set “method”")

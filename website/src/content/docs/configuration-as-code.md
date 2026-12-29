@@ -127,7 +127,7 @@ Each entry under `monitors` has a key you choose (`blog`, `git`): 1 to 64 letter
 | `tags` | all | none | List of tags. |
 | `interval` | all | `60` (domain: `43200`) | Seconds between checks, 10 to 86400. |
 | `timeout` | all | `10` | Seconds, 1 to 120. |
-| `retries` | all | `3` | Failures in a row before an alert, 1 to 20. |
+| `retries` | all | `3` (push: `1`) | Failures in a row before an alert, 1 to 20. A push monitor created when its default was also 3 keeps 3 until you write another number. |
 | `retryInterval` | all | `20` | Seconds before the first retry, at least 5. |
 | `dependsOn` | all | none | One key or a list. `machine:NAME` depends on a machine. |
 | `notify` | all | `true` | Whether it sends alerts. |

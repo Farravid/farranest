@@ -742,3 +742,23 @@ monitors:
 		t.Fatal(ps)
 	}
 }
+
+// A push monitor from when three failures were the default keeps them, though
+// its entry does not say so; a new one alerts at the first.
+func TestPushRetries(t *testing.T) {
+	const push = "version: 1\nmonitors:\n  copy: {name: %s, type: push, interval: 86400%s}\n"
+	fx := start(t, t.TempDir(), fileWith(t, fmt.Sprintf(push, "Copy", "")))
+	fx.ok()
+	if n := fx.view("copy").Retries; n != 1 {
+		t.Errorf("new: %d retries", n)
+	}
+	fx.change(fmt.Sprintf(push, "Copy", ", retries: 3"))
+	fx.change(fmt.Sprintf(push, "Nightly copy", ""))
+	if v := fx.view("copy"); v.Retries != 3 || v.Name != "Nightly copy" {
+		t.Errorf("from before: %q, %d retries", v.Name, v.Retries)
+	}
+	fx.change(fmt.Sprintf(push, "Copy", ", retries: 1"))
+	if n := fx.view("copy").Retries; n != 1 {
+		t.Errorf("changed in the file: %d retries", n)
+	}
+}
