@@ -54,7 +54,7 @@ At the limit:
 
 Deleting what the autopilot archived more than 30 days ago has its own limit, also 10 an hour, so that a long list does not use up the actions an alert needs.
 
-[`get_pilot`](../mcp-tools/) and `GET /api/v1/pilot` say the limit (`maxPerHour`) and how much is used (`usedThisHour`). You can set it from 1 to 100. The web has no control for it: an administrator changes it with `PUT /api/v1/pilot` and `{"maxPerHour": 20}` in their own signed-in session. An API key cannot, whatever its permissions.
+[`get_pilot`](../mcp-tools/) and `GET /api/v1/pilot` say the limit (`maxPerHour`) and how much is used (`usedThisHour`). You can set it from 1 to 100. An administrator changes it in *Automation → Pilot*, under *Hourly limit, ntfy summary and AI for the rules*, which also shows how much is used; or with `PUT /api/v1/pilot` and `{"maxPerHour": 20}` in their own signed-in session. An API key cannot, whatever its permissions.
 
 ## Hands off
 

@@ -1072,9 +1072,9 @@ func (p *Pilot) capReachedLocked(ctx context.Context, max int) {
 		return
 	}
 	p.putState(ctx, "cap_notified", p.now().Format(time.RFC3339))
-	msg := fmt.Sprintf("It has done %d things in the last hour. It stops and carries on with the rest when the hour is over (or raise the cap in Pilot).", max)
+	msg := fmt.Sprintf("It has done %d things in the last hour. It stops and carries on with the rest when the hour is over (or raise the cap in Automation › Pilot).", max)
 	if max == 1 {
-		msg = "It has done 1 thing in the last hour. It stops and carries on with the rest when the hour is over (or raise the cap in Pilot)."
+		msg = "It has done 1 thing in the last hour. It stops and carries on with the rest when the hour is over (or raise the cap in Automation › Pilot)."
 	}
 	p.notify(notify.Notification{Kind: "pilot.limit", Title: "The pilot reached its limit",
 		Message:  msg,
