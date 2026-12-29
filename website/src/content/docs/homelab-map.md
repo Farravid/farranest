@@ -73,6 +73,8 @@ archify may still reject a diagram after the agent's two corrections. The others
 
 Without AI it works the same way: the diagrams archify accepts are kept, and the rejected one is tried again on its own, waiting 20 times what the attempt took, up to 6 hours.
 
+If you take the model away from the agent, the topic diagrams it drew stay, because the rules do not draw them. When something they show changes, the map says that they could not be redrawn and the date of the version you see.
+
 If no diagram passes, nothing changes: the diagrams in force stay and the map shows the error.
 
 ## When it redraws

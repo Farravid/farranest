@@ -924,7 +924,7 @@ export interface MapMachine {
 export interface MapFailure {
   name: string
   title?: string
-  reason: 'refused' | 'model' | 'renderer' | 'rejected'
+  reason: 'refused' | 'model' | 'renderer' | 'rejected' | 'noAi'
   /** It existed before: what is shown is the earlier version. */
   kept: boolean
 }

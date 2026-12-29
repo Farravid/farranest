@@ -49,8 +49,8 @@ type Failure struct {
 	Name  string `json:"name"`
 	Title string `json:"title,omitempty"`
 	// Reason: refused (by archify, after the repairs), model (the repair got no
-	// answer), renderer (archify could not draw it) or rejected (by archify, as
-	// the rules draw it).
+	// answer), renderer (archify could not draw it) rejected (by archify, as
+	// the rules draw it) or noAi (only the AI draws it, and there is none).
 	Reason string `json:"reason"`
 	// Kept: the diagram existed, and what is shown is from before.
 	Kept bool `json:"kept"`

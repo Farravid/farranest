@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -372,19 +373,25 @@ func (s *Service) Regenerate(ctx context.Context, o Options) error {
 		// A diagram for one name does not bring the rest up to date: the
 		// baseline moves only when the scope covered every change, and those
 		// of a diagram that failed are still owed.
-		if o.Scope != "one" && len(run.failed) == 0 {
+		if o.Scope != "one" && !owed(run.failed) {
 			st.Facts, st.Fingerprint, st.Lang, st.Changed = &p.facts, p.facts.Fingerprint(), p.lang, time.Time{}
 		}
 	}
 	if run.By == "rules" {
 		st.NextRules = time.Time{}
-		if err != nil || len(run.failed) > 0 {
+		if err != nil || owed(run.failed) {
 			st.NextRules = s.now().Add(schedule.Retry(time.Duration(run.Duration)*time.Millisecond, or(s.AIEvery, 6*time.Hour)))
 		}
 	}
 	st.Last = &run
 	s.Store.SetState(ctx, st)
 	return err
+}
+
+// owed says whether another try could draw any of the failures: not those that
+// only the AI draws, while there is none.
+func owed(fs []Failure) bool {
+	return slices.ContainsFunc(fs, func(f Failure) bool { return f.Reason != "noAi" })
 }
 
 // leftOut is what stays untold after a saved run: the failures of this one,
@@ -560,6 +567,11 @@ func (s *Service) rulesPass(ctx context.Context, p *plan, run *Run) ([]Diagram, 
 	final := finalSet(p.current, values(put), deleted)
 	if len(run.failed) > 0 {
 		s.unlinkMissing(ctx, final, put)
+	}
+	for _, n := range slices.Sorted(maps.Keys(p.affected)) {
+		if _, ok := p.specs[n]; !ok && !slicesContains(p.gone, n) {
+			run.failed = append(run.failed, Failure{Name: n, Title: p.current[n].Title, Reason: "noAi", Kept: true})
+		}
 	}
 	if len(final) > 0 {
 		if miss := Missing(p.facts, Visible(irFiles(final))); len(miss) > 0 {

@@ -2399,9 +2399,10 @@ automatically at most every 6 hours, counting any in which the model answered;
 after one with no answer the wait is 20 times what the run took, up to those
 6 hours (`aiWait`). When the agent works once a day (its default, 06:00), the
 changes wait for that pass, which has scope `all`; the first map never waits.
-Without a model, a diagram that archify
-refuses is left out in the same way as one of the AI's (`State.Failed`, changes
-still owed) and the rules wait those same 20 times (`NextRules`).
+Without a model, a diagram that archify refuses is left out in the same way as
+one of the AI's (`State.Failed`, changes still owed) and the rules wait those
+same 20 times (`NextRules`); a topic diagram that a change affects is listed
+there too (`noAi`), but owes nothing.
 With the budget spent (`ErrOff`) the AI's diagrams and the changes owed stay.
 "Regenerate now" bypasses all that, is stopped after 2 hours (`Limit`), and takes a
 scope (changed, one, all) and instructions of up to 1500 characters.

@@ -295,3 +295,28 @@ func TestOneDiagramWithAPendingChange(t *testing.T) {
 		}
 	}
 }
+
+// Without AI nobody can redraw a topic diagram: the page says it is from
+// before, and the rest of the map follows.
+func TestTopicDiagramWithoutAIIsTold(t *testing.T) {
+	g := house("nas//jellyfin", "nas//sonarr")
+	s, _ := newService(t, g, nil)
+	ctx := context.Background()
+	if err := s.Regenerate(ctx, Options{Scope: "auto"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Store.Save(ctx, []Diagram{{Name: "flow-media", Type: "dataflow", Title: "Media", By: "ai", IR: `{"meta":{},"nodes":[{"id":"s","label":"sonarr"}]}`}}, nil)
+	g.Nodes = g.Nodes[:2] // sonarr leaves
+	want := fmt.Sprint([]Failure{{Name: "flow-media", Title: "Media", Reason: "noAi", Kept: true}})
+	for _, o := range []Options{{Scope: "auto"}, {Scope: "one", Diagram: "flow-media"}} {
+		if err := s.Regenerate(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+		if st := s.Store.State(ctx); fmt.Sprint(st.Failed) != want || s.Pending(ctx) {
+			t.Fatalf("%s: failed %+v, pending %t", o.Scope, st.Failed, s.Pending(ctx))
+		}
+	}
+	if ds, _ := s.Store.All(ctx); len(ds) != 3 {
+		t.Fatalf("%d diagrams", len(ds))
+	}
+}
