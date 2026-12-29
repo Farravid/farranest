@@ -161,3 +161,25 @@ func TestHoldTakesTurnsWithUpdates(t *testing.T) {
 		t.Error("something is left")
 	}
 }
+
+// After a restart, the list may not have the app yet: its run still counts as
+// part of its compose project.
+func TestRunOfAMissingContainerKeepsItsGroup(t *testing.T) {
+	app := composeTarget("app", "acme/app:1.2.3")
+	app.Labels["com.docker.compose.project"] = "media"
+	m, h := setupHost(t, app)
+	ctx := context.Background()
+	m.Check(ctx)
+	run := runsOf(t, m, 1)[0]
+	waitIdle(t, m)
+	want := m.keyFor(ctx, run.ID)
+	h.mu.Lock()
+	db := *h.targets["1:app"]
+	db.ID, db.Name = "1:db", "db"
+	delete(h.targets, "1:app")
+	h.mu.Unlock()
+	got := m.keyFor(ctx, run.ID)
+	if got != want || !overlap(got, groupKey(db)) {
+		t.Fatalf("group %q without the container, %q with it; its database is in %q", got, want, groupKey(db))
+	}
+}

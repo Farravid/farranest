@@ -606,9 +606,25 @@ func serve() error {
 	}
 	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// Docker kills Farranest 10 s after the signal. A container being recreated
+	// has its old one stopped: let it finish, or put it back.
+	began := time.Now()
+	uctx, ucancel := context.WithDeadline(context.Background(), began.Add(8*time.Second))
+	defer ucancel()
 	hs.Shutdown(sctx)
 	chatSvc.Wait(sctx)
-	nctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
+	updated := make(chan struct{})
+	go func() {
+		upds.Wait()
+		close(updated)
+	}()
+	select {
+	case <-updated:
+	case <-uctx.Done():
+		log.Warn("stopping with an update under way: the next start goes on with it")
+	}
+	// After the updates, which send notices too.
+	nctx, stop := context.WithTimeout(context.Background(), min(3*time.Second, time.Until(began.Add(9500*time.Millisecond))))
 	defer stop()
 	disp.Stop(nctx)
 	return nil

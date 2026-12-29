@@ -223,6 +223,9 @@ type Run struct {
 	// the agent's look a day later.
 	ErrorBaseline float64 `json:"errorBaseline,omitempty"`
 	Maintenance   int64   `json:"maintenanceId,omitempty"`
+	// Group is its groupKey when it started, for when the container is missing
+	// from the list.
+	Group string `json:"group,omitempty"`
 	// ChangeKind: patch, minor, major, other or digest.
 	ChangeKind string `json:"changeKind,omitempty"`
 	// Snapshot: the copy of the app's data taken before changing version,

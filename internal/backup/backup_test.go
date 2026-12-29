@@ -379,3 +379,42 @@ func TestAutoCopiesAndRetention(t *testing.T) {
 		t.Fatal("a failure is recorded")
 	}
 }
+
+// If Farranest dies during a copy, what it leaves must not look like a copy:
+// it would count as one of those to keep and push a good one out.
+func TestAutoCopyHasItsNameOnlyWhenWhole(t *testing.T) {
+	ctx := context.Background()
+	bx := box(t, 1)
+	data, out := t.TempDir(), t.TempDir()
+	st := install(t, data, bx)
+	defer st.Close()
+	if _, err := st.DB.Exec(`CREATE TABLE padding(b BLOB); INSERT INTO padding SELECT randomblob(20000000)`); err != nil {
+		t.Fatal(err)
+	}
+	half := filepath.Join(out, autoTemp)
+	os.WriteFile(half, []byte("half a copy"), 0o600)
+	conf := settings.SelfBackup{Enabled: true, Dir: out, EveryHours: 24, Keep: 2}
+	a := &Auto{DB: st.DB, DataDir: data, Version: "1.0.0", Box: bx, Conf: func() settings.SelfBackup { return conf }, Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	done := make(chan struct{})
+	go func() { a.Tick(ctx); close(done) }()
+	first := int64(-1)
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		case <-time.After(200 * time.Microsecond):
+		}
+		entries, _ := os.ReadDir(out)
+		for _, e := range entries {
+			if fi, err := e.Info(); err == nil && isAuto(e.Name()) && first < 0 {
+				first = fi.Size()
+			}
+		}
+	}
+	if s, _ := a.Status(ctx); s.Error != "" || first != s.Bytes {
+		t.Fatalf("seen with %d bytes under its final name: %+v", first, s)
+	}
+	if entries, _ := os.ReadDir(out); len(entries) != 1 {
+		t.Fatalf("left behind: %v", entries)
+	}
+}

@@ -1235,6 +1235,27 @@ not restore: the app stays on the new version and the snapshot is kept, because
 the app has been writing since. A hub that is stopping (its context ended)
 decides nothing: the next start does.
 
+**Interrupted swap in place** (`inplace.Recover`, `resumeInPlace`). `swap`
+renames containers to `<app>-farranest-<new|old|failed>-<time>`, and the hub
+can die between any two steps. The next start looks for the marks of that run
+(none older than it: a leftover copy of another update never counts) and either
+goes on verifying the new container, if it is up, or puts the old one back. The
+container called `<app>` has no mark, so Docker's times tell whether it is the
+one `swap` created (made while the old one ran) or stopped (down after the new
+one was made). If they do not fit, nothing is touched and the run ends as
+`revert_failed`. `main` waits up to 8 s
+for running updates, and then stores the notices still queued.
+
+While it is kept stopped, the old container has the restart policy `no`
+(`POST /containers/{id}/update`, which `socket-proxy-updater` already allows
+with `CONTAINERS` and `POST`): with `always`, a Docker restart would start it next to the
+new one, both on the same data. The new container has the app's policy. Going
+back (`putBack`), the one that failed gives it up before the old one gets it,
+and carries it in its name in between
+(`<app>-farranest-failed-<time>-<policy>.<retries>`), so a cut does not lose it.
+A run that dies while going back resumes the same way: it ends as `reverted`
+once the app runs the previous image, and until then it goes back again.
+
 **Special containers.** Containers that lend their network to others
 (`network_mode: service:…`) never update alone. Farranest's own containers
 (`farranest.self: "true"`) are `pinned` and never recreated in place, not even
@@ -1392,7 +1413,8 @@ commands that look harmless.
    (broken) fails the run.
 7. **On failure**: revert (or keep, see host compose), alert, webhook
    `update.failed`. A failure caused by something external and passing
-   (registry rate limit, network, timeout, forge 5xx, agent offline) with the
+   (registry rate limit, network, timeout, forge 5xx, agent offline, or a
+   restart of Farranest before anything changed) with the
    new version never running is `transient` and retried up to 3 times.
 8. **24 h review**: a day later the updates agent looks again; it only
    notifies.
@@ -1408,7 +1430,9 @@ diagnosis and the notes, and answers strict JSON (`edits` of exact,
 unique `find` strings and new `env` keys; a `.env` can only get new keys). The
 fix is **never applied alone**: it waits for a person, and for an API key the
 apply is an approval with the diff. If the fix also fails, it is reverted and
-left to a person; fixes are never chained.
+left to a person; fixes are never chained. A fix that changes the version again
+(the failed update had gone back) follows the rule above: without a snapshot of
+its own it stays on the new version.
 
 ## Backups, tasks and system updates
 
@@ -1689,7 +1713,8 @@ the copy.
 
 - `GET /api/v1/system/backup` (person-only, admin) builds the copy in the data
   directory and streams it. `backup.Auto` writes `farranest-auto-*.db` to
-  `settings.selfBackup.dir` on a schedule and prunes only those files.
+  `settings.selfBackup.dir` on a schedule and prunes only those files. A copy
+  is `.farranest-auto.tmp` until it is whole, so a half one never counts.
 - Restore is `farranest restore FILE`, with the hub stopped, never a route.
   The hub holds `flock` on `<data>/farranest.lock` (`store.Lock`) for its
   lifetime, and the restore refuses while the lock is held. It checks

@@ -97,7 +97,18 @@ func (a *Auto) run(ctx context.Context, c settings.SelfBackup, now time.Time) St
 		return st
 	}
 	dst := filepath.Join(dir, FileName(autoPrefix, now))
-	if _, err := Export(ctx, a.DB, dst, a.Version, a.Box, now); err != nil {
+	// Under its own name only when whole: prune counts what has it. What an
+	// earlier copy that died halfway left goes first.
+	tmp := filepath.Join(dir, autoTemp)
+	os.Remove(tmp)
+	os.Remove(tmp + "-journal")
+	_, err := Export(ctx, a.DB, tmp, a.Version, a.Box, now)
+	if err == nil {
+		if err = os.Rename(tmp, dst); err != nil {
+			os.Remove(tmp)
+		}
+	}
+	if err != nil {
 		st.Error = err.Error()
 		return st
 	}

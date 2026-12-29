@@ -13,11 +13,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,11 +30,13 @@ type Client struct {
 	base string
 	http *http.Client
 	now  func() time.Time
+	// second is what a second lasts (tests shorten it).
+	second time.Duration
 }
 
 // New: endpoint is tcp://host:port, http(s)://… or unix:///path.
 func New(endpoint string, hc *http.Client) *Client {
-	c := &Client{now: time.Now}
+	c := &Client{now: time.Now, second: time.Second}
 	switch {
 	case strings.HasPrefix(endpoint, "unix://"):
 		sock := strings.TrimPrefix(endpoint, "unix://")
@@ -167,9 +171,14 @@ func (c *Client) Pull(ctx context.Context, ref upd.ImageRef) (string, error) {
 }
 
 type inspect struct {
-	ID         string         `json:"Id"`
-	Name       string         `json:"Name"`
-	Image      string         `json:"Image"`
+	ID      string `json:"Id"`
+	Name    string `json:"Name"`
+	Image   string `json:"Image"`
+	Created string `json:"Created"`
+	State   struct {
+		Running    bool   `json:"Running"`
+		FinishedAt string `json:"FinishedAt"`
+	} `json:"State"`
 	Config     map[string]any `json:"Config"`
 	HostConfig map[string]any `json:"HostConfig"`
 	Mounts     []struct {
@@ -263,7 +272,9 @@ func endpoint(ep map[string]any) map[string]any {
 	return out
 }
 
-func (c *Client) stamp() string { return c.now().UTC().Format("20060102150405") }
+const stampLayout = "20060102150405"
+
+func (c *Client) stamp() string { return c.now().UTC().Format(stampLayout) }
 
 func stopTimeout(cfg map[string]any) int {
 	if v, ok := cfg["StopTimeout"].(float64); ok && v > 0 {
@@ -414,6 +425,89 @@ func (c *Client) start(ctx context.Context, id string) error {
 	return c.call(ctx, "POST", "/containers/"+url.PathEscape(id)+"/start", nil, nil)
 }
 
+// restart is a container's restart policy.
+type restart struct {
+	Name              string
+	MaximumRetryCount int
+}
+
+var noRestart = restart{Name: "no"}
+
+func restartOf(in *inspect) restart {
+	p, _ := in.HostConfig["RestartPolicy"].(map[string]any)
+	name, _ := p["Name"].(string)
+	n, _ := p["MaximumRetryCount"].(float64)
+	if name == "" {
+		return noRestart
+	}
+	return restart{name, int(n)}
+}
+
+// setRestart: when Docker starts, "always" also starts what was stopped on
+// purpose. A copy kept stopped has "no", or both versions would write to the
+// same data.
+func (c *Client) setRestart(ctx context.Context, in *inspect, to restart) error {
+	if restartOf(in) == to {
+		return nil
+	}
+	if err := c.call(ctx, "POST", "/containers/"+url.PathEscape(in.ID)+"/update", map[string]any{"RestartPolicy": to}, nil); err != nil {
+		return fmt.Errorf("could not change the restart policy of %s: %w", in.Name, err)
+	}
+	in.HostConfig["RestartPolicy"] = map[string]any{"Name": to.Name, "MaximumRetryCount": float64(to.MaximumRetryCount)}
+	return nil
+}
+
+// failedName is what a container that is being replaced by the previous one
+// is called. It says its restart policy, which it no longer has and the
+// previous one does not have yet.
+func failedName(name, ts string, p restart) string {
+	if p == noRestart {
+		return name + "-farranest-failed-" + ts
+	}
+	return fmt.Sprintf("%s-farranest-failed-%s-%s.%d", name, ts, p.Name, p.MaximumRetryCount)
+}
+
+// appRestart is the restart policy of the app, from its new container.
+func appRestart(in *inspect) restart {
+	_, rest, _ := strings.Cut(in.Name, "-farranest-failed-")
+	_, p, _ := strings.Cut(rest, "-")
+	name, n, ok := strings.Cut(p, ".")
+	if count, err := strconv.Atoi(n); ok && err == nil {
+		return restart{name, count}
+	}
+	return restartOf(in)
+}
+
+// putBack stops bad and starts old in its place. Both may be halfway there.
+// Docker can restart between any two steps, so the two never have a restart
+// policy at once.
+func (c *Client) putBack(ctx context.Context, name, ts string, old, bad *inspect) error {
+	if err := c.stop(ctx, bad.ID, stopTimeout(bad.Config)); err != nil {
+		return err
+	}
+	p := appRestart(bad)
+	if failed := failedName(name, ts, p); bad.Name != failed {
+		if err := c.rename(ctx, bad.ID, failed); err != nil {
+			return err
+		}
+		bad.Name = failed
+	}
+	if err := c.setRestart(ctx, bad, noRestart); err != nil {
+		return err
+	}
+	if old.Name != name {
+		if err := c.rename(ctx, old.ID, name); err != nil {
+			return err
+		}
+		old.Name = name
+	}
+	perr := c.setRestart(ctx, old, p)
+	if err := c.start(ctx, old.ID); err != nil {
+		return fmt.Errorf("the previous container does not start: %w", err)
+	}
+	return perr
+}
+
 // swap replaces container `old` (inspected as in) with a new one running
 // image, and keeps old stopped as <name>-farranest-old-<time>. On any failure it
 // puts the old one back and removes the new one.
@@ -427,35 +521,54 @@ func (c *Client) swap(ctx context.Context, in *inspect, image string) (string, e
 	// From here on, undo with a context that survives the caller's cancel.
 	bg := context.WithoutCancel(ctx)
 	if err := c.stop(ctx, in.ID, stopTimeout(in.Config)); err != nil {
-		c.remove(bg, newID)
-		return "", fmt.Errorf("could not stop %s: %w", name, err)
-	}
-	oldName := name + "-farranest-old-" + ts
-	restore := func(cause error, newRenamed bool) (string, error) {
-		var undo []error
-		if newRenamed {
-			undo = append(undo, c.rename(bg, newID, name+"-farranest-failed-"+ts))
+		err = fmt.Errorf("could not stop %s: %w", name, err)
+		var refused *DockerError
+		if !errors.As(err, &refused) || refused.Status/100 != 4 {
+			// The app got its stop signal, and Docker goes on stopping it
+			// without us: starting it before it is down would do nothing.
+			c.stop(bg, in.ID, stopTimeout(in.Config))
+			if serr := c.start(bg, in.ID); serr != nil {
+				c.remove(bg, newID)
+				return "", &upd.UndoFailedError{Err: err, Undo: serr}
+			}
 		}
-		c.stop(bg, newID, 5)
-		undo = append(undo, c.rename(bg, in.ID, name), c.start(bg, in.ID))
-		c.remove(bg, newID) // a leftover new container doesn't keep the old one down
-		if err := errors.Join(undo...); err != nil {
-			return "", &upd.UndoFailedError{Err: cause, Undo: err}
-		}
-		return "", fmt.Errorf("%w; the previous container was started again", cause)
-	}
-	if err := c.rename(ctx, in.ID, oldName); err != nil {
-		c.remove(bg, newID)
-		if serr := c.start(bg, in.ID); serr != nil {
-			return "", &upd.UndoFailedError{Err: err, Undo: serr}
-		}
+		c.remove(bg, newID) // last: while it is there, Recover knows the stop was ours
 		return "", err
 	}
-	if err := c.rename(ctx, newID, name); err != nil {
-		return restore(err, false)
+	// The old one is down: a cancel no longer leaves things halfway.
+	ctx = bg
+	policy := restartOf(in)
+	made := &inspect{ID: newID, Name: name + "-farranest-new-" + ts, Config: in.Config, HostConfig: maps.Clone(in.HostConfig)}
+	again := func(cause error) (string, error) { // the old one still has its name
+		perr := c.setRestart(ctx, in, policy)
+		serr := c.start(ctx, in.ID)
+		c.remove(ctx, newID)
+		if err := errors.Join(perr, serr); err != nil {
+			return "", &upd.UndoFailedError{Err: cause, Undo: err}
+		}
+		return "", cause
 	}
+	restore := func(cause error) (string, error) {
+		if err := c.putBack(ctx, name, ts, in, made); err != nil {
+			return "", &upd.UndoFailedError{Err: cause, Undo: err}
+		}
+		c.remove(ctx, newID)
+		return "", fmt.Errorf("%w; the previous container was started again", cause)
+	}
+	if err := c.setRestart(ctx, in, noRestart); err != nil {
+		return again(err)
+	}
+	oldName := name + "-farranest-old-" + ts
+	if err := c.rename(ctx, in.ID, oldName); err != nil {
+		return again(err)
+	}
+	in.Name = oldName
+	if err := c.rename(ctx, newID, name); err != nil {
+		return restore(err)
+	}
+	made.Name = name
 	if err := c.start(ctx, newID); err != nil {
-		return restore(fmt.Errorf("the new container does not start: %w", err), true)
+		return restore(fmt.Errorf("the new container does not start: %w", err))
 	}
 	return newID, nil
 }
@@ -509,6 +622,162 @@ func (c *Client) kept(ctx context.Context, name string) ([]string, error) {
 	return ids, nil
 }
 
+// mark is a container renamed by a swap: <app>-farranest-<kind>-<time>.
+type mark struct{ id, kind, ts string }
+
+// marked lists the containers that a swap of name begun after since renamed.
+// Older ones are left from another update.
+func (c *Client) marked(ctx context.Context, name string, since time.Time) ([]mark, error) {
+	prefix := name + "-farranest-"
+	f, _ := json.Marshal(map[string][]string{"name": {prefix}})
+	var list []struct {
+		ID    string   `json:"Id"`
+		Names []string `json:"Names"`
+	}
+	if err := c.call(ctx, "GET", "/containers/json?all=1&filters="+url.QueryEscape(string(f)), nil, &list); err != nil {
+		return nil, err
+	}
+	var out []mark
+	for _, x := range list {
+		for _, n := range x.Names {
+			rest, ok := strings.CutPrefix(strings.TrimPrefix(n, "/"), prefix)
+			kind, ts, _ := strings.Cut(rest, "-")
+			ts, _, _ = strings.Cut(ts, "-") // the restart policy, see failedName
+			if !ok || kind != "old" && kind != "new" && kind != "failed" {
+				continue
+			}
+			if at, err := time.Parse(stampLayout, ts); err == nil && !at.Before(since.UTC().Truncate(time.Second)) {
+				out = append(out, mark{x.ID, kind, ts})
+			}
+		}
+	}
+	return out, nil
+}
+
+// inOrder says whether Docker's times a, b… are all known and none is before
+// the one to its left.
+func inOrder(times ...string) bool {
+	var last time.Time
+	for _, s := range times {
+		t, err := time.Parse(time.RFC3339Nano, s)
+		if err != nil || t.IsZero() || t.Before(last) {
+			return false
+		}
+		last = t
+	}
+	return true
+}
+
+// Recover ends a Recreate or Rollback of name, whose update began after
+// since, that nobody saw end,
+// because Farranest died in it. It goes by the names swap gives, and by
+// Docker's own times for the container called name, which has no mark: only
+// the one swap created was made while the old one still ran, and only the
+// one swap stopped went down after the new one was made. When that does not
+// fit (a person has been here), it touches nothing and says so.
+func (c *Client) Recover(ctx context.Context, name string, since time.Time) (upd.Recovery, error) {
+	none := upd.Recovery{}
+	marks, err := c.marked(ctx, name, since)
+	if err != nil {
+		return none, err
+	}
+	var old, other *mark // other: the new container, before it took the name or after it failed
+	for i, m := range marks {
+		p := &other
+		if m.kind == "old" {
+			p = &old
+		}
+		if *p != nil || m.ts != marks[0].ts {
+			return none, fmt.Errorf("there are copies of %s that this update cannot tell apart, so nothing was touched", name)
+		}
+		*p = &marks[i]
+	}
+	cur, err := c.inspect(ctx, name)
+	var de *DockerError
+	if errors.As(err, &de) && de.Status == http.StatusNotFound {
+		cur, err = nil, nil
+	}
+	if err != nil {
+		return none, err
+	}
+	if cur != nil && cur.Name != name {
+		cur = nil // Docker also takes the start of an id for a name
+	}
+	bg := context.WithoutCancel(ctx)
+	var made *inspect
+	if other != nil {
+		if made, err = c.inspect(ctx, other.id); err != nil {
+			return none, err
+		}
+		if made.State.Running && (other.kind == "new" || cur != nil || restartOf(made) == noRestart) {
+			// swap only starts it under the app's name, and Docker by itself only
+			// with a restart policy: the app's data are not as they were.
+			return none, fmt.Errorf("someone started %s, so nothing was touched", made.Name)
+		}
+	}
+
+	if old != nil {
+		prev, err := c.inspect(ctx, old.id)
+		if err != nil {
+			return none, err
+		}
+		if prev.State.Running || cur != nil && (other != nil || !inOrder(prev.Created, cur.Created, prev.State.FinishedAt)) {
+			return none, fmt.Errorf("someone changed %s since, so nothing was touched. The previous container is %s", name, prev.Name)
+		}
+		if cur != nil && cur.State.Running {
+			return upd.Recovery{NewID: cur.ID, OldImageID: prev.Image, Image: cur.Image}, nil
+		}
+		if cur != nil {
+			made = cur
+		}
+		if made == nil { // and its restart policy with it
+			return none, fmt.Errorf("someone removed the new container of %s, so nothing was touched. The previous one is %s", name, prev.Name)
+		}
+		if err := c.putBack(bg, name, old.ts, prev, made); err != nil {
+			return none, err
+		}
+		c.remove(bg, made.ID)
+		return upd.Recovery{Restored: true, Image: prev.Image}, nil
+	}
+
+	if other == nil {
+		if cur == nil || !cur.State.Running {
+			return none, fmt.Errorf("%s is not running and nothing shows that this update stopped it, so nothing was touched", name)
+		}
+		return upd.Recovery{Image: cur.Image}, nil
+	}
+	if cur == nil {
+		return none, fmt.Errorf("there is no container called %s and no copy of it, so nothing was touched", name)
+	}
+	if other.kind == "new" {
+		// A stop asked for just before dying may still be under way.
+		for i := 0; cur.State.Running && i < stopTimeout(cur.Config)+2; i++ {
+			select {
+			case <-ctx.Done():
+				return none, ctx.Err()
+			case <-time.After(c.second):
+			}
+			if cur, err = c.inspect(ctx, cur.ID); err != nil {
+				return none, err
+			}
+		}
+	}
+	restored := other.kind == "failed"
+	if !cur.State.Running {
+		if !inOrder(cur.Created, made.Created, cur.State.FinishedAt) {
+			return none, fmt.Errorf("%s is not running and nothing shows that this update stopped it, so nothing was touched", name)
+		}
+		if err := c.putBack(bg, name, other.ts, cur, made); err != nil {
+			return none, err
+		}
+		restored = true
+	} else if err := c.setRestart(bg, cur, appRestart(made)); err != nil {
+		return none, err
+	}
+	c.remove(bg, other.id)
+	return upd.Recovery{Restored: restored, Image: cur.Image}, nil
+}
+
 // Rollback puts back the container Recreate kept. If it is gone, it
 // recreates from oldImageID with the current configuration.
 func (c *Client) Rollback(ctx context.Context, containerID, oldImageID string) (string, error) {
@@ -516,7 +785,8 @@ func (c *Client) Rollback(ctx context.Context, containerID, oldImageID string) (
 	if err != nil {
 		return "", err
 	}
-	ids, err := c.kept(ctx, in.Name)
+	name := in.Name
+	ids, err := c.kept(ctx, name)
 	if err != nil {
 		return "", err
 	}
@@ -526,31 +796,27 @@ func (c *Client) Rollback(ctx context.Context, containerID, oldImageID string) (
 		}
 		return c.swap(ctx, in, oldImageID)
 	}
-	old := ids[0]
+	old, err := c.inspect(ctx, ids[0])
+	if err != nil {
+		return "", err
+	}
 	bg := context.WithoutCancel(ctx)
-	ts := c.stamp()
-	if err := c.stop(ctx, in.ID, stopTimeout(in.Config)); err != nil {
-		return "", err
-	}
-	if err := c.rename(ctx, in.ID, in.Name+"-farranest-failed-"+ts); err != nil {
+	oldName, policy := old.Name, restartOf(in)
+	// The same time as the old one's: to Recover, both are of one update.
+	if err := c.putBack(bg, name, strings.TrimPrefix(oldName, name+"-farranest-old-"), old, in); err != nil {
+		// It may be running, with only its restart policy refused.
+		c.stop(bg, old.ID, stopTimeout(old.Config))
+		c.setRestart(bg, old, noRestart)
+		c.rename(bg, old.ID, oldName)
+		c.setRestart(bg, in, policy)
+		c.rename(bg, in.ID, name)
 		c.start(bg, in.ID)
 		return "", err
-	}
-	if err := c.rename(ctx, old, in.Name); err != nil {
-		c.rename(bg, in.ID, in.Name)
-		c.start(bg, in.ID)
-		return "", err
-	}
-	if err := c.start(ctx, old); err != nil {
-		c.rename(bg, old, in.Name+"-farranest-old-"+ts)
-		c.rename(bg, in.ID, in.Name)
-		c.start(bg, in.ID)
-		return "", fmt.Errorf("the previous container does not start: %w", err)
 	}
 	if err := c.remove(ctx, in.ID); err != nil {
-		return old, fmt.Errorf("rolled back, but the failed container could not be removed: %w", err)
+		return old.ID, fmt.Errorf("rolled back, but the failed container could not be removed: %w", err)
 	}
-	return old, nil
+	return old.ID, nil
 }
 
 // Cleanup removes the stopped copies kept for containerID once the update is

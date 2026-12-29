@@ -272,6 +272,12 @@ Farranest reads the image again when you apply an update. If the tag has moved t
 
 If you started the app with `docker compose --env-file`, the agent passes the same files again, so its variables keep their values. For that, each file has to be inside `compose.roots`, its name has to end in `.env` or start with `.env`, and the agent has to be recent enough. Otherwise Farranest does not touch the compose file, and the update says what is missing. To update an older agent, run `install.sh` on its machine again.
 
+If Farranest stops while it recreates a container in place, for example because the machine loses power, it looks at that container when it starts again. If the new version is up, the verification goes on. If the app is down, the previous container goes back. Farranest only does this when Docker's records show that the update itself left the app that way. If someone changed the containers meanwhile, it touches nothing and sends a notice.
+
+Until the new version is verified, the previous container stays stopped as `<app>-farranest-old-<time>`, with its restart policy set to `no` so that a restart of Docker does not run both versions on the same data. It gets its policy back when Farranest goes back to it. If you ever start that container by hand to keep it, set its policy again with `docker update --restart`.
+
+After you roll an update back, Farranest does not install that same version again by itself. For a tag that moves, such as `latest`, that means the same image: a later one under the tag still comes.
+
 #### The data copy before an update
 
 Farranest copies the data before every update it makes through the agent: a major, a minor, a patch, and a new image under the same tag, such as `latest`. A patch can migrate a database too, and its release notes do not always say so. Updates through git or in place have no copy.

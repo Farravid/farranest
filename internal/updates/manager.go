@@ -469,7 +469,7 @@ func (m *Manager) evaluate(ctx context.Context, t Target, set settings.Updates) 
 	}
 	age := now.Sub(since).Hours() / 24
 	it.Available = &Available{Tag: cand.Tag, Digest: cand.Digest, Created: cand.Created, AgeDays: float64(int(age*10)) / 10, Change: cand.Change, Database: db}
-	if cand.Tag == pol.SkipTag && cand.Change != "digest" {
+	if cand.Tag == pol.SkipTag && cand.Change != "digest" || pol.SkipTag == skippedImage(cand.Tag, cand.Digest) {
 		// Skipped, not hidden: "up to date" here made a newer version invisible.
 		it.State = StSkipped
 		if last := m.lastFailedFor(ctx, t.ID); last != nil && last.To.Tag == cand.Tag {

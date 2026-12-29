@@ -342,6 +342,11 @@ func (w *UpdatesWorld) Rollback(_ context.Context, name, oldImageID string) (str
 	return commitSHA(name)[:12], nil
 }
 
+// Recover implements upd.InPlace: a demo's Recreate is never cut halfway.
+func (w *UpdatesWorld) Recover(context.Context, string, time.Time) (upd.Recovery, error) {
+	return upd.Recovery{}, nil
+}
+
 // Cleanup removes the kept old image after a good update.
 func (w *UpdatesWorld) Cleanup(context.Context, string) error { return nil }
 

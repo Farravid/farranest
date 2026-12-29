@@ -90,11 +90,20 @@ func (x *exec) changesImage() bool {
 	return x.run.From.Tag != x.run.To.Tag || newDigest(x.run.ChangeKind)
 }
 
+// reverting: it had begun to go back when Farranest stopped.
+func (x *exec) reverting() bool {
+	return slices.ContainsFunc(x.run.Steps, func(s Step) bool { return s.Name == "revert" && (s.Status == "running" || s.Status == "ok") })
+}
+
 // resumeCompose finishes a compose run a restart interrupted; false: it was
 // verifying the new version, and that goes on.
 func (x *exec) resumeCompose(ctx context.Context, fresh bool) bool {
 	const why = "Farranest restarted halfway through the update"
-	reverting := slices.ContainsFunc(x.run.Steps, func(s Step) bool { return s.Name == "revert" && (s.Status == "running" || s.Status == "ok") })
+	t, terr := x.m.target(ctx, x.run.ContainerID)
+	if terr == nil {
+		x.t = t
+	}
+	reverting := x.reverting()
 	switch {
 	case x.run.HostEdit == nil && x.pending("deploy"):
 		if x.run.Snapshot == nil && x.run.RevertOf == nil && x.run.FixID == 0 {
@@ -102,11 +111,14 @@ func (x *exec) resumeCompose(ctx context.Context, fresh bool) bool {
 			x.run.Snapshot = &upd.Snapshot{ID: x.editID(), MachineID: x.run.HostLoc.MachineID}
 		}
 		x.forgetSnapshot(ctx)
+		x.run.Transient = true
 		x.fail(ctx, "Farranest restarted halfway through the update before changing anything")
 	case !fresh:
 		x.unsure(ctx, why)
 	case reverting:
 		x.resumeRevert(ctx, "Farranest restarted while it was going back")
+	case terr != nil:
+		x.unsure(ctx, why)
 	case x.run.State != RVerifying:
 		x.settle(ctx, why, fresh)
 	case x.changesImage() && x.ran(ctx) != ranNew:
@@ -115,6 +127,58 @@ func (x *exec) resumeCompose(ctx context.Context, fresh bool) bool {
 		return false
 	}
 	return true
+}
+
+// resumeInPlace finishes a swap in place that a restart interrupted, or the
+// way back from it; false:
+// the new container is up, and verifying it goes on.
+func (x *exec) resumeInPlace(ctx context.Context) bool {
+	why, reverting := "Farranest restarted halfway through the update", x.reverting()
+	if reverting {
+		why = "Farranest restarted while it was going back"
+	}
+	var ip upd.InPlace
+	if x.m.InPlace != nil {
+		ip = x.m.InPlace()
+	}
+	if ip == nil {
+		x.revertFailed(ctx, why, "in-place updating is turned off, so Farranest cannot look at the container")
+		return true
+	}
+	timeout := time.Duration(x.set.DeployTimeoutSeconds) * x.m.unit()
+	if timeout <= 0 {
+		timeout = 900 * x.m.unit()
+	}
+	deadline := x.m.now().Add(timeout)
+	for {
+		rec, err := ip.Recover(ctx, x.t.Name, x.run.StartedAt)
+		switch {
+		case err != nil && ctx.Err() != nil: // the next start goes on
+		case upd.Transient(err) && x.m.now().Before(deadline):
+			// After a reboot, the proxy may come up later than Farranest.
+			x.m.sleep(ctx, x.m.poll())
+			continue
+		case err != nil:
+			x.revertFailed(ctx, why, err.Error())
+		case reverting && rec.Image != x.run.OldImageID:
+			x.rollback(ctx, why)
+		case reverting:
+			x.reverted(ctx, fmt.Sprintf("%s. The previous image was restored.", why))
+		case rec.NewID != "":
+			x.run.NewID, x.run.OldImageID = rec.NewID, rec.OldImageID
+			// The list from before the restart may not have it.
+			if x.waitDeploy(ctx, x.to, "recreate") {
+				return false
+			}
+			x.rollback(ctx, "The new version did not start")
+		case rec.Restored:
+			x.reverted(ctx, fmt.Sprintf("%s. The previous image was restored.", why))
+		default:
+			x.run.Transient = true
+			x.fail(ctx, "Farranest restarted halfway through the update before changing anything")
+		}
+		return true
+	}
 }
 
 // settle ends an update whose docker compose up may or may not have run.

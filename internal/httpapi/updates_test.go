@@ -44,6 +44,9 @@ func (o *oneContainer) Recreate(_ context.Context, _ string, r upd.ImageRef) (st
 	return "new", "sha256:old", nil
 }
 func (o *oneContainer) Rollback(context.Context, string, string) (string, error) { return "old", nil }
+func (o *oneContainer) Recover(context.Context, string, time.Time) (upd.Recovery, error) {
+	return upd.Recovery{}, nil
+}
 
 func newUpdatesServer(t *testing.T) (*client, *updates.Manager, *oneContainer) {
 	t.Helper()

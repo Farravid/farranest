@@ -547,6 +547,38 @@ func TestComposeFixThatFailsIsRevertedOnce(t *testing.T) {
 	}
 }
 
+// The fix of an update that went back changes the version again. Without a copy
+// of its own, the old version must not start on the data the new one migrated.
+func TestComposeFixThatFailsWithoutACopyStays(t *testing.T) {
+	m, h := setupHost(t, composeTarget("app", "acme/app:1.2.3"))
+	h.needsCache = true
+	bad := hostAnswer
+	bad.Edits = []upd.FixEdit{{File: hostCompose, Find: "      MODE: prod", Replace: "      MODE: debug"}}
+	m.Fixer = &fakeFixer{ans: bad}
+	ctx := context.Background()
+	m.Check(ctx)
+	if r := runsOf(t, m, 1)[0]; r.State != RReverted || h.data != "1.2.3" {
+		t.Fatalf("the update must go back with its data (%s): %+v", h.data, r)
+	}
+	f := waitFix(t, m, 1)
+	h.mu.Lock()
+	h.snapErr = errors.New("not enough room")
+	h.ups = nil
+	h.mu.Unlock()
+	if _, err := m.OpenFixPR(ctx, f.ID, Actor{Name: "sam", Kind: "user"}, true); err != nil {
+		t.Fatal(err)
+	}
+	r := runsOf(t, m, 2)[1]
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if r.FixID == 0 || r.From.Tag != "1.2.3" || r.To.Tag != "1.2.4" || r.Snapshot != nil {
+		t.Fatalf("not the case under test: %+v", r)
+	}
+	if r.State != RFailed || !r.KeptNew || !strings.Contains(h.files[hostCompose], "acme/app:1.2.4") || fmt.Sprint(h.ups) != "[app 1.2.4 ]" {
+		t.Fatalf("%s, kept %v, data of %s, ups %v\n%s", r.State, r.KeptNew, h.data, h.ups, h.files[hostCompose])
+	}
+}
+
 func TestComposeSameTagPullsAndRevertRetags(t *testing.T) {
 	web := composeTarget("web", "acme/web:latest")
 	web.Digests = []string{"docker.io/acme/web@sha256:old"}

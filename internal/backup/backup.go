@@ -316,6 +316,9 @@ func FileName(prefix string, now time.Time) string {
 // autoPrefix marks the copies the schedule makes: retention deletes only these.
 const autoPrefix = "auto-"
 
+// autoTemp is an automatic copy until it is whole.
+const autoTemp = ".farranest-auto.tmp"
+
 func isAuto(name string) bool {
 	return strings.HasPrefix(name, "farranest-"+autoPrefix) && strings.HasSuffix(name, ".db")
 }

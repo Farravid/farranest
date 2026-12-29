@@ -471,12 +471,23 @@ func (m *Manager) Revert(ctx context.Context, runID int64, actor Actor, person b
 			return Run{}, err
 		}
 	}
-	if change != "digest" {
-		// Going back on purpose: don't bring the version left behind again by itself.
-		m.DB.ExecContext(ctx, `INSERT INTO update_policies(container_id,skip_tag) VALUES(?,?) ON CONFLICT(container_id) DO UPDATE SET skip_tag=excluded.skip_tag`, it.ContainerID, it.CurrentTag)
+	// Going back on purpose: don't bring the version left behind again by itself.
+	left := it.CurrentTag
+	if change == "digest" {
+		digest := it.CurrentDigest
+		if last := m.lastRunFor(ctx, it.ContainerID); last != nil && last.ID == old.ID && old.To.Digest != "" {
+			digest = old.To.Digest // from the registry, as the next check sees it
+		}
+		left = skippedImage(it.CurrentTag, digest)
+	}
+	if change != "digest" || it.Strategy.Kind == "digest" {
+		m.DB.ExecContext(ctx, `INSERT INTO update_policies(container_id,skip_tag) VALUES(?,?) ON CONFLICT(container_id) DO UPDATE SET skip_tag=excluded.skip_tag`, it.ContainerID, left)
 	}
 	return m.start(ctx, it, old.From, nil, nil, change, actor, &old.ID, 0, nil)
 }
+
+// skippedImage is how a policy's SkipTag names one image of a tag that moves.
+func skippedImage(tag, digest string) string { return tag + "@" + digest }
 
 // start plans a run. fixID: the run opens a PR with that fix proposal
 // (always «pr», whatever the default mode). db: the major version of a
@@ -549,7 +560,7 @@ func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assess
 	now := m.now()
 	run := &Run{ContainerID: it.ContainerID, Name: it.Name, From: Version{Tag: it.CurrentTag, Digest: it.CurrentDigest}, To: to, Mode: mode,
 		Actor: actor.Name, ActorKind: actor.Kind, State: RPlanned, StartedAt: now, Assessment: a, NotesURL: notes, RevertOf: revertOf, FixID: fixID,
-		PilotID: actor.PilotID, ChangeKind: change, Database: db}
+		PilotID: actor.PilotID, ChangeKind: change, Database: db, Group: groupKey(t)}
 	pol := m.policy(ctx, it.ContainerID)
 	run.VerifySeconds = int(m.verifyWindow(pol, set) / m.unit())
 	agent := revertOf == nil && fixID == 0 && m.Agents != nil
@@ -738,14 +749,17 @@ func (m *Manager) ctx() context.Context {
 	return context.Background()
 }
 
-// keyFor reads the run's container from the inventory; a run whose container
-// is gone fails at once in execute, so its own id is a fine group.
+// keyFor reads the run's container from the inventory. Halfway through a
+// change, or just after a restart, it may not be there.
 func (m *Manager) keyFor(ctx context.Context, id int64) string {
 	if run, err := m.Run(ctx, id); err == nil {
 		if t, err := m.target(ctx, run.ContainerID); err == nil {
 			return groupKey(t)
 		}
-		return run.ContainerID
+		if run.Group != "" {
+			return run.Group
+		}
+		return run.ContainerID // from before runs had a group
 	}
 	return fmt.Sprintf("run:%d", id)
 }
@@ -931,13 +945,26 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 	}
 	it := m.cached(run.ContainerID)
 	t, terr := m.target(ctx, run.ContainerID)
+	// A swap in place cut halfway can leave no container by its name.
+	cut := false
+	if s := (&exec{run: &run}); run.Mode == "inplace" {
+		cut = s.reverting() || run.State == RApplying && run.NewID == "" && !s.pending("recreate")
+	}
+	if cut && it == nil {
+		it = &Item{ContainerID: run.ContainerID, Name: run.Name}
+	}
+	// The list may be from before a restart, when docker compose had removed
+	// the container and not made it again: resumeCompose waits for a new one.
+	if (cut || it != nil && run.State != RPlanned && run.Mode == "compose" && run.HostLoc != nil) && terr != nil {
+		t, terr = Target{ID: run.ContainerID, Name: it.Name, Image: it.Image}, nil
+	}
 	if it == nil || terr != nil {
-		run.State = RFailed
-		msg := "The container no longer exists"
-		run.Diagnosis = &msg
-		end := m.now()
-		run.EndedAt = &end
-		m.saveRun(ctx, &run)
+		if it == nil {
+			it = &Item{ContainerID: run.ContainerID, Name: run.Name}
+		}
+		x := &exec{m: m, run: &run, it: *it, set: m.Settings()}
+		x.fail(ctx, "The container no longer exists")
+		x.end(ctx)
 		return
 	}
 	x := &exec{m: m, run: &run, it: *it, t: t, set: m.Settings(), pol: m.policy(ctx, run.ContainerID)}
@@ -957,6 +984,11 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 			x.end(ctx)
 			return
 		}
+	}
+
+	if cut && x.resumeInPlace(ctx) {
+		x.end(ctx)
+		return
 	}
 
 	switch run.State {
@@ -979,7 +1011,12 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 	case RHook, RApplying:
 		// Interrupted by a restart before or while changing anything.
 		if run.Change == nil && run.NewID == "" {
-			x.fail(ctx, "Farranest restarted halfway through the update before changing anything")
+			if run.Mode == "inplace" || run.Mode == "compose" || x.pending("commit") || x.pending("pr") {
+				x.run.Transient = true
+				x.fail(ctx, "Farranest restarted halfway through the update before changing anything")
+			} else {
+				x.fail(ctx, "Farranest restarted while it was changing the git repository, and the change may already be there. Look at the repository before trying again")
+			}
 			x.end(ctx)
 			return
 		}
@@ -1099,6 +1136,9 @@ func (x *exec) apply(ctx context.Context) bool {
 		pull := x.to
 		pull.Digest = x.run.To.Digest
 		if _, err := ip.Pull(ctx, pull); err != nil {
+			if ctx.Err() != nil {
+				return false // Farranest is stopping: the next start says it
+			}
 			x.step("pull", "failed", fmt.Sprintf("Could not download: %s", err))
 			x.run.Transient = upd.Transient(err)
 			x.fail(ctx, fmt.Sprintf("Could not download the new image: %s", err))
@@ -1114,6 +1154,9 @@ func (x *exec) apply(ctx context.Context) bool {
 			return false
 		}
 		if err != nil {
+			if ctx.Err() != nil {
+				return false
+			}
 			x.step("recreate", "failed", err.Error())
 			x.run.Transient = upd.Transient(err)
 			x.fail(ctx, fmt.Sprintf("Could not recreate the container (it was left as it was): %s", err))
@@ -1374,7 +1417,7 @@ func (x *exec) rollback(ctx context.Context, reason string) {
 		return // Farranest is stopping: the next start decides
 	}
 	if x.run.Mode == "compose" {
-		if x.staleCopy() || x.run.From.Tag != x.run.To.Tag && x.run.RevertOf == nil && x.run.FixID == 0 && x.run.Snapshot == nil {
+		if x.staleCopy() || x.run.From.Tag != x.run.To.Tag && x.run.RevertOf == nil && x.run.Snapshot == nil {
 			x.keepNew(ctx, reason)
 			return
 		}
@@ -1389,7 +1432,16 @@ func (x *exec) rollback(ctx context.Context, reason string) {
 			return
 		}
 		x.addStep("revert", "running", "Go back to the previous image")
-		if _, err := ip.Rollback(ctx, x.t.Name, x.run.OldImageID); err != nil {
+		back, err := ip.Rollback(ctx, x.t.Name, x.run.OldImageID)
+		if err != nil && ctx.Err() != nil {
+			return // the next start goes on
+		}
+		if err != nil && back != "" {
+			x.m.log().Warn("the failed container was not deleted", "run", x.run.ID, "err", err)
+			x.reverted(ctx, fmt.Sprintf("%s. The previous image was restored, but the failed container (%s-farranest-failed-…) could not be deleted: delete it by hand.", reason, x.t.Name))
+			return
+		}
+		if err != nil {
 			x.revertFailed(ctx, reason, err.Error())
 			return
 		}

@@ -54,6 +54,9 @@ type world struct {
 	logsErr     error                        // the logs can't be read (the socket proxy says 403)
 	changeErr   error                        // the git host fails the commit
 	recreateErr error                        // Recreate fails with this
+	onPull      func(context.Context) error  // runs while an image downloads
+	rollbackErr error                        // Rollback puts the old one back and says this
+	recover     func() (upd.Recovery, error) // what Recover finds
 	env         map[string]map[string]string // repository:tag or digest → the image's variables
 }
 
@@ -232,7 +235,12 @@ func (w *world) Revert(_ context.Context, ch upd.Change, msg string) (upd.Change
 
 // InPlace
 
-func (w *world) Pull(_ context.Context, ref upd.ImageRef) (string, error) {
+func (w *world) Pull(ctx context.Context, ref upd.ImageRef) (string, error) {
+	if w.onPull != nil {
+		if err := w.onPull(ctx); err != nil {
+			return "", err
+		}
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.pulls = append(w.pulls, ref.String())
@@ -261,7 +269,17 @@ func (w *world) Rollback(_ context.Context, name, old string) (string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.inplace = append(w.inplace, "rollback "+name)
-	return "old-id", nil
+	return "old-id", w.rollbackErr
+}
+
+func (w *world) Recover(_ context.Context, name string, _ time.Time) (upd.Recovery, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.inplace = append(w.inplace, "recover "+name)
+	if w.recover == nil {
+		return upd.Recovery{}, nil
+	}
+	return w.recover()
 }
 
 type fakeDoer struct {
@@ -1539,6 +1557,69 @@ func TestPilotRunActiveWhilePROpen(t *testing.T) {
 	m.saveRun(ctx, run)
 	if m.PilotRunActive(ctx, 7) {
 		t.Fatal("a finished run is not")
+	}
+}
+
+// Going back from an image under the same tag lasts: that image does not come
+// again by itself, and a later one does.
+func TestRevertOfADigestLasts(t *testing.T) {
+	w := newWorld()
+	ctx := context.Background()
+	runs := func(digest string) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		w.targets["1:web"].Digests = []string{"docker.io/acme/web@" + digest}
+	}
+	w.digests["acme/web:latest"] = "sha256:bbb"
+	w.add(Target{ID: "1:web", Name: "web", Local: true, Image: "acme/web:latest", Digests: []string{"docker.io/acme/web@sha256:aaa"}})
+	m, _ := setup(t, w, func(s *settings.Updates) { s.MinAgeDays = 0 })
+	m.Check(ctx)
+	first := waitRun(t, m, mustRuns(t, m)[0].ID)
+	waitIdle(t, m)
+	runs("sha256:bbb")
+	m.Check(ctx)
+	back, err := m.Revert(ctx, first.ID, Actor{Name: "sam", Kind: "user"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitRun(t, m, back.ID)
+	waitIdle(t, m)
+	runs("sha256:aaa")
+	m.Check(ctx)
+	waitIdle(t, m)
+	if it := m.cached("1:web"); it.State != StSkipped || len(mustRuns(t, m)) != 2 {
+		t.Fatalf("the image left behind came again: %s, %d runs", it.State, len(mustRuns(t, m)))
+	}
+	if it, err := m.Skip(ctx, "1:web", "", "sam"); err != nil || it.State != StScheduled {
+		t.Fatalf("offering it again: %s %v", it.State, err)
+	}
+	if _, err := m.Skip(ctx, "1:web", "latest@sha256:bbb", "sam"); err != nil {
+		t.Fatal(err)
+	}
+	w.mu.Lock()
+	w.digests["acme/web:latest"] = "sha256:ccc"
+	w.mu.Unlock()
+	m.Check(ctx)
+	waitIdle(t, m)
+	if rs := mustRuns(t, m); len(rs) != 3 || rs[0].To.Digest != "sha256:ccc" {
+		t.Fatalf("a later image must come: %d runs", len(rs))
+	}
+}
+
+// The app is back; only the failed container could not be deleted.
+func TestInPlaceRollbackThatLeavesTheFailedContainer(t *testing.T) {
+	w := newWorld()
+	w.digests["acme/web:latest"] = "sha256:new"
+	w.add(Target{ID: "1:web", Name: "web", Local: true, Image: "acme/web:latest", Digests: []string{"docker.io/acme/web@sha256:old"}})
+	for range 400 {
+		w.breakLogs = append(w.breakLogs, LogLine{Line: "FATAL: could not open database"})
+	}
+	w.rollbackErr = errors.New("rolled back, but the failed container could not be removed: Docker answered 500: busy")
+	m, _ := setup(t, w, func(s *settings.Updates) { s.MinAgeDays = 0 })
+	m.Check(context.Background())
+	run := waitRun(t, m, mustRuns(t, m)[0].ID)
+	if run.State != RReverted || !strings.Contains(*run.Diagnosis, "web-farranest-failed-") {
+		t.Fatalf("%+v", run)
 	}
 }
 
