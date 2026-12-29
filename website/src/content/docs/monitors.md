@@ -40,7 +40,7 @@ Some monitors come from what an agent, Docker or Proxmox reports. Farranest crea
 
 If the router is off or the server loses its network, many monitors fail at once. Farranest then sends one notice, "Farranest has lost its network", and does not count those failures. To tell, it pings the router:
 
-- **With [the agent](../install-with-agent/) on the server that runs Farranest**, the agent says which router that server uses. There is nothing to set up, as long as the router answers pings.
+- **With [the agent](../add-machines/) on the server that runs Farranest**, the agent says which router that server uses. There is nothing to set up, as long as the router answers pings.
 - **Without that agent**, Farranest in Docker sees only Docker's own gateway, which answers even with the router off. Set a target yourself.
 
 To set a target, write an address that always answers while the network works, such as your router's DNS (`192.0.2.1:53`), in *Settings → Alerts → Own-network check target*. Do it too if your router ignores pings. The target replaces the ping: when Farranest cannot connect to it, it takes the problem as its own.
