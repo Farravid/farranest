@@ -15,7 +15,8 @@ let checked = 0;
 
 const read = (f) => readFileSync(f, 'utf8');
 const all = (text, re) => [...text.matchAll(re)].map((m) => m.slice(1).find((g) => g !== undefined));
-const unescapeHtml = (s) => s.replace(/&#38;|&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"');
+const ENTITIES = { '&#38;': '&', '&amp;': '&', '&#39;': "'", '&quot;': '"' };
+const unescapeHtml = (s) => s.replace(/&(?:#38|amp|#39|quot);/g, (e) => ENTITIES[e]);
 const fail = (link, source) => bad.set(link, (bad.get(link) ?? new Set()).add(source));
 const isFile = (f) => existsSync(f) && statSync(f).isFile();
 
@@ -29,8 +30,8 @@ function markdownIds(f) {
   const text = prose(read(f));
   const seen = new Map();
   const ids = all(text, /^ {0,3}#{1,6}[ \t]+(.+?)[ \t]*#*$/gm).map((h) => {
-    const slug = h.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]+>/g, '').trim().toLowerCase()
-      .replace(/[^\p{L}\p{N}\p{M}_\- ]/gu, '').replaceAll(' ', '-');
+    const slug = h.replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').toLowerCase()
+      .replace(/<[^>]+>|[^\p{L}\p{N}\p{M}_\- ]/gu, '').replaceAll(' ', '-');
     const n = seen.get(slug) ?? 0;
     seen.set(slug, n + 1);
     return n ? `${slug}-${n}` : slug;
