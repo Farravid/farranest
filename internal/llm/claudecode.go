@@ -382,7 +382,7 @@ func transcript(msgs []Msg) string {
 				}
 				body += fmt.Sprintf("\nYou called %s with %s (call %s).", c.Name, args, c.ID)
 			}
-			part("tu respuesta", body)
+			part("your answer", body)
 		case "tool":
 			part(fmt.Sprintf("result of %s (call %s)", m.Name, m.CallID), m.Text)
 		}

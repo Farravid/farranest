@@ -44,7 +44,7 @@ func NewGitHub(baseURL, token string, hc *http.Client) Forge {
 
 func (g *github) api(ctx context.Context, method, p, accept string, body, out any) error {
 	if g.base == "" {
-		return errors.New("the GitHub API address is missing in Settings → Updates")
+		return errors.New("the GitHub API address is missing in Settings → Update policy")
 	}
 	var rd io.Reader
 	if body != nil {

@@ -28,7 +28,7 @@ func NewGitea(baseURL, token string, hc *http.Client) Forge {
 
 func (g *gitea) api(ctx context.Context, method, p string, body, out any) error {
 	if g.base == "" {
-		return errors.New("the git server address is missing in Settings → Updates")
+		return errors.New("the git server address is missing in Settings → Update policy")
 	}
 	var rd io.Reader
 	if body != nil {

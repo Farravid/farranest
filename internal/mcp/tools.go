@@ -209,7 +209,7 @@ var baseTools = []tool{
 		Description: "Lists the monitors with their status (up, degraded, down, maintenance, paused, unknown, retired: its container no longer exists and it does not alert), since when, and the last check message. checkFrom is the id of the machine whose agent makes the check (absent: Farranest itself). One with configKey is changed in the configuration file, not here.",
 		Params: []param{pName(), pState("Default: active and paused, without the archived.", "active", "paused", "archived", "any"),
 			{Name: "all", Type: "boolean", Desc: "Also include the internal machine and threshold monitors."}},
-		Untrusted: []string{"$[*].lastMessage"},
+		Untrusted: []string{"$[*].name", "$[*].lastMessage"},
 		Empty:     func(w *world, a args) string { return w.nothing(a.str("query")) },
 		More: func(w *world, a args) string {
 			if s := a.str("state"); s == "archived" || s == "any" {
@@ -230,7 +230,7 @@ var baseTools = []tool{
 	{Name: "get_monitor", Title: "A monitor", Scopes: read, Class: Look, Idempotent: true,
 		Description: "Detail of a monitor: configuration, status, last message, 24 h and 30 day availability, what it depends on, the machine it is checked from (checkFrom). One with configKey is changed in the configuration file, not here.",
 		Params:      []param{pMonitor("Monitor id.")},
-		Untrusted:   []string{"$.lastMessage"},
+		Untrusted:   []string{"$.name", "$.lastMessage"},
 		Build:       func(a args) call { return call{Method: "GET", Path: "/api/v1/monitors/" + id(a, "monitorId")} }},
 	{Name: "uptime_summary", Title: "Uptime summary", Scopes: read, Class: Look, Idempotent: true,
 		Description: "How many monitors are in each status, average 24 h availability and open incidents. To know whether anything is wrong; list_incidents says what.",
@@ -672,16 +672,7 @@ var baseTools = []tool{
 		Params: []param{{Name: "filter", Type: "string", Desc: "Which devices.", Enum: []string{"all", "unknown", "new", "online", "random"}},
 			{Name: "query", Type: "string", Desc: "Text to search in MAC, IP, name, vendor or group."}},
 		Untrusted: []string{"$[*].hostname", "$[*].names", "$[*].vendor"},
-		Build: func(a args) call {
-			q := url.Values{}
-			if f := a.str("filter"); f != "" {
-				q.Set("filter", f)
-			}
-			if t := a.str("query"); t != "" {
-				q.Set("q", t)
-			}
-			return call{Method: "GET", Path: withQuery("/api/v1/devices", q)}
-		}},
+		Build:     getWith(staticPath("/api/v1/devices"), "filter")},
 	{Name: "get_device", Title: "A network device", Scopes: read, Class: Look, Idempotent: true,
 		Description: "A device with its IP history, the names it announces (mDNS, NetBIOS, reverse DNS) and when it was first and last seen.",
 		Params:      []param{pMAC()},
@@ -704,13 +695,7 @@ var baseTools = []tool{
 		Params:      []param{{Name: "status", Type: "string", Desc: "Filter by status.", Enum: []string{"pending", "approved", "rejected", "expired", "failed"}}},
 		// Built from what the key asked for (names it chose) and the action's output.
 		Untrusted: []string{"$[*].summary", "$[*].detail", "$[*].result"},
-		Build: func(a args) call {
-			q := url.Values{}
-			if s := a.str("status"); s != "" {
-				q.Set("status", s)
-			}
-			return call{Method: "GET", Path: withQuery("/api/v1/approvals", q)}
-		}},
+		Build:     getWith(staticPath("/api/v1/approvals"), "status")},
 	{Name: "get_approval", Title: "An approval", Scopes: read, Class: Look, Idempotent: true,
 		Description: "Status of an approval and, if it was carried out, its result.",
 		Params:      []param{{Name: "approvalId", Type: "integer", Desc: "Approval id.", Required: true, Min: 1}},
@@ -722,15 +707,7 @@ var baseTools = []tool{
 			{Name: "zone", Type: "string", Desc: "Only this zone (id from zones[])."},
 			{Name: "query", Type: "string", Desc: "Only nodes whose id, name or subtitle contain this text."}},
 		Untrusted: []string{"$.nodes[*].label", "$.nodes[*].sublabel", "$.nodes[*].statusText", "$.nodes[*].props", "$.edges[*].label", "$.edges[*].why", "$.zones[*].name", "$.zones[*].description"},
-		Build: func(a args) call {
-			q := url.Values{}
-			for k, p := range map[string]string{"layer": "layer", "zone": "zone", "query": "q"} {
-				if v := a.str(k); v != "" {
-					q.Set(p, v)
-				}
-			}
-			return call{Method: "GET", Path: withQuery("/api/v1/homelab", q)}
-		}},
+		Build:     getWith(staticPath("/api/v1/homelab"), "layer", "zone")},
 	{Name: "get_homelab_node", Title: "A map node", Scopes: read, Class: Look, Idempotent: true,
 		Description: "A node of the homelab map with its relations, its neighbours, the blast radius (what stops working if it goes down, following facts only) and its recent changes.",
 		Params:      []param{{Name: "nodeId", Type: "string", Required: true, Desc: "Node id, e.g. \"ctr:1:immich-postgres\", \"machine:1\", \"route:photos.home.arpa\" (from get_homelab_map)."}},
@@ -742,13 +719,7 @@ var baseTools = []tool{
 		Description: "What changed on the homelab map (new or vanished containers, devices, routes or machines, status changes), most recent first.",
 		Params:      []param{{Name: "since", Type: "string", Desc: "Since when: 24h (default), 7d or an RFC 3339 date."}},
 		Untrusted:   []string{"$[*].label", "$[*].summary"},
-		Build: func(a args) call {
-			q := url.Values{}
-			if v := a.str("since"); v != "" {
-				q.Set("since", v)
-			}
-			return call{Method: "GET", Path: withQuery("/api/v1/homelab/changes", q)}
-		}},
+		Build:       getWith(staticPath("/api/v1/homelab/changes"), "since")},
 	{Name: "get_pilot", Title: "Autopilot", Scopes: read, Class: Look, Idempotent: true,
 		Description: "Status of Farranest's autopilot: whether it is paused, the cap on actions per hour and how many it has used, the policy of each kind of action (auto, ask or never), whether it uses AI, the daily and weekly summaries, and how many actions it took today and this week, how many wait for approval and how many failed. Read-only: a person changes the autopilot's settings in the web.",
 		Build: func(a args) call {
@@ -779,13 +750,7 @@ var baseTools = []tool{
 		Params: []param{{Name: "state", Type: "string", Desc: "Only those in this status.",
 			Enum: []string{"up_to_date", "available", "skipped", "waiting_age", "awaiting_approval", "scheduled", "in_progress", "failed", "pinned", "rate_limited", "error", "disabled"}}},
 		Untrusted: []string{"$[*].assessment", "$[*].beyond.assessment", "$[*].error"},
-		Build: func(a args) call {
-			q := url.Values{}
-			if s := a.str("state"); s != "" {
-				q.Set("state", s)
-			}
-			return call{Method: "GET", Path: withQuery("/api/v1/updates", q)}
-		}},
+		Build:     getWith(staticPath("/api/v1/updates"), "state")},
 	{Name: "get_update", Title: "An update", Scopes: read, Class: Look, Idempotent: true,
 		Description: "A container with its strategy (and why), the new version, the newest version outside its rule (beyond), the mandatory stop that goes before the newest version (stop), whether it changes the major version of a database (database), the risk assessment (breaking changes, migrations, new variables), where its compose comes from (git repo or the host) and its update history.",
 		Params:      []param{pContainer()},

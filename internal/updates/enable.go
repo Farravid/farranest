@@ -20,7 +20,7 @@ func (m *Manager) askToEnable(ctx context.Context) {
 	review.Ignore(ctx, m.DB, "updates", "enable-asked")
 	m.Review.NeedsApproval(ctx, "updates", "enable", "Check for updates?",
 		"Farranest can query image registries (Docker Hub, ghcr.io…) to tell you about new versions of your containers. "+
-			"It is the only outbound connection it makes for this, and it applies nothing risky without asking you. You can change it in Settings → Updates.",
+			"It is the only outbound connection it makes for this, and it applies nothing risky without asking you. You can change it in Settings → Update policy.",
 		review.NewAction("updates.enable", map[string]bool{"enabled": true}))
 }
 

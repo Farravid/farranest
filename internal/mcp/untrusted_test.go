@@ -86,3 +86,13 @@ func TestListServicesLoginUntrusted(t *testing.T) {
 		}
 	}
 }
+
+// A monitor's name can come from a container or a discovered route.
+func TestMonitorNamesAreUntrusted(t *testing.T) {
+	for tool, path := range map[string]string{"list_monitors": "$[*].name", "get_monitor": "$.name",
+		"create_monitor": "$.name", "edit_monitor": "$.name", "set_monitor_state": "$.name"} {
+		if !slices.Contains(find(tool).Untrusted, path) {
+			t.Errorf("%s does not mark %s", tool, path)
+		}
+	}
+}
