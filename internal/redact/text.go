@@ -87,14 +87,16 @@ var (
 				return atSpace, false
 			}
 			p := shellAt(s, m[1])
-			if w, ok := p.word(); ok && s[w.from] == '"' && strings.Contains(s[w.from:w.to], "$") {
+			// Anywhere else, as in SQL, the $ is part of the password.
+			if w, ok := p.word(); ok && s[w.from] == '"' && strings.Contains(s[w.from:w.to], "$") && adminBefore.MatchString(s[max(0, m[0]-near):m[0]]) {
 				_, ok = literal(s, w) // password "$NEW", in a command
 				return atSpace, ok
 			}
 			return atSpace, true
 		},
 	}
-	goMySQL = regexp.MustCompile(`([A-Za-z0-9_.-]+:)\S+@((?:tcp[46]?|unix)\()`)
+	adminBefore = regexp.MustCompile(`\b(?:(?:mysqladmin|mariadb-admin)\b[^\n;|&]*|reset-admin-)$`)
+	goMySQL     = regexp.MustCompile(`([A-Za-z0-9_.-]+:)\S+@((?:tcp[46]?|unix)\()`)
 
 	// Authorization and Cookie take the rest of the line, or of the text in
 	// quotes they are in; also as nginx, Apache or Caddy set them.
@@ -272,7 +274,7 @@ func Text(s string) string {
 	if has("passwd") {
 		s = hideStdin(s)
 	}
-	if has("passw", "useradd", "usermod", "pihole", "sudo", "cryptsetup", "-stdin") {
+	if has("passw", "useradd", "usermod", "pihole", "sudo", "cryptsetup", "-stdin", " login") {
 		s = hidePasswords(s)
 	}
 	return s

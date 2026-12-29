@@ -18,6 +18,8 @@ type span struct{ from, to int }
 type shell struct {
 	s string
 	i int
+	// prose: «`useradd -p` or `openssl passwd`» names two commands.
+	prose bool
 }
 
 // near is how far from its program a password is looked for, and maxWords in
@@ -29,26 +31,28 @@ const (
 
 func shellAt(s string, i int) shell { return shell{s: s[:min(len(s), i+near)], i: i} }
 
+// oneLine joins the lines of a command that end in \, each byte in its place.
+func oneLine(s string) string { return strings.ReplaceAll(s, "\\\n", "  ") }
+
 const ends = "|;&\n()<>"
+
+var nextCode = regexp.MustCompile("^`(?:,|,? (?:or|and)) `")
 
 // word is the next word of the command; false at its end, with i on what ends it.
 func (p *shell) word() (span, bool) {
 	s := p.s
-	for p.i < len(s) && (s[p.i] == ' ' || s[p.i] == '\t' || strings.HasPrefix(s[p.i:], "\\\n")) {
-		if s[p.i] == '\\' {
-			p.i++
-		}
+	for p.i < len(s) && (s[p.i] == ' ' || s[p.i] == '\t') {
 		p.i++
 	}
 	from := p.i
 	for p.i < len(s) {
 		switch c := s[p.i]; {
 		case c == ' ' || c == '\t' || strings.IndexByte(ends, c) >= 0:
+			if (c == '<' || c == '>') && strings.Trim(s[from:p.i], "0123456789") == "" {
+				return span{from, p.i}, false // the 2 of 2>/dev/null
+			}
 			return span{from, p.i}, p.i > from
 		case c == '\\':
-			if strings.HasPrefix(s[p.i:], "\\\n") {
-				return span{from, p.i}, p.i > from
-			}
 			p.i = min(p.i+2, len(s))
 		case c == '"' || c == '\'':
 			n := closing(s[p.i+1:], c)
@@ -59,10 +63,14 @@ func (p *shell) word() (span, bool) {
 			}
 			p.i = after + n + 1
 		case strings.HasPrefix(s[p.i:], "$("):
-			p.i += substitution(s[p.i:])
+			n := substitution(s[p.i:])
+			if n < 0 {
+				return span{from, p.i}, p.i > from
+			}
+			p.i += n
 		case c == '`':
 			n := closing(s[p.i+1:], c)
-			if n < 0 {
+			if n < 0 || p.prose && nextCode.MatchString(s[p.i:]) {
 				return span{from, p.i}, p.i > from
 			}
 			p.i += n + 2
@@ -95,13 +103,18 @@ func closing(s string, quote byte) int {
 		case s[i] == '\\' && quote != '\'':
 			i++
 		case quote == '"' && strings.HasPrefix(s[i:], "$("):
-			i += substitution(s[i:]) - 1
+			n := substitution(s[i:])
+			if n < 0 {
+				return -1
+			}
+			i += n - 1
 		}
 	}
 	return -1
 }
 
-// substitution is the length of the $(…) s starts with.
+// substitution is the length of the $(…) s starts with; -1 if nothing closes it
+// on its line.
 func substitution(s string) int {
 	depth := 0
 	for i := 1; i < len(s) && s[i] != '\n'; i++ {
@@ -120,7 +133,7 @@ func substitution(s string) int {
 			}
 		}
 	}
-	return 2
+	return -1
 }
 
 const (
@@ -138,6 +151,9 @@ var (
 	answers = regexp.MustCompile(`^(?i:y|yes|n|no|[!*x]{1,2})(?:\\n)?$`)
 	unquote = strings.NewReplacer(`\$`, "\x00", `"`, "")
 	noVars  = strings.NewReplacer(`$`, "\x00", "`", "\x00")
+	// $'…' is a text, not a variable, and $A"b" is not the variable Ab.
+	dollarQuote = regexp.MustCompile(`\$(["'])`)
+	stuckQuote  = regexp.MustCompile(`(\w["'])(\w)`)
 )
 
 // literal is the part of a word, or of the variable it takes, that carries
@@ -147,6 +163,7 @@ func literal(s string, w span) (span, bool) {
 	if strings.Contains(raw, Masked) {
 		return w, false
 	}
+	raw = stuckQuote.ReplaceAllString(dollarQuote.ReplaceAllString(raw, "$1"), "$1\x00$2")
 	var text strings.Builder
 	for i := 0; i < len(raw); i++ {
 		if raw[i] == '\'' {
@@ -180,7 +197,9 @@ func literal(s string, w span) (span, bool) {
 			}
 		}
 	}
-	for _, v := range variables.FindAllString(t, -1) {
+	vars := variables.FindAllString(t, -1)
+	slices.Sort(vars)
+	for _, v := range slices.Compact(vars) {
 		set := strings.Trim(v, "${}") + "="
 		start := max(0, w.from-near)
 		for before := s[start:w.from]; ; {
@@ -205,11 +224,12 @@ func literal(s string, w span) (span, bool) {
 }
 
 var (
-	takesArgument = regexp.MustCompile(`(?:^|[^\w.-])(htpasswd|openssl[ \t]+passwd|pihole|useradd|usermod|mysqladmin|mariadb-admin|reset-admin-password)\b`)
+	takesArgument = regexp.MustCompile(`(?:^|[^\w.-])(htpasswd|openssl[ \t]+passwd|pihole|useradd|usermod|mysqladmin|mariadb-admin|reset-admin-password|mkpasswd|(?:docker|podman|nerdctl|buildah|skopeo)[ \t]+login)\b`)
 	shortPassword = regexp.MustCompile(`^-[aDlLmMNorU]*p`)
 	// valued are the flags of those programs whose value is the next word.
 	valued = map[string][]string{
 		"htpasswd":             {"-C", "-r"},
+		"mkpasswd":             {"-m", "-S", "-R", "-P"},
 		"openssl":              {"-salt", "-in", "-rand", "-writerand", "-provider", "-provider-path", "-propquery"},
 		"reset-admin-password": {"--homepath", "--config", "--configOverrides", "--pluginsDir", "--user-id"},
 	}
@@ -218,12 +238,14 @@ var (
 // argPasswords are the passwords among the arguments of a program. In prose
 // («openssl passwd failed») only what reads as a command counts.
 func argPasswords(s string, prose bool) (out []span) {
+	s = oneLine(s)
 	for _, m := range takesArgument.FindAllStringSubmatchIndex(s, -1) {
 		if m[3] == len(s) || s[m[3]] != ' ' && s[m[3]] != '\t' {
 			continue
 		}
 		prog, _, _ := strings.Cut(strings.ReplaceAll(s[m[2]:m[3]], "\t", " "), " ")
 		p := shellAt(s, m[3])
+		p.prose = prose
 		ws := p.words()
 		var flags, args, found []span
 		for i := 0; i < len(ws); i++ {
@@ -236,7 +258,7 @@ func argPasswords(s string, prose bool) (out []span) {
 			switch {
 			case slices.Contains(valued[prog], w):
 				i++
-			case prog == "useradd" || prog == "usermod":
+			case prog == "useradd" || prog == "usermod" || strings.HasSuffix(s[m[2]:m[3]], "login"):
 				if n := len(shortPassword.FindString(w)); n == len(w) && i+1 < len(ws) {
 					i++
 					found = append(found, ws[i])
@@ -260,7 +282,7 @@ func argPasswords(s string, prose bool) (out []span) {
 			if has("b") && len(args) > at && (!prose || len(args) == at+1) {
 				found = args[at:]
 			}
-		case "openssl":
+		case "openssl", "mkpasswd":
 			if !prose || len(flags) > 0 {
 				found = args
 			}
@@ -307,8 +329,10 @@ var (
 	prints      = regexp.MustCompile(`(?:^|[^\w./-]|/bin/)(?:echo|printf|yes)[ \t]`)
 	stdinFlag   = regexp.MustCompile(`^--pass[a-z-]*-stdin$`)
 	opensVolume = regexp.MustCompile(`^(?:open|create|resize|reencrypt|luks\w+|\w+Open)$`)
-	sudoValued  = regexp.MustCompile(`^-[A-Za-z]*[CDghpRrtTuU]$`)
-	hereDoc     = regexp.MustCompile(`<<-?[ \t]*(["']?)(\w+)["']?[^\n]*\n`)
+	sudoValued  = regexp.MustCompile(`^(?:-[A-Za-z]*[CDghpRrtTuU]|--(?:chdir|chroot|close-from|group|host|other-user|prompt|role|type|user))$`)
+	hereDoc     = regexp.MustCompile(`<<-?[ \t]*(["'\\]?)(\w+)["']?[^\n]*\n`)
+	fedText     = regexp.MustCompile(`<<<|<[ \t]+<\([ \t]*(?:echo|printf)[ \t]+(?:-[neE]+[ \t]+)*`)
+	redirects   = strings.NewReplacer(">&", "> ", "<&", "< ", "&>", " >", ">|", "> ")
 	onlyFinds   = regexp.MustCompile(`^` + looker)
 )
 
@@ -328,6 +352,11 @@ func readsPassword(s string, ws []span) bool {
 		})
 	}
 	for i, a := range arg {
+		if raw := s[ws[i].from:ws[i].to]; a != raw && strings.Contains(a, " ") { // sh -c '…', ssh nas '…'
+			if some, _ := readers(a); some {
+				return true
+			}
+		}
 		rest := arg[i+1:]
 		switch a[strings.LastIndexByte(a, '/')+1:] {
 		case "sudo":
@@ -365,8 +394,9 @@ func readsPassword(s string, ws []span) bool {
 }
 
 // fedPasswords are the texts that echo or printf write to a program that takes
-// a password from its input, and the ones it gets with <<<.
+// a password from its input, and the ones it gets with <<< or < <(echo …).
 func fedPasswords(s string) (out []span) {
+	s = oneLine(s)
 	add := func(ws []span) {
 		for _, w := range ws {
 			if x, ok := literal(s, w); ok {
@@ -384,20 +414,36 @@ func fedPasswords(s string) (out []span) {
 			add(ws)
 		}
 	}
-	for i := 0; ; {
-		n := strings.Index(s[i:], "<<<")
-		if n < 0 {
-			return out
-		}
-		i += n + 3
-		start := max(0, i-near)
-		p := shellAt(s, start+strings.LastIndexAny(s[start:i-3], "|;&\n(")+1)
-		if readsPassword(s, p.words()) {
-			p = shellAt(s, i)
-			if w, ok := p.word(); ok {
-				add([]span{w})
+	for _, m := range fedText.FindAllStringIndex(s, -1) {
+		line := s[max(0, m[0]-near):m[0]]
+		if _, last := readers(line[strings.LastIndexByte(line, '\n')+1:]); last {
+			p := shellAt(s, m[1])
+			ws := p.words()
+			if s[m[1]-1] == '<' {
+				ws = ws[:min(1, len(ws))]
 			}
+			add(ws)
 		}
+	}
+	return out
+}
+
+// readers tells whether some command of a line reads a password, and whether
+// the last one does.
+func readers(line string) (some, last bool) {
+	line = redirects.Replace(line)
+	var ws []span
+	for p := (shell{s: line}); ; p.i++ {
+		ws = append(ws, p.words()...)
+		if p.i < len(line) && strings.IndexByte("|;&\n", line[p.i]) < 0 {
+			continue // a redirection or a group
+		}
+		last = readsPassword(line, ws)
+		some = some || last
+		if p.i >= len(line) {
+			return some, last
+		}
+		ws = nil
 	}
 }
 
@@ -457,6 +503,7 @@ func (p *shell) reachesReader() bool {
 // anyLiteral tells whether a text that goes to a program carries something of
 // its own, and not only variables.
 func anyLiteral(s string) bool {
+	s = oneLine(s)
 	p := shell{s: s}
 	for p.i < len(s) {
 		for _, w := range p.words() {
@@ -475,13 +522,9 @@ func anyLiteral(s string) bool {
 // docPassword tells whether a program that takes a password from its input
 // gets it from a text written right after it (<<EOF).
 func docPassword(s string) bool {
+	s = oneLine(s)
 	for _, m := range hereDoc.FindAllStringSubmatchIndex(s, -1) {
-		line := s[strings.LastIndexByte(s[:m[0]], '\n')+1 : m[1]]
-		reads := false
-		for p := (shell{s: line}); p.i < len(line); p.i++ {
-			reads = reads || readsPassword(line, p.words())
-		}
-		if !reads {
+		if some, _ := readers(s[strings.LastIndexByte(s[:m[0]], '\n')+1 : m[1]]); !some {
 			continue
 		}
 		body, _, _ := strings.Cut(s[m[1]:], "\n"+s[m[4]:m[5]])

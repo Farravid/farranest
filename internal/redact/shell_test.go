@@ -3,6 +3,7 @@ package redact
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // carriesPassword are commands with the password PW in plain sight, as an
@@ -50,6 +51,36 @@ var carriesPassword = []string{
 	`NEW=PW; echo "$NEW" | sudo -S id`,
 	`NEW='PW'; htpasswd -b /etc/nginx/.htpasswd sam "$NEW"`,
 	`echo "$(echo PW)" | sudo -S id`,
+	// In $'…' the shell replaces nothing, and $A ends where a quote starts.
+	`htpasswd -b /etc/x sam $'PW'`,
+	`htpasswd -b /etc/x sam $"PW"`,
+	`htpasswd -b /etc/x sam $A"PW"`,
+	`htpasswd -b /etc/x sam $A'PW'`,
+	`openssl passwd -6 $'PW'`,
+	`pihole setpassword $'PW'`,
+	`mysqladmin -u root -h db password $'PW'`,
+	`echo $'PW' | sudo -S id`,
+	`P=$'PW'; echo $P | sudo -S id`,
+	`echo $'PW' | passwd --stdin sam`,
+	`passwd --stdin sam <<< $'PW'`,
+	`docker login -u sam --password-stdin <<< $'PW'`,
+	"docker login \\\n -u sam \\\n --password-stdin \\\n <<< PW",
+	"docker login --password-stdin 2>&1 <<< PW",
+	"docker login --password-stdin &>/dev/null <<< PW",
+	"docker login 'ghcr.io|x' --password-stdin <<< PW",
+	"docker login $(echo x) --password-stdin <<< PW",
+	"docker login -u sam -p PW",
+	"docker \\\n login -u sam \\\n -p PW",
+	"docker login -u sam -pPW ghcr.io",
+	"podman login -p 'PW' -u sam x",
+	`usermod -p "$(mkpasswd -m sha-512 PW)" sam`,
+	"echo PW | sudo --user root -S id",
+	"echo PW | sh -c 'sudo -S id'",
+	"echo PW | ssh nas 'sudo -S id'",
+	`echo PW | bash -c "cd /tmp && sudo -S id"`,
+	`sudo -S sh -c "id; ls" <<< PW`,
+	"docker login --password-stdin < <(echo PW)",
+	"sudo -S id < <(printf %s PW)",
 }
 
 func TestHidesAPasswordInACommand(t *testing.T) {
@@ -72,6 +103,10 @@ func TestHidesAPasswordInACommand(t *testing.T) {
 		"docker login --password-stdin <<EOF\nPW\nEOF",
 		"cat <<EOF | sudo -S id\nPW\nEOF",
 		"docker login --password-stdin <<'EOF'\n$PW\nEOF",
+		"docker login --password-stdin <<\\EOF\n$PW\nEOF",
+		"useradd -p` or `PW sam", // Text takes it for prose
+		"sudo \\\n -S id <<EOF\nPW\nEOF",
+		"sh -c 'sudo -S id' <<EOF\nPW\nEOF",
 		"echo 'sam:$PW' | chpasswd",
 		"echo '$PW' | passwd --stdin sam",
 		`printf 'sam:$PW\n' | chpasswd`,
@@ -165,6 +200,16 @@ func TestKeepsCommandsWithoutAPassword(t *testing.T) {
 		"cat > /etc/cron.d/x <<EOF\n0 3 * * * root /usr/local/bin/backup\nEOF",
 		"sed -i 's/^Port .*/Port 2222/' /etc/ssh/sshd_config && systemctl reload ssh",
 		`printf '%s\n' "it's done" | wall`,
+		`echo "$P" 2>/dev/null | sudo -S id`,
+		`printf %s "$P" 2>/dev/null | cryptsetup open /dev/sdb1 x`,
+		`htpasswd -b /etc/x sam "$P" 2>&1 | tail -1`,
+		`docker exec pihole pihole setpassword "$P" 2>&1`,
+		"openssl passwd -6 -in /root/p 2>/dev/null",
+		`docker login -u sam -p "$P"`,
+		"docker login ghcr.io",
+		`docker login --password-stdin < <(echo -n "$P")`,
+		"docker run -p 80:80 --name login web login",
+		"mkpasswd -m sha-512 -s < /root/p",
 		"passwd -l sam",
 		"getent passwd sam",
 	} {
@@ -201,9 +246,41 @@ func TestTextHidesAnArgumentInALog(t *testing.T) {
 		"new user: name=sam, UID=1001, GID=1001, home=/home/sam, shell=/bin/sh, from=useradd ",
 		"see htpasswd -b in the manual",
 		"mysqladmin password change required",
+		"as in `htpasswd -b`, `useradd -p` or `openssl passwd`, or sent with `echo` or `printf` to `sudo -S`",
+		"use `useradd -p`, `usermod -p`, and `openssl passwd`",
 	} {
 		if got := Text(s); got != s {
 			t.Errorf("Text(%q) = %q", s, got)
+		}
+	}
+}
+
+// Outside a command, a $ in double quotes is part of the password.
+func TestHidesASQLPasswordWithADollar(t *testing.T) {
+	for _, s := range []string{
+		`ALTER USER sam IDENTIFIED BY "$PW";`,
+		`mysql -e 'ALTER USER sam IDENTIFIED BY "$PW"'`,
+		`ALTER ROLE sam WITH PASSWORD "$PW"`,
+		`machine nas.home.arpa login sam password "$PW"`,
+	} {
+		s = strings.ReplaceAll(s, "PW", "hunter"+"22")
+		leaks(t, s, Text(s))
+	}
+}
+
+// Text written to be slow to read: what does not close, and the same variable
+// many times.
+func TestHostileTextIsCheap(t *testing.T) {
+	for name, s := range map[string]string{
+		"open":      strings.Repeat("echo $(", 18_000),
+		"variables": strings.Repeat(strings.Repeat("A=x ", 240)+strings.Repeat("echo ", 48)+strings.Repeat("$A", 500)+" | sudo -S id\n", 56),
+	} {
+		start := time.Now()
+		Text("sudo " + s)
+		if d := time.Since(start); d > 2*time.Second {
+			t.Errorf("%s: %d KB took %s", name, len(s)>>10, d)
+		} else {
+			t.Log(name, d)
 		}
 	}
 }
