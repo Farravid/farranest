@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"testing"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -37,7 +38,13 @@ func Open(dir string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(4)
+	conns := 4
+	if testing.Testing() {
+		// A query made while rows or a transaction are open needs a second
+		// connection: a few at once would stop the hub. Here one is enough to hang.
+		conns = 1
+	}
+	db.SetMaxOpenConns(conns)
 	if err := db.Ping(); err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}

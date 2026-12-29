@@ -36,7 +36,6 @@ type Service struct {
 	facts   *Graph // last facts-only build
 	graph   *Graph // facts at the current version
 	version int64
-	dirty   chan struct{}
 }
 
 func (s *Service) now() time.Time {
@@ -61,7 +60,6 @@ var triggers = map[string]bool{"machine": true, "container": true, "unit": true,
 
 // Start loads the last map and keeps it current.
 func (s *Service) Start(ctx context.Context) {
-	s.dirty = make(chan struct{}, 1)
 	s.load(ctx)
 	s.Rebuild(ctx)
 	go s.loop(ctx)
@@ -99,28 +97,12 @@ func (s *Service) loop(ctx context.Context) {
 				pending = true
 				debounce.Reset(2 * time.Second)
 			}
-		case <-s.dirty:
-			if !pending {
-				pending = true
-				debounce.Reset(100 * time.Millisecond)
-			}
 		case <-debounce.C:
 			pending = false
 			s.Rebuild(ctx)
 		case <-tick.C:
 			s.Rebuild(ctx)
 		}
-	}
-}
-
-// Kick asks for a rebuild soon.
-func (s *Service) Kick() {
-	if s.dirty == nil {
-		return
-	}
-	select {
-	case s.dirty <- struct{}{}:
-	default:
 	}
 }
 

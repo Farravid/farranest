@@ -22,8 +22,7 @@ import (
 
 var t0 = time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
 
-func sp(s string) *string { return &s }
-func ip(i int64) *int64   { return &i }
+func ip(i int64) *int64 { return &i }
 
 func fixture() Facts {
 	atlas := fleet.Machine{ID: 1, Name: "atlas", Hostname: "atlas.home.arpa", OS: "linux", Status: "up", Local: true, Gateway: "192.168.1.1",
@@ -315,15 +314,6 @@ func TestChanges(t *testing.T) {
 	if c, _ := s2.Changes(ctx, t0.Add(-time.Hour), 0, "ctr:1:speedtest"); len(c) == 0 {
 		t.Fatal("node changes not found")
 	}
-}
-
-func hasSourceE(e Edge, kind string) bool {
-	for _, s := range e.Sources {
-		if s.Kind == kind {
-			return true
-		}
-	}
-	return false
 }
 
 // The dependencies of a monitor marked as hands off are left as they are.

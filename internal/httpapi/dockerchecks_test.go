@@ -130,7 +130,7 @@ func TestDockerChecksOnLocalhostCorrected(t *testing.T) {
 	} {
 		ctr, port, _ := strings.Cut(d.ctr, ":")
 		if _, err := db.ExecContext(ctx, `INSERT INTO discovered(name,url,grp,icon,source,source_ref,image,ports,first_seen,last_seen,check_url,protected,unit,container)
-			VALUES(?,?,'','','docker',?,'','[]',1,1,'',0,'',?)`, d.name, "http://localhost:"+port, d.ref, ctr); err != nil {
+			VALUES(?,?,'','','docker',?,'','[]',1,unixepoch()*1000,'',0,'',?)`, d.name, "http://localhost:"+port, d.ref, ctr); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -191,7 +191,7 @@ func TestDockerCheckOnLocalhostWithATCPLabel(t *testing.T) {
 	c := dockerServer(t)
 	ctx := context.Background()
 	if _, err := c.srv.Store.DB.ExecContext(ctx, `INSERT INTO discovered(name,url,grp,icon,source,source_ref,image,ports,first_seen,last_seen,check_url,protected,unit,container)
-		VALUES('Cache','http://localhost:6380','','','docker','data/cache','','[]',1,1,'',0,'','cache')`); err != nil {
+		VALUES('Cache','http://localhost:6380','','','docker','data/cache','','[]',1,unixepoch()*1000,'',0,'','cache')`); err != nil {
 		t.Fatal(err)
 	}
 	c.srv.AutoIncorporate(ctx)
