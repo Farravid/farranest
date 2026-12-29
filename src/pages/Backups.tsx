@@ -181,35 +181,15 @@ function JobRow({ j }: { j: Job }) {
   )
 }
 
-export function JobList({ jobs, byMachine = true }: { jobs: Job[]; byMachine?: boolean }) {
-  const { t } = useI18n()
-  const groups = useMemo(() => {
-    const g = new Map<string, Job[]>()
-    for (const j of jobs) g.set(byMachine ? j.machineName : '', [...(g.get(byMachine ? j.machineName : '') ?? []), j])
-    return [...g.entries()]
-  }, [jobs, byMachine])
+export function JobList({ jobs }: { jobs: Job[] }) {
   return (
-    <>
-      {groups.map(([name, js]) => (
-        <section className="panel" key={name} style={{ marginBottom: 'var(--s-4)' }} aria-label={name || undefined}>
-          {name && (
-            <div className="panel__header">
-              <h2 className="panel__title">
-                <Link to={`/infrastructure/machines/${js[0].machineId}`}>{name}</Link>
-              </h2>
-              <span className="faint" style={{ fontSize: 'var(--text-sm)' }}>
-                {t(js.length === 1 ? 'bk.jobsN1' : 'bk.jobsN', { n: js.length })}
-              </span>
-            </div>
-          )}
-          <div className="jlist">
-            {js.map((j) => (
-              <JobRow key={j.id} j={j} />
-            ))}
-          </div>
-        </section>
-      ))}
-    </>
+    <section className="panel" style={{ marginBottom: 'var(--s-4)' }}>
+      <div className="jlist">
+        {jobs.map((j) => (
+          <JobRow key={j.id} j={j} />
+        ))}
+      </div>
+    </section>
   )
 }
 
