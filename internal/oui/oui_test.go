@@ -1,6 +1,9 @@
 package oui
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestLookupRealPrefixes(t *testing.T) {
 	cases := map[string]string{
@@ -67,4 +70,30 @@ func TestMemory(t *testing.T) {
 		t.Errorf("OUI table uses %d bytes", size)
 	}
 	t.Logf("OUI table: %.1f MB", float64(size)/(1<<20))
+}
+
+// A block the IEEE keeps for itself, or whose owner did not want to be listed,
+// names no vendor.
+func TestNoVendorName(t *testing.T) {
+	for _, mac := range []string{"8c:1f:64:ff:70:01", "00:50:c2:ff:f0:01"} {
+		if v, ok := Lookup(mac); ok {
+			t.Errorf("%s: %q", mac, v)
+		}
+	}
+	once.Do(load)
+	private := 0
+	for i, l := range index {
+		for _, e := range l {
+			if string(text[e.start:e.end]) != "Private" {
+				continue
+			}
+			private++
+			if v, ok := Lookup(fmt.Sprintf("%012x", e.prefix<<(48-bitsFor[i]))); ok && v == "Private" {
+				t.Fatalf("%x: %q", e.prefix, v)
+			}
+		}
+	}
+	if private == 0 {
+		t.Error("no private block in the table: this test checks nothing")
+	}
 }

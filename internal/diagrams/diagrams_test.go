@@ -303,6 +303,7 @@ type fakeRenderer struct {
 	mu       sync.Mutex
 	finalize []string
 	refuse   map[string]int // name → how many more times to refuse
+	refuseIR string         // refuse the IRs that hold this
 	types    []string       // the references asked for
 	spend    func()         // what a render takes, on a fake clock
 }
@@ -327,7 +328,7 @@ func (r *fakeRenderer) Finalize(_ context.Context, rq archify.FinalizeRequest) (
 	if r.spend != nil {
 		r.spend()
 	}
-	if r.refuse[rq.Name] > 0 {
+	if r.refuse[rq.Name] > 0 || r.refuseIR != "" && strings.Contains(string(rq.IR), r.refuseIR) {
 		r.refuse[rq.Name]--
 		return archify.FinalizeResult{FailedGate: "validate", Diagnostics: []archify.Diagnostic{{Code: "schema/enum", Message: "bad type"}}}, nil
 	}

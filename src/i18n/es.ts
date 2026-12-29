@@ -2896,6 +2896,8 @@ export const es = {
   'map.failure.refused': 'el motor de diagramas lo siguió rechazando tras dos correcciones',
   'map.failure.model': 'el modelo no respondió cuando se le pidió corregirlo',
   'map.failure.renderer': 'el motor de diagramas no lo ha podido generar',
+  'map.failure.rejected': 'el motor de diagramas lo ha rechazado',
+  'map.failure.noAi': 'solo lo dibuja la IA y su agente no tiene modelo',
   'map.failure.missing': 'Ahora mismo no salen en ningún diagrama: {names}.',
   'map.regenerate': 'Regenerar ahora',
   'map.dlg.title': 'Regenerar el mapa',

@@ -887,11 +887,11 @@ export interface MapMachine {
   problems: { name: string; status: Status; text?: string }[]
 }
 
-/** A diagram the agent could not redraw while the others were kept. */
+/** A diagram that could not be redrawn while the others were kept. */
 export interface MapFailure {
   name: string
   title?: string
-  reason: 'refused' | 'model' | 'renderer'
+  reason: 'refused' | 'model' | 'renderer' | 'rejected' | 'noAi'
   /** It existed before: what is shown is the earlier version. */
   kept: boolean
 }
