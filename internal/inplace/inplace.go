@@ -804,6 +804,8 @@ func (c *Client) Rollback(ctx context.Context, containerID, oldImageID string) (
 	oldName, policy := old.Name, restartOf(in)
 	// The same time as the old one's: to Recover, both are of one update.
 	if err := c.putBack(bg, name, strings.TrimPrefix(oldName, name+"-farranest-old-"), old, in); err != nil {
+		// It may be running, with only its restart policy refused.
+		c.stop(bg, old.ID, stopTimeout(old.Config))
 		c.setRestart(bg, old, noRestart)
 		c.rename(bg, old.ID, oldName)
 		c.setRestart(bg, in, policy)

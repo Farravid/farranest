@@ -35,6 +35,7 @@ type fakeDocker struct {
 	seq       int
 	calls     []string
 	failStart string // image that won't start
+	noPolicy  string // ID whose restart policy can't be set again
 	pullError string
 	images    map[string]map[string]any // image → its Config (ENV, CMD… it sets)
 	clock     int                       // seconds since fakeStart: one per call
@@ -217,6 +218,10 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case parts[2] == "update":
 			var body map[string]any
 			json.NewDecoder(r.Body).Decode(&body)
+			if p, _ := body["RestartPolicy"].(map[string]any); c.ID == f.noPolicy && p["Name"] != "no" {
+				js(500, map[string]string{"message": "cannot update container"})
+				return
+			}
 			hc := map[string]any{}
 			for k, v := range c.HostConfig {
 				hc[k] = v
@@ -460,6 +465,24 @@ func TestRollback(t *testing.T) {
 	back, err = c2.Rollback(context.Background(), newID, oldImage)
 	if err != nil || f2.ctrs[back] == nil || f2.ctrs[back].Image != oldImage || f2.ctrs[back].Name != "jellyfin" {
 		t.Fatalf("from image: %q %v", back, err)
+	}
+}
+
+// The previous container starts, but Docker refuses its restart policy: the new
+// one comes back, alone.
+func TestRollbackWithoutItsPolicyLeavesOneRunning(t *testing.T) {
+	f, c := setup(t)
+	newID, oldImage, err := c.Recreate(context.Background(), "jellyfin", ref(t, "jellyfin/jellyfin:10.11.3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.noPolicy = "old0123456789abcdef"
+	if _, err := c.Rollback(context.Background(), newID, oldImage); err == nil {
+		t.Fatal("no error")
+	}
+	old, app := f.ctrs[f.noPolicy], f.ctrs[newID]
+	if f.together != "" || old.Running || !app.Running || app.Name != "jellyfin" || app.restart() != "always:0" {
+		t.Fatalf("%q ran at once, old %+v, new %+v", f.together, old, app)
 	}
 }
 
