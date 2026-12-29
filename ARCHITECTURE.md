@@ -1180,7 +1180,8 @@ holds each path and the mount point it is under, and the restore changes
 nothing if either is another one now: a copy made while a disk was not mounted
 holds the empty folder under it. It also returns the writable mounts it left
 out, and no message says that the data are back as they were unless that list
-is empty. Copies from agents that did not record them
+is empty. The hub drops from that list what belongs to the machine's system
+(`/etc/localtime`, `/sys`…, `systemMount`). Copies from agents that did not record them
 skip that check, but an empty one is not put back over a folder with data. A folder is emptied and filled again, not replaced, because it
 may be a mount point; first the restore makes and removes a folder there with
 the owner and attributes it will need, so a filesystem that refuses them is
@@ -1192,7 +1193,8 @@ Docker mounts from elsewhere (NFS), which is empty while its app is stopped. The
 restore checks the same again. It also refuses more than 20 GB or when free
 space is short. With a snapshot, a failed verification restores the compose
 file and the data and brings the previous version back. Without one, a **major
-does not start**; anything smaller goes on, and the step says why there is no
+does not start**, also when all its data is outside `compose.roots`, or an older
+agent does not say so; only an app without data goes on. Anything smaller goes on, and the step says why there is no
 copy. The update agent is told before the update that a copy will be tried,
 how it went in the container's last update, and what a failure costs with it
 and without it. The snapshot is deleted when
