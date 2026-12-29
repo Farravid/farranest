@@ -266,3 +266,12 @@ func TestCleanDropsLineSeparatorsAndArabicMark(t *testing.T) {
 		t.Errorf("clean = %q", got)
 	}
 }
+
+// Monitor is empty in every notice that is not of a monitor.
+func TestEmptyTemplateFallsBack(t *testing.T) {
+	n := Notification{Title: "t", Message: "m", Click: "https://farranest.home.arpa/"}
+	out, err := Preview(Templates{Title: "{{.Monitor}}", Body: "{{if .Monitor}}{{.Monitor}}{{end}} \n"}, n, true)
+	if err != nil || out.Title != "t" || out.Message != "m\nhttps://farranest.home.arpa/" {
+		t.Errorf("%q %q %v, want the default text with its link", out.Title, out.Message, err)
+	}
+}

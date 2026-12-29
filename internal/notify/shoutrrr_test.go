@@ -154,3 +154,35 @@ func TestShoutrrrSendErrorHidesURL(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestShoutrrrPutsTheTitleInTheMessageOfServicesWithoutOne(t *testing.T) {
+	const alone, titled = "refused", "Down: db\nrefused"
+	for url, want := range map[string]string{
+		"googlechat://chat.googleapis.com/v1/spaces/x/messages?key=k&token=t": titled,
+		"hangouts://chat.googleapis.com/v1/spaces/x/messages?key=k&token=t":   titled,
+		"rocketchat://chat.example.com/a/b":                                   titled,
+		"wecom://key":                                                         titled,
+		"mqtt://broker.example.com/topic":                                     titled,
+		"mqtts://broker.example.com/topic":                                    titled,
+		"logger://":                                                           titled,
+		"generic://hook.example.com/x":                                        titled,
+		"generic+https://hook.example.com/x?Template=json":                    alone,
+		"ifttt://key?events=e":                                                titled,
+		"ifttt://key?events=e&titlevalue=1":                                   alone,
+		"telegram://tok@telegram?chats=1":                                     alone,
+	} {
+		var got string
+		s := &Shoutrrr{ID: "a", URL: url, Out: outbound.New(), send: func(_ context.Context, _, m string, _ map[string]string) error {
+			got = m
+			return nil
+		}}
+		n := Notification{Title: "Down: db", Message: "refused"}
+		if s.Send(context.Background(), n); got != want {
+			t.Errorf("%s: %q, want %q", url, got, want)
+		}
+		n.bodyTemplated = true
+		if s.Send(context.Background(), n); got != alone {
+			t.Errorf("%s with a body template: %q", url, got)
+		}
+	}
+}

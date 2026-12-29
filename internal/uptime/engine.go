@@ -19,6 +19,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/farravid/farranest/internal/events"
 	"github.com/farravid/farranest/internal/notify"
 	"github.com/farravid/farranest/internal/outbound"
@@ -134,6 +136,8 @@ type Engine struct {
 	announced       map[string]string
 	announceUnsaved bool
 
+	checks singleflight.Group // one check at a time per runner
+
 	selfDown      bool
 	selfDownSince time.Time
 
@@ -141,6 +145,9 @@ type Engine struct {
 	upAll atomic.Pointer[map[int64]uptimes]
 	upAt  time.Time
 }
+
+// gatewayKey keeps the gateway that answers pings, "" if none does.
+const gatewayKey = "uptime.gateway"
 
 func (e *Engine) Start(ctx context.Context) error {
 	e.ctx = ctx
@@ -165,6 +172,14 @@ func (e *Engine) Start(ctx context.Context) error {
 	rows.Close()
 	if err := e.loadManaged(ctx); err != nil {
 		return err
+	}
+	if e.Self != nil {
+		e.DB.QueryRowContext(ctx, `SELECT value FROM kv WHERE key=?`, gatewayKey).Scan(&e.Self.seen)
+		e.Self.keep = func(gw string) {
+			if _, err := e.DB.Exec(`INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, gatewayKey, gw); err != nil {
+				e.Log.Error("store gateway", "err", err)
+			}
+		}
 	}
 	e.mu.Lock()
 	for _, id := range ids {
@@ -295,7 +310,6 @@ func (e *Engine) tick(ctx context.Context, id int64) time.Duration {
 	lastPush, from := r.state.LastPush, r.state.PushFrom
 	e.mu.Unlock()
 
-	var obs Observation
 	if cfg.Type == "push" {
 		interval := time.Duration(cfg.Interval) * time.Second
 		grace := time.Duration(cfg.Grace) * time.Second
@@ -304,12 +318,50 @@ func (e *Engine) tick(ctx context.Context, id int64) time.Duration {
 			e.closePushWindow(id)
 			return time.Until(pushDeadline(lastPush, from, interval, grace)) + time.Second
 		}
-		obs = o
-	} else {
-		obs = e.Probe(ctx, cfg)
+		if ctx.Err() != nil {
+			return 0
+		}
+		_, next := e.Apply(id, o)
+		return next
 	}
-	if ctx.Err() != nil {
+	c, err := e.check(ctx, r, cfg, false)
+	if err != nil || ctx.Err() != nil {
 		return 0
+	}
+	return c.next
+}
+
+type checked struct {
+	hb   Heartbeat
+	next time.Duration
+}
+
+// check probes r and applies the result, or waits for the check of r under
+// way and returns the same. It fails only if whoever began it was canceled.
+func (e *Engine) check(ctx context.Context, r *runner, cfg Config, byHand bool) (checked, error) {
+	v, err, _ := e.checks.Do(fmt.Sprintf("%p", r), func() (any, error) {
+		obs := e.look(ctx, cfg)
+		if err := ctx.Err(); err != nil {
+			return checked{}, err
+		}
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		if e.mons[cfg.ID] != r { // edited or deleted meanwhile
+			return checked{hb: obs.heartbeat(cfg.ID)}, nil
+		}
+		hb, next := e.applyLocked(r, obs, byHand)
+		return checked{hb, next}, nil
+	})
+	return v.(checked), err
+}
+
+// look probes a monitor. A failure while Farranest itself has no network does
+// not count.
+func (e *Engine) look(ctx context.Context, cfg Config) Observation {
+	started := time.Now()
+	obs := e.Probe(ctx, cfg)
+	if ctx.Err() != nil {
+		return obs
 	}
 	if obs.Outcome == OutcomeFail && obs.NetError && e.Self != nil {
 		if !e.Self.OK(ctx) {
@@ -319,11 +371,21 @@ func (e *Engine) tick(ctx context.Context, id int64) time.Duration {
 		} else {
 			e.markSelf(true)
 		}
-	} else if obs.Outcome == OutcomeOK && cfg.CheckFrom == 0 {
-		e.markSelf(true)
+	} else if obs.Outcome == OutcomeOK && cfg.CheckFrom == 0 && e.Self != nil {
+		switch cfg.Type {
+		case "http", "tcp", "ping", "tls":
+			e.Self.Reached(ctx, targetHost(cfg.Target), started)
+		}
+		e.mu.Lock()
+		down := e.selfDown
+		e.mu.Unlock()
+		// With the router off, what is at home still answers: that alone does not
+		// bring the network back.
+		if down && e.Self.OK(ctx) {
+			e.markSelf(true)
+		}
 	}
-	_, next := e.Apply(id, obs)
-	return next
+	return obs
 }
 
 func (e *Engine) markSelf(ok bool) {
@@ -406,6 +468,15 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 	if r == nil || r.cfg.ArchivedAt != nil {
 		return Heartbeat{}, 0
 	}
+	return e.applyLocked(r, obs, false)
+}
+
+func (o Observation) heartbeat(id int64) Heartbeat {
+	return Heartbeat{MonitorID: id, T: o.At.UnixMilli(), Status: o.status(), Latency: o.LatencyMs, Message: o.Message}
+}
+
+func (e *Engine) applyLocked(r *runner, obs Observation, byHand bool) (Heartbeat, time.Duration) {
+	id := r.cfg.ID
 	if obs.At.IsZero() {
 		obs.At = time.Now()
 	}
@@ -430,6 +501,11 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 		obs.Outcome = OutcomeHostOff
 		obs.Message = fmt.Sprintf("'%s' is switched off (%s)", e.mons[env.HostOff].cfg.Name, obs.Message)
 	}
+	// Pressing "check now" several times in a short cut does not confirm it.
+	if retry := r.cfg.Policy().norm().RetryInterval; byHand && prev.FailCount > 0 && obs.At.Sub(prev.LastCheck) < retry &&
+		(obs.Outcome == OutcomeFail || obs.Outcome == OutcomeDegraded) {
+		return obs.heartbeat(id), retry
+	}
 	st, effs, next := Step(r.state, obs, r.cfg.Policy(), env)
 	if st.Status == StatusRetired && prev.Status != StatusRetired && obs.Kind == KindContainerGone {
 		st.Since = e.containerGoneSinceLocked(id, obs.At)
@@ -439,11 +515,10 @@ func (e *Engine) Apply(id int64, obs Observation) (Heartbeat, time.Duration) {
 		next = min(next, releaseRetry)
 	}
 
-	hbStatus := obs.status()
+	hb := obs.heartbeat(id)
 	if st.InMaintenance {
-		hbStatus = StatusMaintenance
+		hb.Status = StatusMaintenance
 	}
-	hb := Heartbeat{MonitorID: id, T: obs.At.UnixMilli(), Status: hbStatus, Latency: obs.LatencyMs, Message: obs.Message}
 	if obs.Outcome != OutcomeOK && st.FailCount > 0 {
 		hb.Message = fmt.Sprintf("%s (failure %d of %d, retrying)", obs.Message, st.FailCount, r.cfg.Retries)
 		if r.cfg.loadMetric() {
@@ -564,10 +639,20 @@ func (e *Engine) announceReleased(now time.Time) {
 	still := map[int64][]*runner{}
 	for _, r := range e.orderLocked() {
 		s := &r.state
-		if s.ReleasedAt.IsZero() || r.cfg.Inactive() || now.Sub(s.ReleasedAt) < releaseWait {
+		if r.cfg.Inactive() || s.ReleasedAt.IsZero() && s.SuppressedBy == 0 || now.Sub(s.ReleasedAt) < releaseWait {
 			continue
 		}
 		env := e.envLocked(r, now)
+		if s.ReleasedAt.IsZero() {
+			// Its parent stopped being down without coming back: paused, archived,
+			// deleted or only degraded. Its own next check may be a day away.
+			if env.DownParent != s.SuppressedBy {
+				*s = Release(*s, now, env)
+				e.saveStateLocked(r)
+				e.wakeSoonLocked(r)
+			}
+			continue
+		}
 		switch {
 		case env.DownParent != 0:
 			*s = Release(*s, now, env)
@@ -593,12 +678,14 @@ func (e *Engine) announceReleased(now time.Time) {
 }
 
 // stillDownLocked tells of the monitors that stayed down after parent came
-// back; parent is nil if it was deleted since.
+// back; parent is nil if it was deleted since. One that was paused or archived,
+// or that is not up, did not come back either.
 func (e *Engine) stillDownLocked(parent *runner, kids []*runner) {
 	ctx := context.Background()
 	var names []string
 	var alerts []int64
 	for _, k := range kids {
+		told := k.state.Notified == k.state.Status
 		k.state = free(k.state)
 		k.state.Notified = k.state.Status
 		e.saveStateLocked(k)
@@ -607,8 +694,10 @@ func (e *Engine) stillDownLocked(parent *runner, kids []*runner) {
 		if !k.cfg.Notify {
 			continue
 		}
-		if parent == nil {
-			e.send(ctx, e.message(k, Effect{Kind: EffectNotify, Notify: notifyFor(k.state.Status), Status: k.state.Status, Message: k.state.LastMessage}))
+		if parent == nil || parent.cfg.Inactive() || parent.state.Status != StatusUp {
+			if !told {
+				e.send(ctx, e.message(k, Effect{Kind: EffectNotify, Notify: notifyFor(k.state.Status), Status: k.state.Status, Message: k.state.LastMessage}))
+			}
 			continue
 		}
 		names = append(names, k.cfg.Name)
@@ -1751,19 +1840,27 @@ func (e *Engine) SetArchived(ctx context.Context, id int64, archived bool) (View
 
 // CheckNow runs a check immediately (for the "check now" button).
 func (e *Engine) CheckNow(ctx context.Context, id int64) (Heartbeat, error) {
-	cfg, _, ok := e.Snapshot(id)
-	if !ok {
+	e.mu.Lock()
+	r := e.mons[id]
+	if r == nil {
+		e.mu.Unlock()
 		return Heartbeat{}, sql.ErrNoRows
 	}
+	cfg := r.cfg
+	e.mu.Unlock()
 	if cfg.Type == "push" {
 		return Heartbeat{}, errors.New("push_cannot_check")
 	}
 	if cfg.ArchivedAt != nil {
 		return Heartbeat{}, errors.New("archived")
 	}
-	obs := e.Probe(ctx, cfg)
-	hb, _ := e.Apply(id, obs)
-	return hb, nil
+	// Whoever asked may leave before the answer: that says nothing of the service.
+	ctx = context.WithoutCancel(ctx)
+	c, err := e.check(ctx, r, cfg, true)
+	if err != nil { // it joined a scheduled check that was canceled
+		c, err = e.check(ctx, r, cfg, true)
+	}
+	return c.hb, err
 }
 
 var ErrUnknownToken = errors.New("unknown push token")

@@ -28,6 +28,9 @@ func (s *Shoutrrr) Name() string { return "shoutrrr:" + s.ID }
 // at the end of the message so the notice still points at the approval.
 func (s *Shoutrrr) Send(ctx context.Context, n Notification) error {
 	msg := n.Message
+	if !n.bodyTemplated && n.Title != "" && dropsTitle(s.URL) {
+		msg = n.Title + "\n" + msg
+	}
 	if n.Click != "" && !n.bodyTemplated {
 		msg += "\n" + n.Click
 	}
@@ -45,6 +48,34 @@ func (s *Shoutrrr) Send(ctx context.Context, n Notification) error {
 	}
 	s.Out.Touch(s.Name())
 	return nil
+}
+
+// dropsTitle says whether shoutrrr sends only the message to this URL, without
+// an error: these services have no title of their own. Read from the code of
+// v0.28.0; look again when a new version adds services.
+func dropsTitle(raw string) bool {
+	param := func(key string) string {
+		u, err := url.Parse(raw)
+		if err != nil {
+			return ""
+		}
+		for k, v := range u.Query() {
+			if strings.EqualFold(k, key) {
+				return v[0]
+			}
+		}
+		return ""
+	}
+	switch ShoutrrrScheme(raw) {
+	case "googlechat", "hangouts", "rocketchat", "wecom", "mqtt", "mqtts", "logger":
+		return true
+	case "generic":
+		return param("template") == ""
+	case "ifttt":
+		v := param("titlevalue")
+		return v == "" || v == "0"
+	}
+	return false
 }
 
 func (s *Shoutrrr) route(ctx context.Context, rawURL, message string, params map[string]string) error {

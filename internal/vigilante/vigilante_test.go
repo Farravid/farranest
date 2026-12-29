@@ -543,3 +543,25 @@ func TestTargetIsTheContainerThatFails(t *testing.T) {
 		}
 	}
 }
+
+// A systemd app that fails is not fixed by restarting the healthy container it
+// depends on.
+func TestTargetIsTheUnitAndNotItsHealthyParent(t *testing.T) {
+	v, _, _ := setup(t)
+	v.LocalMachine = func() int64 { return 1 }
+	d := v.Doer.(*doer)
+	d.cts = []map[string]any{{"id": "1:db", "machineId": 1, "name": "db", "monitorId": 50, "state": "running"}}
+	d.parents = []int64{50}
+	for _, q := range []string{
+		`INSERT INTO services(id,name,source,source_ref,created_at) VALUES(7,'app','systemd','app.service',0)`,
+		`UPDATE monitors SET config='{"serviceId":7}' WHERE id=10`,
+	} {
+		if _, err := v.DB.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ts, _ := v.targets(context.Background(), []*incident{{ID: 1, MonitorID: 10}})
+	if len(ts) != 1 || ts[0].unit != "app.service" || ts[0].container != "" {
+		t.Fatalf("targets %+v, want only app.service", ts)
+	}
+}

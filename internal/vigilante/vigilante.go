@@ -658,8 +658,8 @@ func subject(incs []*incident) string {
 	return strings.Join(names, ", ")
 }
 
-// targets finds each incident's container (its monitor's, or its docker
-// parent's) or systemd unit, and the containers those depend on.
+// targets finds each incident's systemd unit or container (its monitor's, or
+// its docker parent's), and the containers those depend on.
 func (v *Vigilante) targets(ctx context.Context, incs []*incident) ([]target, []ctr) {
 	var cts []ctr
 	v.get(ctx, "/api/v1/containers", &cts)
@@ -678,16 +678,17 @@ func (v *Vigilante) targets(ctx context.Context, incs []*incident) ([]target, []
 		}
 		v.get(ctx, fmt.Sprintf("/api/v1/monitors/%d", in.MonitorID), &mon)
 		in.parents = mon.ParentIDs
-		in.container = v.containerOf(ctx, in, cts)
-		if in.container != nil {
-			add(target{container: in.container.ID, name: in.container.Name, machineID: in.container.MachineID, incident: in})
-			continue
-		}
+		// The unit goes first: a container the monitor depends on is not what failed.
 		var unit string
 		if v.DB.QueryRowContext(ctx, `SELECT s.source_ref FROM monitors m JOIN services s ON s.id=json_extract(m.config,'$.serviceId')
 			WHERE m.id=? AND s.source='systemd'`, in.MonitorID).Scan(&unit) == nil && unit != "" && v.LocalMachine != nil {
 			in.unit = unit
 			add(target{unit: unit, machineID: v.LocalMachine(), incident: in})
+			continue
+		}
+		in.container = v.containerOf(ctx, in, cts)
+		if in.container != nil {
+			add(target{container: in.container.ID, name: in.container.Name, machineID: in.container.MachineID, incident: in})
 		}
 	}
 	// What the failing containers depend on, from the homelab map's facts.
