@@ -3492,7 +3492,11 @@ details.fold[open] .fold__icon {
   white-space: normal;
 }
 .ax-table--agents td.ax-purpose {
-  width: 40%;
+  width: 30%;
+}
+.ax-table--agents td.ax-activity {
+  width: 25%;
+  min-width: 180px;
 }
 .ax-table tr[aria-selected] td {
   background: var(--accent-soft);
