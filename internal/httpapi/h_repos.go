@@ -21,7 +21,7 @@ func (s *Server) repoRoutes() []Route {
 		r("DELETE", "/backups/repos/{id}", "Backups", "reposDelete", "Removes a repository from Farranest (the repository itself is untouched)", "admin").with(s.reposDelete).io("", "Object"),
 		r("POST", "/backups/repos/{id}/refresh", "Backups", "reposRefresh", "Reads snapshots and size again (in the background)", "admin").acts().with(s.reposRefresh).io("", "Object"),
 		r("GET", "/backups/repos/{id}/snapshots", "Backups", "reposSnapshots", "Snapshots of the repository, newest first (what was last read)", "read").with(s.reposSnapshots).io("", "[]Object"),
-		r("GET", "/backups/repos/{id}/ls", "Backups", "reposLs", "Contents of a folder in a snapshot (snapshot=, path=)", "admin").with(s.reposLs).io("", "[]Object"),
+		r("GET", "/backups/repos/{id}/ls", "Backups", "reposLs", "Contents of a folder in a snapshot (snapshot=, path=)", "admin").with(s.reposLs).io("", "Object"),
 		r("POST", "/backups/repos/{id}/check", "Backups", "reposCheck", "\"Doctor\": restic check in the background; with unlock it first removes stale locks", "admin").acts().with(s.reposCheck).io("Object", "Object"),
 		r("POST", "/backups/repos/{id}/restore", "Backups", "reposRestore", "Restores files from a snapshot into a new folder under /var/restores on its machine (never over the originals)", "admin").acts().with(s.reposRestore).io("Object", "Object"),
 	}
@@ -101,7 +101,7 @@ func (s *Server) reposLs(w http.ResponseWriter, r *http.Request, c *req) {
 	ctx, cancel := context.WithTimeout(r.Context(), 11*time.Minute)
 	defer cancel()
 	out, err := s.Fleet.RepoLs(ctx, id, r.URL.Query().Get("snapshot"), r.URL.Query().Get("path"))
-	s.answer(w, 200, map[string]any{"nodes": out, "untrusted": true}, err)
+	s.answer(w, 200, out, err)
 }
 
 func (s *Server) reposCheck(w http.ResponseWriter, r *http.Request, c *req) {

@@ -120,8 +120,8 @@ func newUpdates(ctx context.Context, d deps) *updates.Manager {
 		ListedAt: d.fl.ContainersAt,
 		Doer:     d.doer,
 		MonitorStatus: func(id int64) (string, bool) {
-			v, ok := d.engine.View(id)
-			return string(v.Status), ok
+			st, ok := d.engine.RealStatus(id)
+			return string(st), ok
 		},
 		Notify:    d.disp.Send,
 		Publish:   d.hub.Publish,

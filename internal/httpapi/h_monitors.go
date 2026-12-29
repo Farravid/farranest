@@ -21,7 +21,7 @@ import (
 
 func monitorErr(w http.ResponseWriter, err error) {
 	if errors.Is(err, sql.ErrNoRows) {
-		writeErr(w, 404, "not_found", "That monitor no longer exists")
+		writeErr(w, 404, "not_found", "That monitor does not exist")
 		return
 	}
 	if errors.Is(err, uptime.ErrManaged) {

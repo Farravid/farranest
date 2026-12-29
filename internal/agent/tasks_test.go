@@ -165,6 +165,10 @@ WantedBy=multi-user.target
 		}
 	}
 	d.Schedule = "boot"
+	d.RequiresMounts = []string{"/mnt/films,old"}
+	if err := ValidateTask(d); err != nil {
+		t.Error("a mount with a comma:", err)
+	}
 	for _, m := range []string{"mnt", "/mnt media", "/mnt/%i", "/mnt/../etc", ""} {
 		d.RequiresMounts = []string{m}
 		if err := ValidateTask(d); err == nil || !strings.Contains(err.Error(), "required mount") {

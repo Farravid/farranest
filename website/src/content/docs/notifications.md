@@ -128,7 +128,7 @@ The body is signed: check the `X-Farranest-Signature: sha256=...` header against
 
 ## Devices on your network
 
-The scanner in the compose file looks for the devices on your network every 5 minutes. The first time it runs, it marks everything it finds as known. After that, each new device sends one alert. *Settings → Network scanner* has:
+The scanner in the compose file looks for the devices on your network every 5 minutes. The first time it runs, it marks everything it finds as known. After that, each new device sends one alert. When you add a subnet later, its first sweep that works marks the devices it finds there as known and sends a single alert with how many there are: look at the list in case one is not yours. *Settings → Network scanner* has:
 
 - *Subnets*: the networks to scan, one per line. Empty, it uses those of the server's own interfaces.
 - *DNS server for names*: usually your router. Empty, it uses the server's.

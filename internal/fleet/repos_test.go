@@ -38,6 +38,9 @@ func (p *resticPeer) Call(ctx context.Context, name string, args any) (json.RawM
 	case "restic.restore":
 		return json.Marshal(agentproto.ResticRestore{Target: "/var/restores/x", Files: 1, Bytes: 9})
 	case "restic.ls":
+		if args.(agentproto.ResticArgs).Path == "/srv/many" {
+			return json.Marshal(make([]agentproto.ResticNode, 2000)) // where an agent stops
+		}
 		return json.Marshal([]agentproto.ResticNode{{Name: "hostname", Type: "file", Path: "/etc/hostname", Size: 9}})
 	}
 	return nil, errors.New("unknown_command")
@@ -106,8 +109,11 @@ func TestReposReadCheckRestore(t *testing.T) {
 	if _, err := f.RepoLs(ctx, r.ID, "no-es-hex", "/"); err == nil {
 		t.Fatal("bad snapshot id accepted")
 	}
-	if n, err := f.RepoLs(ctx, r.ID, "bbbb2222", "/etc"); err != nil || len(n) != 1 {
+	if n, err := f.RepoLs(ctx, r.ID, "bbbb2222", "/etc"); err != nil || len(n.Nodes) != 1 || n.Truncated {
 		t.Fatalf("ls: %v %v", n, err)
+	}
+	if n, err := f.RepoLs(ctx, r.ID, "bbbb2222", "/srv/many"); err != nil || len(n.Nodes) != 2000 || !n.Truncated {
+		t.Fatalf("a cut list does not say so: %d %v %v", len(n.Nodes), n.Truncated, err)
 	}
 
 	if _, err := f.StartRepoOp(ctx, r.ID, "restore", agentproto.ResticArgs{Snapshot: "bbbb2222", Include: []string{"../etc"}}, "sam"); err == nil {

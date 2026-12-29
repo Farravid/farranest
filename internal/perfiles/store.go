@@ -72,8 +72,8 @@ type Version struct {
 }
 
 var (
-	ErrUnknown   = errors.New("no agent has that id")
-	ErrNoVersion = errors.New("that agent has no such version")
+	ErrUnknown   = errors.New("No agent has that id")
+	ErrNoVersion = errors.New("That agent has no such version")
 )
 
 // MaxCriteria is the longest criteria a person can save.
@@ -108,7 +108,7 @@ func CheckModel(ai settings.AI, m *Model) error {
 	}
 	c, ok := ai.Conn(m.Conn)
 	if !ok {
-		return ErrInvalid{"No AI connection has that id (they are in Settings › AI)"}
+		return ErrInvalid{"No AI connection has that id"}
 	}
 	if m.Model != "" {
 		return checkModelName(c.Provider, m.Model)

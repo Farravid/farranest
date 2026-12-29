@@ -466,20 +466,30 @@ func (f *Fleet) RepoSnapshots(ctx context.Context, id int64) ([]agentproto.Resti
 	return out, err
 }
 
+// RepoFolder is a directory of a snapshot.
+type RepoFolder struct {
+	Nodes []agentproto.ResticNode `json:"nodes"`
+	// Truncated: the list is cut at agentproto.ResticLsMax, so there may be more.
+	Truncated bool `json:"truncated,omitempty"`
+	Untrusted bool `json:"untrusted"` // the names come from the machine
+}
+
 // RepoLs lists a directory of a snapshot (live, not cached).
-func (f *Fleet) RepoLs(ctx context.Context, id int64, snap, path string) ([]agentproto.ResticNode, error) {
+func (f *Fleet) RepoLs(ctx context.Context, id int64, snap, path string) (RepoFolder, error) {
+	out := RepoFolder{Untrusted: true}
 	if !repoSnap.MatchString(snap) {
-		return nil, ErrTaskInvalid{"Invalid snapshot"}
+		return out, ErrTaskInvalid{"Invalid snapshot"}
 	}
 	if path == "" {
 		path = "/"
 	}
 	mid, repo, err := f.repoArgs(ctx, id)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	var out []agentproto.ResticNode
-	return out, f.callRestic(ctx, mid, "restic.ls", agentproto.ResticArgs{Repo: repo, Snapshot: snap, Path: path}, &out)
+	err = f.callRestic(ctx, mid, "restic.ls", agentproto.ResticArgs{Repo: repo, Snapshot: snap, Path: path}, &out.Nodes)
+	out.Truncated = len(out.Nodes) >= agentproto.ResticLsMax
+	return out, err
 }
 
 // StartRepoOp runs check ("Doctor") or a restore in the background and

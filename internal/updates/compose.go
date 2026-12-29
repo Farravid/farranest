@@ -229,7 +229,7 @@ func (x *exec) applyCompose(ctx context.Context) bool {
 // is, and the AI tries a fix forward. With a copy, only when it is too old to
 // put back (staleCopy).
 func (x *exec) keepNew(ctx context.Context, reason string) {
-	if x.problem(ctx) == "" {
+	if x.problem(ctx) == "" && !x.monitorDown() {
 		x.noAutoFix = true
 	}
 	x.run.KeptNew = true
@@ -254,6 +254,11 @@ func (x *exec) revertCompose(ctx context.Context, reason string) {
 		return
 	}
 	x.addStep("revert", "running", fmt.Sprintf("Put the compose file and the image back to %s", x.run.From.Tag))
+	need := x.deployTimeout()
+	if x.run.Snapshot != nil && !x.run.DataBack {
+		need += 2 * 3600 * x.m.unit() // the most an agent takes to put a copy back
+	}
+	x.quiet(ctx, need)
 	if e := x.run.HostEdit; e != nil {
 		if err := h.Restore(ctx, *e); err != nil {
 			if ctx.Err() != nil {

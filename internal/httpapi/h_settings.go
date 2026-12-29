@@ -25,7 +25,6 @@ import (
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 	"github.com/farravid/farranest/internal/uptime"
-	"github.com/farravid/farranest/internal/widgets"
 )
 
 // publicSettings strips sealed secrets and replaces them with hasX flags.
@@ -650,27 +649,6 @@ func (s *Server) outboundList(w http.ResponseWriter, r *http.Request, c *req) {
 
 func (s *Server) widgetWeather(w http.ResponseWriter, r *http.Request, c *req) {
 	writeJSON(w, 200, s.Weather.Get(r.Context()))
-}
-
-func (s *Server) widgetMachines(w http.ResponseWriter, r *http.Request, c *req) {
-	out := widgets.MachinesData{Available: true, Machines: []widgets.Machine{}}
-	for _, m := range s.Fleet.Machines() {
-		if m.Status == "pending" {
-			continue
-		}
-		wm := widgets.Machine{ID: m.ID, Name: m.Name, Status: m.Status, CPUSeries: m.Series.CPU}
-		if m.CPU.Pct != nil {
-			wm.CPU = *m.CPU.Pct
-		}
-		if m.Mem.Pct != nil {
-			wm.Mem = *m.Mem.Pct
-		}
-		for _, d := range m.Disks {
-			wm.Disk = max(wm.Disk, d.Pct)
-		}
-		out.Machines = append(out.Machines, wm)
-	}
-	writeJSON(w, 200, out)
 }
 
 func (s *Server) auditList(w http.ResponseWriter, r *http.Request, c *req) {

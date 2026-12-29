@@ -42,7 +42,7 @@ var noTool = map[string][]string{
 	"a file for the person to keep: list_monitors and get_monitor give what it holds":                        {"configFileExport"},
 	"takes a file from the person's computer":                                                                {"kumaImportPreview", "kumaImport"},
 	"the assistant's own conversations":                                                                      {"chatStatus", "chatServer", "chatList", "chatCreate", "chatDeleteAll", "chatGet", "chatRename", "chatDelete", "chatSend", "chatDecide", "chatStop", "chatContinue", "chatSeen"},
-	"feeds the web with what a tool already gives": {"events", "containerLogStream", "containersGet", "monitorsHeartbeatsAll", "widgetDevices", "widgetMachines", "widgetUpdates",
+	"feeds the web with what a tool already gives": {"events", "containerLogStream", "containersGet", "monitorsHeartbeatsAll", "widgetDevices", "widgetUpdates",
 		"mapGet", "mapSummary", "mcpTools", "skillsList", "notesList", "notesBrief", "learnedSkills"},
 	"a drawing for people: the facts are in get_homelab_map": {"mapRegenerate"},
 	"what a person already knows is theirs to say":           {"houseReviewKnow", "houseReviewUnknow"},

@@ -89,7 +89,8 @@ Statuses: `up`, `degraded`, `down`, `unknown`, `maintenance`, `paused`,
   (`retryInterval`, doubled, capped at `interval`). Only `retries` consecutive
   failures make it down. A success resets the count. "Check now" and the
   scheduled check share the one under way, a failure asked for by hand within
-  `retryInterval` of the last one is shown but neither counted nor stored, and
+  `retryInterval` of the last one is shown but neither counted nor stored, one
+  that counts brings the next scheduled check forward to its retry, and
   a result for a configuration that changed meanwhile is not applied.
 - **Farranest's own network.** Before counting a network/DNS failure, the
   engine checks Farranest's connectivity: `general.selfCheckTarget` or, without

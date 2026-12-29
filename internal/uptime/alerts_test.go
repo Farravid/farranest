@@ -520,3 +520,89 @@ func TestJobThatFailedAlertsWithTheDefaults(t *testing.T) {
 		h.want("one failed copy", "Down: copy")
 	})
 }
+
+// An update reads whether the app came back while its window holds the notices.
+func TestRealStatusInsideAWindow(t *testing.T) {
+	inHouse(t, func(h *house) {
+		id := h.add(Config{Name: "app", Interval: 60}).ID
+		h.wait(2 * time.Minute)
+		win, err := h.OpenWindow(context.Background(), Window{Name: "w", MonitorIDs: []int64{id}, StartsAt: time.Now(), EndsAt: time.Now().Add(time.Hour), Quiet: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h.set(OutcomeFail, "app")
+		h.wait(10 * time.Minute)
+		if v, _ := h.View(id); v.Status != StatusMaintenance {
+			t.Fatalf("view: %s", v.Status)
+		}
+		if st, ok := h.RealStatus(id); !ok || st != StatusDown {
+			t.Fatalf("real status: %s", st)
+		}
+		h.want("inside the window", "")
+		if _, err := h.CloseWindow(context.Background(), win); err != nil {
+			t.Fatal(err)
+		}
+		h.wait(2 * time.Minute)
+		if h.told() == "" {
+			t.Fatal("still down when the window closes: nobody was told")
+		}
+	})
+}
+
+// A check by hand that fails is confirmed at the pace of the retries, also
+// when the monitor looks once an hour. Pressing it several times is no faster.
+func TestCheckNowIsConfirmedBeforeTheInterval(t *testing.T) {
+	inHouse(t, func(h *house) {
+		id := h.add(Config{Name: "app", Interval: 3600, RetryInterval: 20, Retries: 3}).ID
+		h.wait(time.Minute)
+		h.set(OutcomeFail, "app")
+		h.mu.Lock()
+		h.probes = nil
+		h.mu.Unlock()
+		for range 3 {
+			if _, err := h.CheckNow(context.Background(), id); err != nil {
+				t.Fatal(err)
+			}
+			h.wait(time.Second)
+		}
+		h.wait(30 * time.Second)
+		if st, _ := h.RealStatus(id); st != StatusUp {
+			t.Fatalf("%s after two failures", st)
+		}
+		h.wait(5 * time.Minute)
+		h.want("minutes after the check", "Down: app")
+		h.mu.Lock()
+		n := len(h.probes)
+		h.mu.Unlock()
+		if n != 5 {
+			t.Errorf("%d checks, want 3 by hand and 2 retries", n)
+		}
+	})
+}
+
+// An update that is undone: its monitor was down inside the window, and only
+// alerts if the previous version did not start before the window ended.
+func TestDownInsideAWindowThatEnds(t *testing.T) {
+	for _, back := range []bool{true, false} {
+		inHouse(t, func(h *house) {
+			id := h.add(Config{Name: "app", Interval: 3600, RetryInterval: 20}).ID
+			h.wait(time.Minute)
+			if _, err := h.OpenWindow(context.Background(), Window{Name: "w", MonitorIDs: []int64{id}, StartsAt: time.Now(), EndsAt: time.Now().Add(10 * time.Minute), Quiet: true}); err != nil {
+				t.Fatal(err)
+			}
+			h.set(OutcomeFail, "app")
+			h.CheckNow(context.Background(), id)
+			h.wait(5 * time.Minute)
+			if st, _ := h.RealStatus(id); st != StatusDown {
+				t.Fatalf("real status: %s", st)
+			}
+			want := "Down: app"
+			if back {
+				h.set(OutcomeOK, "app")
+				want = ""
+			}
+			h.wait(7 * time.Minute)
+			h.want("after the window", want)
+		})
+	}
+}

@@ -10,7 +10,9 @@ list, a lock); **the password never leaves the machine**. restic runs as root in
 a transient unit with root's cache and rclone config; read-only operations use
 `--no-lock`. Restores always go to a new folder under `/var/restores`, never
 over the originals. The hub caches the last reading and refreshes it daily,
-never between 02:00 and 07:00.
+never between 02:00 and 07:00. An agent sends at most `agentproto.ResticLsMax`
+entries of a folder, as a plain list; the hub marks one that long as
+`truncated`, so an older agent needs no change.
 
 `restic.init` creates a repository only when `restic cat config` exits with 10
 (no repository). 0 or 12 (another password) mean there is one, and any other

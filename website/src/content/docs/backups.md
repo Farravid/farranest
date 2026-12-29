@@ -100,6 +100,7 @@ On *Automation → Backups*, **Add repository** → **It already exists** takes 
 
 - list the snapshots and see how much space the repository uses;
 - check it (**Check repository**, which also removes locks a dead backup left behind). If it cannot look, because a backup holds the repository or the password is wrong, it says that instead of reporting errors in the repository;
+- explore a snapshot. It shows the first 2,000 entries of each folder and says when a folder may have more;
 - restore files into a new folder on that machine (`/var/restores`). Restores never overwrite what is already there.
 
 ## Backing up Farranest itself

@@ -849,6 +849,11 @@ type ResticRepoStats struct {
 	Snapshots             int     `json:"snapshots"`
 }
 
+// ResticLsMax is how many entries of a folder an agent sends. restic.ls
+// answers a plain list: the hub takes one this long as cut, whatever the age
+// of the agent.
+const ResticLsMax = 2000
+
 // ResticNode is one entry of restic ls.
 type ResticNode struct {
 	Name  string `json:"name"`

@@ -96,7 +96,7 @@ function Browser({ repo, snap }: { repo: Repo; snap: ResticSnapshot }) {
   const { confirm, toast } = useFeedback()
   const [path, setPath] = useState(snap.paths[0] ?? '/')
   const [picked, setPicked] = useState<string[]>([])
-  const q = useQuery<{ nodes: ResticNode[] }>(`/backups/repos/${repo.id}/ls?snapshot=${snap.id}&path=${encodeURIComponent(path)}`)
+  const q = useQuery<{ nodes: ResticNode[]; truncated?: boolean }>(`/backups/repos/${repo.id}/ls?snapshot=${snap.id}&path=${encodeURIComponent(path)}`)
   const parts = path.split('/').filter(Boolean)
   const toggle = (p: string) => setPicked((x) => (x.includes(p) ? x.filter((y) => y !== p) : [...x, p]))
   const restore = async () => {
@@ -158,6 +158,7 @@ function Browser({ repo, snap }: { repo: Repo; snap: ResticSnapshot }) {
           ))}
         </div>
       )}
+      {q.data?.truncated && <div className="panel__foot faint">{t('rp.truncated', { n: fmt.int(q.data.nodes.length) })}</div>}
     </section>
   )
 }

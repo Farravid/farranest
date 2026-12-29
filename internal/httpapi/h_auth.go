@@ -66,7 +66,7 @@ func (s *Server) setupAdmin(w http.ResponseWriter, r *http.Request) {
 	}
 	body.Username = strings.TrimSpace(body.Username)
 	if body.Username == "" || len(body.Username) > maxUsername {
-		writeErr(w, 400, "invalid_username", "Enter a username")
+		writeErr(w, 400, "invalid_username", "Enter a username of up to 64 characters")
 		return
 	}
 	if !auth.ActorSafeName(body.Username) {
@@ -238,7 +238,7 @@ func (s *Server) accountPassword(w http.ResponseWriter, r *http.Request, c *req)
 	case errors.Is(err, auth.ErrExternalAccount):
 		writeErr(w, 400, "external_account", "This account signs in through OIDC or the trusted header and has no password to change")
 	case errors.Is(err, auth.ErrWeakPassword):
-		writeErr(w, 400, "weak_password", "The password needs at least 10 characters")
+		writeErr(w, 400, "weak_password", "The password needs at least 10 characters and cannot be the username")
 	case err != nil:
 		writeErr(w, 500, "internal", err.Error())
 	default:

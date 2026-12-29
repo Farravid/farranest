@@ -21,6 +21,9 @@ rebinding.
   forms (lists are wrapped as `{items}` in `structuredContent`).
 - `GET /api/v1/mcp/tools` lists in REST the tools the caller sees.
 - MCP output is not translated: it stays English.
+- An argument that takes several paths (`include`, `requiresMounts`) has one per
+  line (`Paths` in its `param`), because a path may have a comma. A comma
+  followed by a path in the same line is an error that says so.
 
 ## Action classes
 

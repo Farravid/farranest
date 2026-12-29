@@ -28,7 +28,7 @@ var (
 	taskInterval = regexp.MustCompile(`^(every|after) [0-9]+(ms|s|min|m|h|d)$`)
 	taskTimeout  = regexp.MustCompile(`^(infinity|[0-9]+(ms|s|min|m|h|d))$`)
 	taskUnit     = regexp.MustCompile(`^[A-Za-z0-9@._:\\-]{1,200}\.(service|mount|target|socket)$`)
-	taskPath     = regexp.MustCompile(`^/[A-Za-z0-9._@+:/-]{0,250}$`)
+	taskPath     = regexp.MustCompile(`^/[A-Za-z0-9._@+:,/-]{0,250}$`)
 )
 
 func validTaskPath(p string) bool { return taskPath.MatchString(p) && path.Clean(p) == p }

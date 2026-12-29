@@ -247,7 +247,6 @@ func init() {
 		"Paused the autopilot":                                      "Pausó el piloto automático",
 		"Resumed the autopilot":                                     "Reanudó el piloto automático",
 		"That action does not exist":                                "Esa acción no existe",
-		"This action cannot be undone (or is already undone)":       "Esta acción no se puede deshacer (o ya está deshecha)",
 
 		// Demo: what the demo makes the server say. The demo's own data (names,
 		// descriptions, notes) is data like a person's and is not translated.

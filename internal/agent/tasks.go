@@ -43,7 +43,7 @@ var (
 	taskTimeout = regexp.MustCompile(`^(infinity|[1-9][0-9]{0,5}(ms|s|min|m|h|d))$`)
 	taskRequire = regexp.MustCompile(`^[A-Za-z0-9@._:\\-]{1,200}\.(service|mount|target|socket|path)$`)
 	// No spaces (RequiresMountsFor= is a list) and no «%» (specifiers).
-	taskPath = regexp.MustCompile(`^/[A-Za-z0-9._@+:/-]{0,250}$`)
+	taskPath = regexp.MustCompile(`^/[A-Za-z0-9._@+:,/-]{0,250}$`)
 )
 
 // validPath: an absolute, clean path a unit can hold as it is.

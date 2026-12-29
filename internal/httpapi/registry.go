@@ -214,7 +214,6 @@ func (s *Server) coreRoutes() []Route {
 		r("GET", "/outbound", "Settings", "outboundList", "Every destination Farranest connects to and why", "read").with(s.outboundList).io("", "[]Outbound"),
 
 		r("GET", "/widgets/weather", "Widgets", "widgetWeather", "Weather", "read").with(s.widgetWeather).io("", "Object"),
-		r("GET", "/widgets/machines", "Widgets", "widgetMachines", "Machines summary for Home", "read").with(s.widgetMachines).io("", "Object"),
 
 		r("GET", "/containers/{id}/logs", "Containers", "containerLogs", "Latest log lines of a container (untrusted data)", "logs").with(s.containerLogs).io("", "LogLines"),
 

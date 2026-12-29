@@ -877,6 +877,8 @@ type exec struct {
 	newRan bool
 	// resumed: Farranest restarted during this run.
 	resumed bool
+	// quietUntil: when the maintenance window this process opened ends.
+	quietUntil time.Time
 }
 
 func (x *exec) step(name, status, msg string) {
@@ -1004,7 +1006,8 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 		}
 		x.baseline, _ = m.errorRate(ctx, run.ContainerID, m.now().Add(-m.verifyWindow(x.pol, x.set)), m.now())
 		run.ErrorBaseline = x.baseline
-		if !x.maintenance(ctx) || !x.apply(ctx) {
+		x.quiet(ctx, x.deployTimeout())
+		if !x.apply(ctx) {
 			x.end(ctx)
 			return
 		}
@@ -1027,7 +1030,7 @@ func (m *Manager) execute(ctx context.Context, id int64) {
 			x.end(ctx)
 			return
 		}
-		x.maintenance(ctx)
+		x.quiet(ctx, x.deployTimeout())
 		if !x.deployStep(ctx) {
 			x.end(ctx)
 			return
@@ -1082,39 +1085,49 @@ func (x *exec) monitors() []int64 {
 	return nil
 }
 
-func (x *exec) maintenance(ctx context.Context) bool {
+// quiet keeps the window open for at least d more, for a step that begins.
+func (x *exec) quiet(ctx context.Context, d time.Duration) {
+	if x.quietUntil.Before(x.m.now().Add(d + 5*time.Minute)) {
+		x.maintenance(ctx, d+15*time.Minute)
+	}
+}
+
+// maintenance holds back the notices of the container's monitor for d. The
+// window ends by itself, so a run that never comes back to close it doesn't
+// silence the monitor for good.
+func (x *exec) maintenance(ctx context.Context, d time.Duration) {
 	ids := x.monitors()
 	if len(ids) == 0 || x.m.Doer == nil {
 		x.step("maintenance", "skipped", "No monitors to silence")
-		return true
+		return
 	}
 	x.step("maintenance", "running", "")
-	total := time.Duration(x.set.DeployTimeoutSeconds)*x.m.unit() + 15*time.Minute
 	now := x.m.now()
+	until := now.Add(d)
 	st, resp, err := x.m.Doer.Do(ctx, x.systemCaller(), "POST", "/api/v1/maintenance", map[string]any{
-		"name": fmt.Sprintf("Update of %s", x.it.Name), "monitorIds": ids, "startsAt": now, "endsAt": now.Add(total), "recurrence": "none",
+		"name": fmt.Sprintf("Update of %s", x.it.Name), "monitorIds": ids, "startsAt": now, "endsAt": until, "recurrence": "none",
 		"reason": fmt.Sprintf("%s → %s", x.run.From.Tag, x.run.To.Tag), "quiet": true,
 	}, nil)
 	if err != nil || st >= 300 {
 		// Not fatal: the update can go on; alerts may fire during the restart.
 		x.step("maintenance", "failed", fmt.Sprintf("Could not open it: %s", apiMessage(resp, err)))
-		return true
+		return
 	}
 	var w struct {
 		ID int64 `json:"id"`
 	}
 	json.Unmarshal(resp, &w)
-	x.run.Maintenance = w.ID
+	x.closeMaintenance(ctx) // the one it replaces
+	x.run.Maintenance, x.quietUntil = w.ID, until
 	x.step("maintenance", "ok", fmt.Sprintf("Window %d opened", w.ID))
-	return true
 }
 
 func (x *exec) closeMaintenance(ctx context.Context) {
-	if x.run.Maintenance == 0 || x.m.Doer == nil {
-		return
+	if x.run.Maintenance == 0 || x.m.Doer == nil || ctx.Err() != nil {
+		return // stopping: the next start goes on with it, or it ends by itself
 	}
 	x.m.Doer.Do(ctx, x.systemCaller(), "DELETE", fmt.Sprintf("/api/v1/maintenance/%d", x.run.Maintenance), nil, nil)
-	x.run.Maintenance = 0
+	x.run.Maintenance, x.quietUntil = 0, time.Time{}
 	x.m.saveRun(ctx, x.run)
 }
 
@@ -1293,15 +1306,18 @@ func (x *exec) checkMerge(ctx context.Context) (merged, done bool) {
 	return false, false
 }
 
+func (x *exec) deployTimeout() time.Duration {
+	if x.set.DeployTimeoutSeconds <= 0 {
+		return 900 * x.m.unit()
+	}
+	return time.Duration(x.set.DeployTimeoutSeconds) * x.m.unit()
+}
+
 // waitDeploy waits until the container runs ref (its configured image tag,
 // and the digest when known) and is running.
 func (x *exec) waitDeploy(ctx context.Context, ref upd.ImageRef, step string) bool {
 	x.step(step, "running", "")
-	timeout := time.Duration(x.set.DeployTimeoutSeconds) * x.m.unit()
-	if timeout <= 0 {
-		timeout = 900 * x.m.unit()
-	}
-	deadline := x.m.now().Add(timeout)
+	deadline := x.m.now().Add(x.deployTimeout())
 	for {
 		if ctx.Err() != nil {
 			return false // Farranest is stopping: nothing is known
@@ -1323,23 +1339,35 @@ func (x *exec) waitDeploy(ctx context.Context, ref upd.ImageRef, step string) bo
 	}
 }
 
-// verify watches health, monitors and new errors in the logs.
+// verify watches health, monitors and new errors in the logs. An app may take
+// minutes to answer: its monitor counts at the end, and its notices wait until
+// then.
 func (x *exec) verify(ctx context.Context) bool {
 	x.state(RVerifying)
-	x.closeMaintenance(ctx) // a monitor in maintenance shows «maintenance», not its real state
 	win := x.m.verifyWindow(x.pol, x.set)
 	x.step("verify", "running", fmt.Sprintf("Watching for %s", win))
 	if x.deployed.IsZero() {
 		x.deployed = x.m.now()
 	}
 	end := x.m.now().Add(win)
+	x.quiet(ctx, win)
+	// One with a long interval would not look at the new version in time.
+	x.checkMonitors(ctx)
 	for {
-		if reason := x.problem(ctx); reason != "" {
+		over := !x.m.now().Before(end)
+		reason := x.problem(ctx)
+		if reason == "" && over && x.monitorDown() {
+			x.checkMonitors(ctx) // its last check may be from before the app was up
+			if x.monitorDown() {
+				reason = "Its monitor is down"
+			}
+		}
+		if reason != "" {
 			x.step("verify", "failed", reason)
 			x.rollback(ctx, reason)
 			return false
 		}
-		if !x.m.now().Before(end) {
+		if over {
 			break
 		}
 		if !x.m.sleep(ctx, x.m.poll()) {
@@ -1351,6 +1379,7 @@ func (x *exec) verify(ctx context.Context) bool {
 		// Unreadable logs are not a failure of the new version, but saying
 		// "no errors" here hid a 403 from the socket proxy for days.
 		x.step("verify", "ok", fmt.Sprintf("Healthy and monitors running; the logs could not be read: %s", err))
+		x.closeMaintenance(ctx)
 		return true
 	}
 	limit := max(3.0, 2*x.baseline)
@@ -1361,6 +1390,7 @@ func (x *exec) verify(ctx context.Context) bool {
 		return false
 	}
 	x.step("verify", "ok", "Healthy, monitors running and no new errors in the logs")
+	x.closeMaintenance(ctx)
 	return true
 }
 
@@ -1376,14 +1406,23 @@ func (x *exec) problem(ctx context.Context) string {
 	case t.Health == "unhealthy":
 		return "The container's healthcheck says it is unhealthy"
 	}
-	if x.m.MonitorStatus != nil {
-		for _, id := range x.monitors() {
-			if st, ok := x.m.MonitorStatus(id); ok && st == "down" {
-				return "Its monitor is down"
-			}
-		}
-	}
 	return ""
+}
+
+func (x *exec) monitorDown() bool {
+	return x.m.MonitorStatus != nil && slices.ContainsFunc(x.monitors(), func(id int64) bool {
+		st, ok := x.m.MonitorStatus(id)
+		return ok && st == "down"
+	})
+}
+
+func (x *exec) checkMonitors(ctx context.Context) {
+	if x.m.Doer == nil {
+		return
+	}
+	for _, id := range x.monitors() {
+		x.m.Doer.Do(ctx, x.systemCaller(), "POST", fmt.Sprintf("/api/v1/monitors/%d/check", id), nil, nil)
+	}
 }
 
 var errLine = regexp.MustCompile(`(?i)\b(error|fatal|panic|exception)\b`)
@@ -1432,6 +1471,7 @@ func (x *exec) rollback(ctx context.Context, reason string) {
 			return
 		}
 		x.addStep("revert", "running", "Go back to the previous image")
+		x.quiet(ctx, x.deployTimeout())
 		back, err := ip.Rollback(ctx, x.t.Name, x.run.OldImageID)
 		if err != nil && ctx.Err() != nil {
 			return // the next start goes on
@@ -1464,6 +1504,7 @@ func (x *exec) revertGit(ctx context.Context, reason string) {
 		x.revertFailed(ctx, reason, "the commit cannot be undone: the git server is not available")
 		return
 	}
+	x.quiet(ctx, x.deployTimeout())
 	ch, err := g.Revert(ctx, *x.run.Change, fmt.Sprintf("Revert: farranest: %s %s → %s (%s)", x.it.Name, x.run.From.Tag, x.run.To.Tag, reason))
 	if err != nil {
 		x.revertFailed(ctx, reason, err.Error())
@@ -1606,7 +1647,13 @@ func (x *exec) webhook(event string) *notify.WebhookEvent {
 }
 
 func (x *exec) end(ctx context.Context) {
-	x.closeMaintenance(ctx)
+	if x.run.State == RReverted && len(x.monitors()) > 0 {
+		// The previous version may take as long to start: its monitor alerts
+		// when this window ends, if it is still down.
+		x.maintenance(ctx, x.m.verifyWindow(x.pol, x.set))
+	} else {
+		x.closeMaintenance(ctx)
+	}
 	if !finished(x.run.State) {
 		return
 	}
