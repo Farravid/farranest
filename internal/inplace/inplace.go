@@ -612,6 +612,16 @@ func (c *Client) Recover(ctx context.Context, name string, since time.Time) (upd
 		cur = nil // Docker also takes the start of an id for a name
 	}
 	bg := context.WithoutCancel(ctx)
+	var made *inspect
+	if other != nil {
+		if made, err = c.inspect(ctx, other.id); err != nil {
+			return none, err
+		}
+		if other.kind == "new" && made.State.Running {
+			// swap only starts it under the app's name, and it has used the data.
+			return none, fmt.Errorf("someone started %s, so nothing was touched", made.Name)
+		}
+	}
 
 	if old != nil {
 		prev, err := c.inspect(ctx, old.id)
@@ -656,10 +666,6 @@ func (c *Client) Recover(ctx context.Context, name string, since time.Time) (upd
 	}
 	if cur == nil {
 		return none, fmt.Errorf("there is no container called %s and no copy of it, so nothing was touched", name)
-	}
-	made, err := c.inspect(ctx, other.id)
-	if err != nil {
-		return none, err
 	}
 	if other.kind == "new" {
 		// A stop asked for just before dying may still be under way.

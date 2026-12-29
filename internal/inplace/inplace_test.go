@@ -522,6 +522,8 @@ func TestRecoverInDoubtTouchesNothing(t *testing.T) {
 		"recreated by hand and stopped":      {{Name: "jellyfin", Created: at(90), Finished: at(95)}, {Name: old, Finished: at(3)}},
 		"recreated by hand, new one waiting": {{Name: "jellyfin", Created: at(90), Finished: at(95)}, {Name: fresh, Created: at(1)}},
 		"the copy was started by hand":       {{Name: old, Finished: at(3), Running: true}},
+		"the new one was started by hand":    {{Name: "jellyfin", Finished: at(3)}, {Name: fresh, Created: at(1), Running: true}},
+		"started by hand, no app":            {{Name: old, Finished: at(3)}, {Name: fresh, Created: at(1), Running: true}},
 		"two copies":                         {{Name: old, Finished: at(3)}, {Name: "jellyfin-farranest-old-20261127040000", Finished: at(3600)}},
 		"a name that only looks like a mark": {{Name: "jellyfin-farranest-old-photos", Finished: at(3)}},
 		"a mark of another app":              {{Name: "my-" + old, Finished: at(3)}},
