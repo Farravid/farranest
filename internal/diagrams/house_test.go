@@ -320,3 +320,36 @@ func TestTopicDiagramWithoutAIIsTold(t *testing.T) {
 		t.Fatalf("%d diagrams", len(ds))
 	}
 }
+
+// A second pass that completes the map is kept even if archify refuses its new
+// version of a diagram that had already passed.
+func TestSecondPassThatSpoilsAPassedDiagram(t *testing.T) {
+	good, hidden := deliver(t, "", ""), deliver(t, "sonarr", "")
+	spoil := func(s string) string { return strings.ReplaceAll(s, "Homelab overview", "Spoiled") }
+	passes := 0
+	model := &fakeModel{reply: func(c perfiles.Call, n int) string {
+		switch c.Mode {
+		case "regenerate":
+			if passes++; passes == 1 {
+				return hidden(c, n)
+			}
+			return spoil(good(c, n))
+		case "repair":
+			return spoil(good(c, n))
+		}
+		return good(c, n)
+	}}
+	s, r := newService(t, demoGraph(t), model)
+	r.refuseIR = "Spoiled"
+	ctx := context.Background()
+	if err := s.Regenerate(ctx, Options{Scope: "all"}); err != nil {
+		t.Fatal(err)
+	}
+	ds, _ := s.Store.All(ctx)
+	if ds[Overview].By != "ai" || ds[Overview].Title != "Homelab overview" || !strings.Contains(ds["machine-atlas"].IR, "sonarr") {
+		t.Fatalf("overview %q by %s", ds[Overview].Title, ds[Overview].By)
+	}
+	if st := s.Store.State(ctx); len(st.Failed) != 0 || st.Fingerprint == "" {
+		t.Fatalf("failed %+v", st.Failed)
+	}
+}

@@ -158,9 +158,9 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 			for _, c := range d.Diagrams {
 				dd, err := s.finish(ctx, Spec{Name: c.Name, Type: c.Type, IR: c.IR, Story: story(c.Story, p.current[c.Name])}, run)
 				if err != nil {
-					problems = append(problems, err.Error())
 					// The version the first pass drew stands: nothing to tell.
 					if _, ok := put[c.Name]; !ok {
+						problems = append(problems, err.Error())
 						cur, kept := p.current[c.Name]
 						failed[c.Name] = Failure{Name: c.Name, Title: cmp.Or(cur.Title, clean(title(c.IR), 120)), Reason: reason(err), Kept: kept}
 						why[c.Name] = err.Error()
