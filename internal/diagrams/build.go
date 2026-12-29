@@ -546,10 +546,11 @@ func (b builder) machine(f Facts, m Machine) Spec {
 			frames = append(frames, fr)
 		}
 	}
-	const rowsPerCol = 4
 	x, y := float64(margin+framePad), float64(margin+nodeH+70+frameTop)
 	shelfH := 0.0
 	for _, fr := range frames {
+		// Four columns of the widest node are what fits in maxWidth.
+		rowsPerCol := max(4, (len(fr.nodes)+3)/4)
 		cols := (len(fr.nodes) + rowsPerCol - 1) / rowsPerCol
 		rows := min(len(fr.nodes), rowsPerCol)
 		colW := 0.0
