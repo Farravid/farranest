@@ -112,7 +112,7 @@ type ApplyError struct {
 
 func (e *ApplyError) Error() string { return e.Message }
 
-var errReadOnly = &ApplyError{"read_only", "Farranest is in read-only mode (FARRANEST_READ_ONLY): it does not update or roll back"}
+var errReadOnly = &ApplyError{"read_only", "Farranest is in read-only mode (FARRANEST_READ_ONLY)"}
 
 func (m *Manager) now() time.Time {
 	if m.Now != nil {

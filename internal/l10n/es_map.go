@@ -65,7 +65,6 @@ func init() {
 		"the farranest-archify container is not running":                                        "el contenedor farranest-archify no está en marcha",
 		"Say which diagram to regenerate":                                                       "Di qué diagrama regenerar",
 		"The instructions are too long":                                                         "Las instrucciones son demasiado largas",
-		"The request is not valid JSON":                                                         "La petición no es un JSON válido",
 		"The scope must be changed, one or all":                                                 "El alcance tiene que ser changed, one o all",
 		"The link to the diagram has expired: reload the page":                                  "El enlace al diagrama ha caducado: recarga la página",
 		"Instructions need the diagrams agent to have a model (Automation › Pilot)":             "Las instrucciones necesitan que el agente de diagramas tenga un modelo (Automatización › Piloto)",

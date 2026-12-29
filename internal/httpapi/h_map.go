@@ -74,7 +74,7 @@ func (s *Server) mapRegenerate(w http.ResponseWriter, r *http.Request, c *req) {
 		Instructions string `json:"instructions"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil && r.ContentLength != 0 {
-		writeErr(w, 400, "bad_request", "The request is not valid JSON")
+		writeErr(w, 400, "bad_request", "The request body is not valid JSON")
 		return
 	}
 	switch body.Scope {

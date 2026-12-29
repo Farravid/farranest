@@ -497,7 +497,7 @@ type Patch struct {
 	Watch *bool   `json:"watch"`
 }
 
-var ErrNotFound = errors.New("that device does not exist")
+var ErrNotFound = errors.New("That device does not exist") // capital: the catalogue translates it by this text
 
 type snapshot struct {
 	MAC                string

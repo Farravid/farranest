@@ -440,7 +440,7 @@ func (s *Server) approvalDecide(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusForbidden, "csrf", "The request has no valid CSRF token; reload the page")
 			return
 		case !c.User.Has("admin"):
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "admin", "message": "The \"admin\" permission is needed to do this"})
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "forbidden", "required": "admin", "message": scopesMissing([]string{"admin"})})
 			return
 		}
 		by = c.actor()

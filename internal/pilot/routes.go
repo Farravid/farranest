@@ -194,7 +194,7 @@ func (p *Pilot) hPut(w http.ResponseWriter, r *http.Request, c caller.Caller) {
 	}
 	var in settingsInput
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil {
-		writeErr(w, 400, "bad_request", "The body is not valid JSON")
+		writeErr(w, 400, "bad_request", "The request body is not valid JSON")
 		return
 	}
 	if p.Update == nil {
@@ -254,7 +254,7 @@ func (p *Pilot) hUndo(w http.ResponseWriter, r *http.Request, c caller.Caller) {
 		writeErr(w, 404, "not_found", "That action does not exist")
 		return
 	case errors.Is(err, ErrNotUndoable):
-		writeErr(w, 409, "not_undoable", "This action cannot be undone (or is already undone)")
+		writeErr(w, 409, "not_undoable", "This action cannot be undone or was already undone")
 		return
 	case err != nil:
 		writeErr(w, 502, "undo_failed", err.Error())

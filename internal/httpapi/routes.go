@@ -101,7 +101,7 @@ func (s *Server) wrap(rt Route) http.HandlerFunc {
 			return
 		}
 		if rt.Acts && s.Cfg.ReadOnly {
-			writeErr(w, http.StatusForbidden, "read_only", "Farranest is in read-only mode (FARRANEST_READ_ONLY): it does not restart, stop, update or prune anything")
+			writeErr(w, http.StatusForbidden, "read_only", "Farranest is in read-only mode (FARRANEST_READ_ONLY)")
 			return
 		}
 		if (rt.Destructive || rt.destructiveIf != nil && rt.destructiveIf(r)) && c.Key != nil && !c.approved {

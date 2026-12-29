@@ -3432,7 +3432,7 @@ on('POST', '/pilot/actions/{id}/command', (m): PilotCommand => {
 })
 on('POST', '/pilot/actions/{id}/undo', (m) => {
   const a = pilotActions.find((x) => x.id === +m[1]) ?? fail(404, 'not_found', 'That action does not exist')
-  if (!a.undoable) fail(409, 'not_undoable', 'This action cannot be undone (or is already undone)')
+  if (!a.undoable) fail(409, 'not_undoable', 'This action cannot be undone or was already undone')
   a.state = 'undone'
   a.undoable = false
   a.note = `Undone by ${user.username}`
