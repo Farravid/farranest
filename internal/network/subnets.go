@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/farravid/farranest/internal/agentproto"
 	"github.com/farravid/farranest/internal/notify"
@@ -96,6 +97,27 @@ func (s *Service) sweptSubnets(ctx context.Context, cfg settings.Network, res ag
 		}
 	}
 	return w
+}
+
+// saveSubnets keeps the known subnets together with the devices that were
+// already in the ones just added. If one were saved without the other, those
+// devices would be known and nobody told.
+func (s *Service) saveSubnets(ctx context.Context, known []string, present []agentproto.ScanDevice, seq int64, now time.Time) error {
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, d := range present {
+		if err := insertDevice(ctx, tx, d, 1, "present when its subnet was added", seq, now); err != nil {
+			return err
+		}
+		sawIP(ctx, tx, normMAC(d.MAC), d.IP, now)
+	}
+	if err := kvPut(ctx, tx, kvSubnets, known); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // subnetsAdded tells once of the devices that were already in the subnets a

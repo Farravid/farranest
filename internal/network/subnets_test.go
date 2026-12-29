@@ -162,3 +162,22 @@ func TestSubnetWithAnotherMask(t *testing.T) {
 		}
 	}
 }
+
+// The first sweep of an added subnet that cannot be saved whole is as if it
+// had not happened: the next one tells of its devices.
+func TestAddedSubnetCutHalfway(t *testing.T) {
+	e := newEnv(t)
+	e.configure(t, home)
+	e.sweep(t, nil, laptop)
+	e.configure(t, home, iot)
+	if _, err := e.svc.DB.Exec(`CREATE TRIGGER cut BEFORE UPDATE ON kv WHEN NEW.key='` + kvSubnets + `' BEGIN SELECT RAISE(FAIL, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Ingest(e.ctx, agentproto.ScanResult{Subnets: []string{home, iot}, Devices: []agentproto.ScanDevice{laptop, plug, bulb}}); err == nil {
+		t.Fatal("the sweep was saved")
+	}
+	if _, err := e.svc.DB.Exec(`DROP TRIGGER cut`); err != nil {
+		t.Fatal(err)
+	}
+	wantNotices(t, e.sweep(t, nil, laptop, plug, bulb), "subnet_added New subnet on the network scanner: "+iot+" Devices found there and marked as known: 2.")
+}

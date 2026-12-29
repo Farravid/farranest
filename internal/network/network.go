@@ -138,7 +138,12 @@ func kvGet(ctx context.Context, db *sql.DB, key string, v any) bool {
 	return json.Unmarshal([]byte(raw), v) == nil
 }
 
-func kvPut(ctx context.Context, db *sql.DB, key string, v any) error {
+// execer is the database or a transaction.
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func kvPut(ctx context.Context, db execer, key string, v any) error {
 	b, _ := json.Marshal(v)
 	_, err := db.ExecContext(ctx, `INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, key, string(b))
 	return err
@@ -174,6 +179,7 @@ func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 	cfg := s.Settings.Get().Network
 	subnets := s.sweptSubnets(ctx, cfg, res, baselineDone)
 	found := map[netip.Prefix]int{}
+	var present []agentproto.ScanDevice // new ones, in a subnet just added
 	var fresh []Device
 	for _, d := range res.Devices {
 		mac := normMAC(d.MAC)
@@ -188,12 +194,11 @@ func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 			if baseline {
 				known, notes = 1, "present when Farranest was installed"
 			} else if p, ok := subnets.added(d.IP); ok {
-				known, notes = 1, "present when its subnet was added"
+				present = append(present, d)
 				found[p]++
+				continue
 			}
-			if _, err := s.DB.ExecContext(ctx, `INSERT INTO devices(mac,ip,vendor,random,mdns,netbios,dns,notes,known,first_seen,last_seen,last_scan,rtt_ms,via)
-				VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, mac, d.IP, d.Vendor, d.Random, d.Names.MDNS, d.Names.NetBIOS, d.Names.DNS, notes, known,
-				now.UnixMilli(), now.UnixMilli(), seq, d.RTTMs, string(via)); err != nil {
+			if err := insertDevice(ctx, s.DB, d, known, notes, seq, now); err != nil {
 				return err
 			}
 			if known == 0 {
@@ -215,10 +220,7 @@ func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 				return err
 			}
 		}
-		if d.IP != "" {
-			s.DB.ExecContext(ctx, `INSERT INTO device_ips(mac,ip,first_seen,last_seen) VALUES(?,?,?,?)
-				ON CONFLICT(mac,ip) DO UPDATE SET last_seen=excluded.last_seen`, mac, d.IP, now.UnixMilli(), now.UnixMilli())
-		}
+		sawIP(ctx, s.DB, mac, d.IP, now)
 	}
 	if baseline {
 		kvPut(ctx, s.DB, kvBaseline, true)
@@ -227,7 +229,7 @@ func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 		s.Audit.Record(ctx, "system", "network.baseline", "network", fmt.Sprintf("Network baseline: %d known devices", len(res.Devices)), nil)
 	}
 	if subnets.known != nil {
-		if err := kvPut(ctx, s.DB, kvSubnets, subnets.known); err != nil {
+		if err := s.saveSubnets(ctx, subnets.known, present, seq, now); err != nil {
 			return err
 		}
 	}
@@ -251,6 +253,21 @@ func (s *Service) Ingest(ctx context.Context, res agentproto.ScanResult) error {
 	s.Hub.Publish("scanner", map[string]any{"lastScan": last})
 	s.Hub.Publish("device", map[string]any{"scan": seq, "new": len(fresh)})
 	return nil
+}
+
+func insertDevice(ctx context.Context, db execer, d agentproto.ScanDevice, known int, notes string, seq int64, now time.Time) error {
+	via, _ := json.Marshal(nonNil(d.Via))
+	_, err := db.ExecContext(ctx, `INSERT INTO devices(mac,ip,vendor,random,mdns,netbios,dns,notes,known,first_seen,last_seen,last_scan,rtt_ms,via)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, normMAC(d.MAC), d.IP, d.Vendor, d.Random, d.Names.MDNS, d.Names.NetBIOS, d.Names.DNS, notes, known,
+		now.UnixMilli(), now.UnixMilli(), seq, d.RTTMs, string(via))
+	return err
+}
+
+func sawIP(ctx context.Context, db execer, mac, ip string, now time.Time) {
+	if ip != "" {
+		db.ExecContext(ctx, `INSERT INTO device_ips(mac,ip,first_seen,last_seen) VALUES(?,?,?,?)
+			ON CONFLICT(mac,ip) DO UPDATE SET last_seen=excluded.last_seen`, mac, ip, now.UnixMilli(), now.UnixMilli())
+	}
 }
 
 func nonNil(v []string) []string {

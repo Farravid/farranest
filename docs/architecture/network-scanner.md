@@ -36,7 +36,8 @@ marks it known. `muted` silences a device.
 A **subnet added later** gets the same treatment (`subnets.go`): its first sweep
 without an error that finds a device there marks the devices it had not seen as
 known and sends one `subnet_added` notice with their number, plus an entry in
-the review summary. A device that was already unknown stays unknown, and one
+the review summary. Those devices and the list of subnets are saved in one
+transaction. A device that was already unknown stays unknown, and one
 inside a subnet that was already swept alerts as usual. The subnets swept so
 far are in `kv` (`network_known_subnets`). One that leaves the settings leaves
 the list, unless another one there overlaps it (the same network with another
