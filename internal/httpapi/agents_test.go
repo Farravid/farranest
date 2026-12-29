@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -234,6 +236,55 @@ func TestAIConnections(t *testing.T) {
 	_, au := c.doList("GET", "/api/v1/audit")
 	if au[0]["action"] != "settings.ai" || au[0]["undoable"] != true || !strings.Contains(fmt.Sprint(au[0]["summary"]), `connection “Local” deleted`) {
 		t.Fatalf("audit: %v", au[0])
+	}
+}
+
+// The password in the address of a connection is never shown, and saving the
+// address as shown keeps it, but only for the same server.
+func TestAIConnectionAddressPassword(t *testing.T) {
+	c := newAgentsServer(t)
+	pw := "hunter" + "22%40x"
+	at := func(user, rest string) string { return "http://" + user + ":" + pw + "@" + rest }
+	const conns = "/api/v1/settings/ai/connections"
+	resp, out := c.do("POST", conns, map[string]any{"name": "Mine", "provider": "openai", "baseUrl": at("sam", "ai.example.com/v1"), "model": "big", "default": true}, true)
+	const shown = "http://sam:‹hidden›@ai.example.com/v1"
+	if resp.StatusCode != 201 || out["baseUrl"] != shown {
+		t.Fatalf("create: %d %v", resp.StatusCode, out)
+	}
+	path := conns + "/" + out["id"].(string)
+	key := c.newKey("reader", []string{"read"}, false)
+	for _, get := range []string{conns, "/api/v1/settings", "/api/v1/agents", "/api/v1/agents/assistant", "/api/v1/audit", "/api/v1/outbound"} {
+		req, _ := http.NewRequest("GET", c.base+get, nil)
+		req.Header.Set("Authorization", "Bearer "+key)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 || strings.Contains(string(b), "hunter") {
+			t.Errorf("GET %s: %d %s", get, resp.StatusCode, b)
+		}
+	}
+	for _, x := range []struct {
+		send, saved string
+		code        int
+	}{
+		{shown, at("sam", "ai.example.com/v1"), 200},
+		{"http://sam:‹hidden›@AI.example.com/v2/", at("sam", "AI.example.com/v2"), 200},
+		{"http://sam:‹hidden›@evil.example.com/v1", at("sam", "AI.example.com/v2"), 400},
+		{"https://sam:‹hidden›@ai.example.com/v1", at("sam", "AI.example.com/v2"), 400},
+		{"http://sam:other@ai.example.com/v1", "http://sam:other@ai.example.com/v1", 200},
+		{"http://ai.example.com/v1", "http://ai.example.com/v1", 200},
+		{shown, "http://ai.example.com/v1", 400}, // there is none to keep
+	} {
+		resp, out := c.do("PUT", path, map[string]any{"baseUrl": x.send}, true)
+		if resp.StatusCode != x.code || x.code == 400 && out["error"] != "secret_needed" {
+			t.Errorf("save %s: %d %v", x.send, resp.StatusCode, out)
+		}
+		if a := c.srv.Settings.Get().AI; a.Conns[len(a.Conns)-1].BaseURL != x.saved {
+			t.Errorf("save %s: kept %s", x.send, a.Conns[len(a.Conns)-1].BaseURL)
+		}
 	}
 }
 

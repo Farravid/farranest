@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/farravid/farranest/internal/audit"
 	"github.com/farravid/farranest/internal/llm"
 	"github.com/farravid/farranest/internal/perfiles"
+	"github.com/farravid/farranest/internal/redact"
 	"github.com/farravid/farranest/internal/review"
 	"github.com/farravid/farranest/internal/settings"
 )
@@ -50,8 +52,31 @@ type aiConnView struct {
 	Agents []string `json:"agents"`
 }
 
+// addressPassword is the password in an address (http://sam:PASSWORD@host/v1).
+var addressPassword = regexp.MustCompile(`^([A-Za-z]+://[^/?#:]*:)([^/?#]*)@`)
+
+// maskAddress is an address as the API shows it.
+func maskAddress(raw string) string {
+	return addressPassword.ReplaceAllString(raw, "${1}"+redact.Masked+"@")
+}
+
+// unmaskAddress puts the saved password back in an address that comes as the
+// API showed it, unless it goes to another server.
+func unmaskAddress(raw, saved string) (string, error) {
+	m := addressPassword.FindStringSubmatch(raw)
+	if m == nil || m[2] != redact.Masked {
+		return raw, nil
+	}
+	if old := addressPassword.FindStringSubmatch(saved); old != nil {
+		if a := m[1] + old[2] + raw[len(m[0])-1:]; perfiles.SameServer(a, saved) {
+			return a, nil
+		}
+	}
+	return "", &fieldErr{"secret_needed", "Enter the password of the connection's address again (Farranest does not send the saved one to another server)"}
+}
+
 func (s *Server) connView(a settings.AI, c settings.AIConn) aiConnView {
-	v := aiConnView{ID: c.ID, Name: c.Name, Provider: c.Provider, BaseURL: c.BaseURL, Model: c.Model, HasKey: c.Key != "", NoBinary: noClaude(c.Provider), Default: c.ID == a.Default, Test: c.Test, Agents: []string{}}
+	v := aiConnView{ID: c.ID, Name: c.Name, Provider: c.Provider, BaseURL: maskAddress(c.BaseURL), Model: c.Model, HasKey: c.Key != "", NoBinary: noClaude(c.Provider), Default: c.ID == a.Default, Test: c.Test, Agents: []string{}}
 	if s.Agents != nil {
 		for _, p := range s.Agents.Using(c.ID) {
 			v.Agents = append(v.Agents, p.ID)
@@ -69,11 +94,11 @@ func noClaude(provider string) bool {
 	return err != nil
 }
 
-// publicConns is the connections without their keys.
+// publicConns is the connections without their keys and passwords.
 func publicConns(a settings.AI) []aiConnView {
 	out := make([]aiConnView, 0, len(a.Conns))
 	for _, c := range a.Conns {
-		out = append(out, aiConnView{ID: c.ID, Name: c.Name, Provider: c.Provider, BaseURL: c.BaseURL, Model: c.Model, HasKey: c.Key != "", NoBinary: noClaude(c.Provider), Default: c.ID == a.Default, Test: c.Test})
+		out = append(out, aiConnView{ID: c.ID, Name: c.Name, Provider: c.Provider, BaseURL: maskAddress(c.BaseURL), Model: c.Model, HasKey: c.Key != "", NoBinary: noClaude(c.Provider), Default: c.ID == a.Default, Test: c.Test})
 	}
 	return out
 }
@@ -110,7 +135,10 @@ func (s *Server) applyConn(a *settings.AI, c *settings.AIConn, in aiConnInput) e
 		c.Provider = *in.Provider
 	}
 	if in.BaseURL != nil {
-		c.BaseURL = strings.TrimRight(strings.TrimSpace(*in.BaseURL), "/")
+		var err error
+		if c.BaseURL, err = unmaskAddress(strings.TrimRight(strings.TrimSpace(*in.BaseURL), "/"), old.BaseURL); err != nil {
+			return err
+		}
 	}
 	if in.Model != nil {
 		c.Model = strings.TrimSpace(*in.Model)
