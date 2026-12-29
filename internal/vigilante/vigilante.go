@@ -249,36 +249,52 @@ func (v *Vigilante) Retry(ctx context.Context) {
 	}
 	v.sweep(ctx)
 	for _, kind := range []string{kindFirst, kindFollow} {
-		rows, err := v.DB.QueryContext(ctx, `SELECT d.incident_id FROM incident_diagnoses d JOIN incidents i ON i.id=d.incident_id
-			WHERE d.kind=? AND d.state='failed' AND d.retry_at<=? AND i.ended_at IS NULL AND i.suppressed_by IS NULL
-			AND NOT EXISTS (SELECT 1 FROM pilot_actions a WHERE a.state IN ('applying','verifying') AND json_extract(a.params,'$.monitorId')=i.monitor_id)
-			ORDER BY d.incident_id`, kind, v.now().UnixMilli())
-		if err != nil {
-			return
+		for v.retryGroup(ctx, kind) {
 		}
-		var ids []int64
-		for rows.Next() {
-			var id int64
-			rows.Scan(&id)
+	}
+}
+
+// retryGroup asks again for the oldest diagnosis that is due, with those of the
+// incidents that started together with it. False: none is due, or none may run.
+func (v *Vigilante) retryGroup(ctx context.Context, kind string) bool {
+	rows, err := v.DB.QueryContext(ctx, `SELECT d.incident_id, i.started_at FROM incident_diagnoses d JOIN incidents i ON i.id=d.incident_id
+		WHERE d.kind=? AND d.state='failed' AND d.retry_at<=? AND i.ended_at IS NULL AND i.suppressed_by IS NULL
+		AND NOT EXISTS (SELECT 1 FROM pilot_actions a WHERE a.state IN ('applying','verifying') AND json_extract(a.params,'$.monitorId')=i.monitor_id)
+		ORDER BY i.started_at, d.incident_id`, kind, v.now().UnixMilli())
+	if err != nil {
+		return false
+	}
+	var ids []int64
+	var first int64
+	for rows.Next() {
+		var id, started int64
+		rows.Scan(&id, &started)
+		if len(ids) == 0 {
+			first = started
+		}
+		if started-first <= v.delay().Milliseconds() {
 			ids = append(ids, id)
 		}
-		rows.Close()
-		if len(ids) == 0 || !v.allow() {
-			continue
-		}
-		var failed *int64
-		for _, id := range ids {
-			v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='pending', at=? WHERE incident_id=? AND kind=?`, v.now().UnixMilli(), id, kind)
-			in := &incident{ID: id}
-			var started int64
-			v.DB.QueryRowContext(ctx, `SELECT monitor_id, started_at FROM incidents WHERE id=?`, id).Scan(&in.MonitorID, &started)
-			in.StartedAt = time.UnixMilli(started)
-			if acts, _ := v.tried(ctx, in); failed == nil && len(acts) > 0 {
-				failed = &acts[0]
-			}
-		}
-		v.run(ctx, ids, kind, failed)
 	}
+	rows.Close()
+	if len(ids) == 0 || !v.allow() {
+		return false
+	}
+	var failed *int64
+	for _, id := range ids {
+		if _, err := v.DB.ExecContext(ctx, `UPDATE incident_diagnoses SET state='pending', at=? WHERE incident_id=? AND kind=?`, v.now().UnixMilli(), id, kind); err != nil {
+			return false // still due: the next pass
+		}
+		in := &incident{ID: id}
+		var started int64
+		v.DB.QueryRowContext(ctx, `SELECT monitor_id, started_at FROM incidents WHERE id=?`, id).Scan(&in.MonitorID, &started)
+		in.StartedAt = time.UnixMilli(started)
+		if acts, _ := v.tried(ctx, in); failed == nil && len(acts) > 0 {
+			failed = &acts[0]
+		}
+	}
+	v.run(ctx, ids, kind, failed)
+	return true
 }
 
 // maxReopened is how many times a diagnosis is asked again because its
@@ -412,9 +428,9 @@ func (v *Vigilante) Defer(ctx context.Context, id int64) bool {
 // than those that failed.
 func (v *Vigilante) FollowUp(ctx context.Context, actionID int64) {
 	var inc int64
-	if v.DB.QueryRowContext(ctx, `SELECT n.id FROM pilot_actions a JOIN incident_diagnoses d ON d.action_id=a.id AND d.kind=?
+	if v.DB.QueryRowContext(ctx, `SELECT n.id FROM pilot_actions a JOIN incident_diagnoses d ON d.action_id=a.id
 		JOIN incidents i ON i.id=d.incident_id JOIN incidents n ON n.monitor_id=i.monitor_id AND n.id>=i.id AND n.ended_at IS NULL AND n.suppressed_by IS NULL
-		WHERE a.id=? AND a.source=? AND (a.state='failed' OR a.`+undoneByPilot+`) ORDER BY n.id LIMIT 1`, kindFirst, actionID, "agent:"+Agent).Scan(&inc) != nil {
+		WHERE a.id=? AND a.source=? AND (a.state='failed' OR a.`+undoneByPilot+`) ORDER BY n.id LIMIT 1`, actionID, "agent:"+Agent).Scan(&inc) != nil {
 		return
 	}
 	if v.On != nil && !v.On() {
