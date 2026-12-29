@@ -790,6 +790,7 @@ func TestApproveSkipsAClosedIncident(t *testing.T) {
 	ctx := context.Background()
 	w.p.DB.Exec(`INSERT INTO monitors(id,config,created_at) VALUES(5,'{}',0)`)
 	w.p.DB.Exec(`INSERT INTO incidents(id,monitor_id,status,started_at,ended_at,cause) VALUES(3,5,'down',0,NULL,'x')`)
+	w.doer.resp = map[string]string{"GET /api/v1/containers": `[{"id":"1:x","image":"x:1","state":"running"}]`}
 	w.set.Policies["runbooks.on_alert"] = "ask"
 	d := w.p.Decide(ctx, pilotgate.Request{Action: pilotgate.RunbooksOnAlert, Target: "incident:3", Title: "Restart x", Source: "agent:watchdog",
 		Params: json.RawMessage(`{"runbookId":"restart","target":"1:x","incidentId":3,"monitorId":5}`)})

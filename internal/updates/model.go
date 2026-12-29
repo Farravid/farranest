@@ -46,6 +46,12 @@ type Version struct {
 	Digest string `json:"digest"`
 }
 
+// Sighting is when a check first found an image.
+type Sighting struct {
+	Digest string    `json:"digest"`
+	At     time.Time `json:"at"`
+}
+
 type Available struct {
 	Tag     string    `json:"tag"`
 	Digest  string    `json:"digest"`
@@ -105,6 +111,9 @@ type Item struct {
 	RetryAt    *time.Time      `json:"retryAt"`
 	Error      *string         `json:"error"`
 	RunID      *int64          `json:"runId"`
+	// FirstSeen is kept from one check to the next, through failed ones: the
+	// minimum age of an image with no believable date counts from it.
+	FirstSeen *Sighting `json:"firstSeen,omitempty"`
 	// Policy extras shown in the editor.
 	VerifySeconds int    `json:"verifySeconds"`
 	SkippedTag    string `json:"skippedTag,omitempty"`

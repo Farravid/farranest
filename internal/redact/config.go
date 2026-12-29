@@ -381,7 +381,10 @@ func xmlValues(s string) string {
 			secret = true
 		}
 		if secret || until != "" {
-			attrs = xmlAttr.ReplaceAllString(attrs, `${1}"`+Masked+`"`)
+			// The lines of a value on several stay: edits go by line number.
+			attrs = xmlAttr.ReplaceAllStringFunc(attrs, func(a string) string {
+				return xmlAttr.FindStringSubmatch(a)[1] + `"` + Masked + strings.Repeat("\n", strings.Count(a, "\n")) + `"`
+			})
 		}
 		b.WriteString(s[m[0]:m[6]] + attrs + ">")
 		if secret && until == "" && !strings.HasSuffix(attrs, "/") && !unclosed[name] {

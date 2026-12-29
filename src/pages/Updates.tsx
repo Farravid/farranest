@@ -22,7 +22,7 @@ import {
 import { containerStatus } from '../lib/containerStatus'
 import { imageBase, imageTag } from '../lib/image'
 import { Fragment, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { act, api, ApiError } from '../api/client'
+import { act, api } from '../api/client'
 import { invalidate, onLiveEvent, setQueryData, useQuery } from '../api/store'
 import type {
   Assessment,
@@ -51,6 +51,7 @@ import { useReadOnly, useSession } from '../session'
 import { ChangeBadge, shortDigest } from '../components/ChangeBadge'
 import { ChatText } from '../components/Chat'
 import { openChat, useChatStatus } from '../lib/chat'
+import { errText } from '../lib/errText'
 import { SystemFigures, SystemUpdates } from './SystemUpdates'
 
 // ---------- shared helpers ----------
@@ -257,7 +258,7 @@ function useApply() {
       }
       navigate(`/containers/runs/${res.id}`)
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(e, t), tone: 'error' })
     }
   }
 }
@@ -278,7 +279,7 @@ function useRevert() {
       if ('approval' in res) return toast({ text: t('upd.awaitsApproval') })
       navigate(`/containers/runs/${res.id}`)
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(e, t), tone: 'error' })
     }
   }
 }
@@ -298,7 +299,7 @@ function DisabledBanner({ airgap }: { airgap: boolean }) {
       invalidate('/widgets/updates')
       toast({ text: t('upd.enabled'), undo: { action: 'settings.updates', target: 'settings:updates' } })
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(e, t), tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -708,7 +709,7 @@ export function UpdateDetailPage({ id }: { id: string }) {
       invalidate('/updates')
       toast({ text: t('upd.skipped', { tag: it.available.tag }) })
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(e, t), tone: 'error' })
     }
   }
 
@@ -719,7 +720,7 @@ export function UpdateDetailPage({ id }: { id: string }) {
       invalidate('/updates')
       toast({ text: t('upd.unskipped', { tag: it.available?.tag ?? '' }) })
     } catch (e) {
-      toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(e, t), tone: 'error' })
     }
   }
 
@@ -1096,7 +1097,7 @@ function StrategyCard({ it, onSaved }: { it: UpdateDetail; onSaved: () => void }
       invalidate('/updates')
       toast({ text: t('upd.policySaved') })
     } catch (er) {
-      setErr(er instanceof ApiError && er.message !== er.code ? er.message : t('error.generic.title'))
+      setErr(errText(er, t))
     } finally {
       setBusy(false)
     }
@@ -1400,7 +1401,7 @@ function FixPanel({ run }: { run: UpdateRun }) {
   const none = !fix && q.error?.status === 404
   // A third-party app's fix is written to the compose on its machine, not a PR.
   const host = run.mode === 'compose'
-  const fail = (e: unknown) => toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+  const fail = (e: unknown) => toast({ text: errText(e, t), tone: 'error' })
 
   const generate = async () => {
     setBusy('generate')

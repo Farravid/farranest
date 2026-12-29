@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { api, ApiError, subscribe } from './client.ts'
 import type { Monitor, Service } from './types'
 import { appendBeats, type BeatEvent, type BeatsByMonitor } from '../lib/beats.ts'
@@ -137,28 +137,6 @@ export function useQuery<T>(key: string | null, refetchMs?: number): QueryResult
     loading: !!key && snap?.data === undefined && !snap?.error,
     reload: () => key && void load(key),
   }
-}
-
-export function useMutation<A, R>(fn: (arg: A) => Promise<R>) {
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<ApiError | undefined>()
-  const run = useCallback(
-    async (arg: A): Promise<R | undefined> => {
-      setBusy(true)
-      setError(undefined)
-      try {
-        return await fn(arg)
-      } catch (err) {
-        const e = err instanceof ApiError ? err : new ApiError(0, { error: 'unknown' })
-        setError(e)
-        throw e
-      } finally {
-        setBusy(false)
-      }
-    },
-    [fn],
-  )
-  return { run, busy, error, reset: () => setError(undefined) }
 }
 
 type StatusListener = (type: string, data: unknown) => void

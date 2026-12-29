@@ -44,12 +44,13 @@ type Run struct {
 	failed []Failure
 }
 
-// Failure is a diagram the agent could not redraw while others were kept.
+// Failure is a diagram that could not be redrawn while others were kept.
 type Failure struct {
 	Name  string `json:"name"`
 	Title string `json:"title,omitempty"`
 	// Reason: refused (by archify, after the repairs), model (the repair got no
-	// answer) or renderer (archify could not draw it).
+	// answer), renderer (archify could not draw it) rejected (by archify, as
+	// the rules draw it) or noAi (only the AI draws it, and there is none).
 	Reason string `json:"reason"`
 	// Kept: the diagram existed, and what is shown is from before.
 	Kept bool `json:"kept"`
@@ -62,11 +63,16 @@ type State struct {
 	Fingerprint string `json:"fingerprint,omitempty"`
 	Lang        string `json:"lang,omitempty"`
 	// Changed is when the facts first differed from Fingerprint (zero when
-	// they don't): the debounce before regenerating.
+	// they don't), Seen their fingerprint at the last look and SeenAt since
+	// when it is that one: the debounce before regenerating.
 	Changed time.Time `json:"changed,omitzero"`
+	Seen    string    `json:"seen,omitempty"`
+	SeenAt  time.Time `json:"seenAt,omitzero"`
 	LastAI  time.Time `json:"lastAi,omitzero"`
 	// NextAI is when an automatic AI pass may run again (aiWait).
 	NextAI time.Time `json:"nextAi,omitzero"`
+	// NextRules is when the rules may try again on their own after a failure.
+	NextRules time.Time `json:"nextRules,omitzero"`
 	// NoAnswer: the model gave no answer to the last AI pass, so NextAI also
 	// holds back a daily one.
 	NoAnswer bool `json:"noAnswer,omitempty"`

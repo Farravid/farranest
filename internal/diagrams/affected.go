@@ -9,8 +9,10 @@ import (
 // without asking the AI, so only those are redrawn (and sent to the model).
 //
 //   - With no previous facts, or a new language: all of them.
-//   - A change that belongs to the whole homelab (router, LAN, proxy,
-//     routes without a machine): the overview.
+//   - A change that belongs to the whole homelab (router, LAN, proxy): the
+//     overview.
+//   - A route: the overview and the proxy's machine, which say how many there
+//     are, and the machine it ends on.
 //   - A change on a machine: its diagram; and the overview too, unless only
 //     details changed (ports, image, dependencies) of containers and
 //     services that were there and still are in the same project.
@@ -67,6 +69,13 @@ func Affected(f Facts, prev *Facts, langChanged bool, specs map[string]Spec, cur
 			out[n] = why
 		}
 	}
+	machine := func(slug, why string) {
+		md := MachineDiagram(slug)
+		_, drawn := specs[md]
+		if _, ok := cur[md]; ok || drawn {
+			mark(md, why)
+		}
+	}
 	for _, l := range append(append([]string{}, added...), removed...) {
 		parts := strings.Split(l, "|")
 		if len(parts) < 3 {
@@ -77,16 +86,21 @@ func Affected(f Facts, prev *Facts, langChanged bool, specs map[string]Spec, cur
 			jobsOn[scope] = true
 			continue
 		}
+		if kind == "route" && len(parts) > 3 {
+			for _, ff := range []Facts{*prev, f} {
+				if ff.Proxy != nil {
+					machine(ff.Proxy.Machine, "route "+name+" changed")
+				}
+			}
+			if slug, ok := strings.CutPrefix(parts[3], "machine:"); ok {
+				machine(slug, "route "+name+" changed")
+			}
+		}
 		if scope == "*" {
 			mark(Overview, kind+" changed")
 			continue
 		}
-		md := MachineDiagram(scope)
-		if _, ok := specs[md]; ok {
-			mark(md, fmt.Sprintf("%s %s changed", kind, name))
-		} else if _, ok := cur[md]; ok {
-			mark(md, fmt.Sprintf("%s %s changed", kind, name))
-		}
+		machine(scope, fmt.Sprintf("%s %s changed", kind, name))
 		switch kind {
 		case "container", "unit":
 			names = append(names, name)
@@ -97,7 +111,6 @@ func Affected(f Facts, prev *Facts, langChanged bool, specs map[string]Spec, cur
 			if !(was[key] && now[key]) {
 				mark(Overview, fmt.Sprintf("%s %s added or removed", kind, name))
 			}
-		case "route":
 		default:
 			mark(Overview, kind+" "+name+" changed")
 		}

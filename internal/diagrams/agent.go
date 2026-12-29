@@ -123,6 +123,11 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 	var deleted []string
 	var problems []string
 	summary := ""
+	// Asked for one diagram, what no diagram showed before is not its to fix.
+	var owed []string
+	if p.opts.Scope == "one" {
+		owed = Missing(p.facts, Visible(irFiles(p.current)))
+	}
 	for pass := 1; pass <= 2; pass++ {
 		msg := s.message(p, editable, refs, problems, put)
 		rep, err := s.ask(ctx, perfiles.Call{Agent: "diagrams", Mode: "regenerate", User: msg, Link: "/infrastructure/map",
@@ -153,9 +158,9 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 			for _, c := range d.Diagrams {
 				dd, err := s.finish(ctx, Spec{Name: c.Name, Type: c.Type, IR: c.IR, Story: story(c.Story, p.current[c.Name])}, run)
 				if err != nil {
-					problems = append(problems, err.Error())
 					// The version the first pass drew stands: nothing to tell.
 					if _, ok := put[c.Name]; !ok {
+						problems = append(problems, err.Error())
 						cur, kept := p.current[c.Name]
 						failed[c.Name] = Failure{Name: c.Name, Title: cmp.Or(cur.Title, clean(title(c.IR), 120)), Reason: reason(err), Kept: kept}
 						why[c.Name] = err.Error()
@@ -168,6 +173,7 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 			}
 			deleted = union(d.Deleted, p.gone)
 			for _, n := range deleted {
+				delete(put, n)
 				delete(failed, n)
 			}
 		}
@@ -190,7 +196,11 @@ func (s *Service) aiPass(ctx context.Context, p *plan, run *Run) ([]Diagram, []s
 		} else if len(final) > MaxDiagrams {
 			problems = append(problems, fmt.Sprintf("there would be %d diagrams and the most is %d", len(final), MaxDiagrams))
 		}
-		problems = append(problems, Missing(p.facts, Visible(irFiles(final)))...)
+		for _, m := range Missing(p.facts, Visible(irFiles(final))) {
+			if !slicesContains(owed, m) {
+				problems = append(problems, m)
+			}
+		}
 		problems = append(problems, Dangling(final)...)
 		sort.Strings(problems)
 		if len(problems) == 0 {
@@ -357,7 +367,7 @@ func (s *Service) checkDelivery(p *plan, editable []string, d delivery, done map
 		switch {
 		case !exists && !delivered:
 			return fmt.Errorf("%q cannot be deleted: it is not a diagram", clean(n, 60))
-		case !slicesContains(editable, n):
+		case !delivered && !slicesContains(editable, n):
 			return fmt.Errorf("%s was not editable in this call: it cannot be deleted", n)
 		case seen[n]:
 			return fmt.Errorf("%s is both delivered and deleted", n)

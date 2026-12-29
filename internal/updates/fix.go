@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/farravid/farranest/internal/audit"
+	"github.com/farravid/farranest/internal/gitops"
 	"github.com/farravid/farranest/internal/perfiles"
 	"github.com/farravid/farranest/internal/upd"
 )
@@ -320,7 +321,10 @@ func (m *Manager) ProposeFix(ctx context.Context, runID int64, actor Actor) (Fix
 	var composePath, service string
 	if run.Mode == "compose" {
 		h := m.host()
-		hl, _ := m.hostLocate(ctx, t)
+		hl, lerr := m.hostLocate(ctx, t)
+		if gitops.IsNeedsPerson(lerr) {
+			return Fix{}, &ApplyError{"no_compose", fmt.Sprintf("Farranest cannot change this container's compose file (%s)", lerr)}
+		}
 		if h == nil || hl == nil || hl.Line == 0 {
 			return Fix{}, &ApplyError{"no_compose", "Farranest cannot change the compose file of this container on its machine"}
 		}

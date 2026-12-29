@@ -8,6 +8,7 @@ import { setHandsOff, useHandsOff } from '../components/HandsOff'
 import { EmptyState, ErrorState, Field, LiveDot, LoginMark, Menu, PageHeader, Skeleton, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
 import { openChat, useChatStatus } from '../lib/chat'
+import { errText } from '../lib/errText'
 import { ServiceIcon } from '../lib/icons'
 import { MAX_IMAGE, readImage } from '../lib/ownImage'
 import { Link, navigate } from '../lib/router'
@@ -224,7 +225,7 @@ function Services({ onEdit, showIgnored }: { onEdit: (s: Service) => void; showI
     return [...m.entries()].sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b))
   }, [active, t])
 
-  const fail = (e: unknown) => toast({ text: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title'), tone: 'error' })
+  const fail = (e: unknown) => toast({ text: errText(e, t), tone: 'error' })
   const archive = async (s: Service) => {
     const ok = await confirm({ title: t('archive.serviceTitle', { name: s.name }), body: t('archive.serviceBody'), action: t('archive.serviceAction') })
     if (!ok) return
@@ -610,7 +611,7 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
       const reason = code === 'too_large' ? t('form.imageTooLarge') : code === 'bad_image' ? t('form.imageBad') : ''
       if (imageStep && fieldsSaved) setErr({ image: [t('form.imageNotSaved'), reason].filter(Boolean).join(' ') })
       else if (reason) setErr({ image: reason })
-      else setErr({ form: e instanceof ApiError && e.message !== e.code ? e.message : t('error.generic.title') })
+      else setErr({ form: errText(e, t) })
     } finally {
       setBusy(false)
     }

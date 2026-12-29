@@ -99,19 +99,26 @@ func Build(f Facts, lang string, brands []string) []Spec {
 	for _, id := range brands {
 		b.brands[id] = true
 	}
-	var specs []Spec
-	children := map[string]bool{}
+	children := withDiagram(f)
+	specs := []Spec{b.overview(f, children)}
 	for _, m := range f.Machines {
-		if len(specs) == MaxDiagrams-1 {
-			break
+		if children[m.Slug] {
+			specs = append(specs, b.machine(f, m, children))
 		}
-		if len(m.Containers)+len(m.Units) == 0 {
-			continue
-		}
-		children[m.Slug] = true
-		specs = append(specs, b.machine(f, m))
 	}
-	return append([]Spec{b.overview(f, children)}, specs...)
+	return specs
+}
+
+// withDiagram says which machines, by slug, have a diagram of their own: the
+// first ones that run something, as many as fit next to the overview.
+func withDiagram(f Facts) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range f.Machines {
+		if len(m.Containers)+len(m.Units) > 0 && len(out) < MaxDiagrams-1 {
+			out[m.Slug] = true
+		}
+	}
+	return out
 }
 
 // MachineDiagram is the name of a machine's diagram.
@@ -280,6 +287,7 @@ func (b builder) overview(f Facts, children map[string]bool) Spec {
 	a := arch{SchemaVersion: 1, DiagramType: "architecture", Meta: b.meta(b.t("Homelab overview"), Overview, "")}
 	x := float64(margin)
 	add := func(c comp) { a.Components = append(a.Components, c) }
+	used := map[string]bool{}
 	add(comp{ID: "internet", Type: "external", Label: "Internet", Pos: [2]float64{x, margin}, Size: [2]float64{120, nodeH}})
 	x += 120 + 90
 	routerID := ""
@@ -364,7 +372,7 @@ func (b builder) overview(f Facts, children map[string]bool) Spec {
 		cellW := (c.w - float64(c.cols-1)*gapX) / float64(c.cols)
 		for j, g := range c.groups {
 			r, k := j/c.cols, j%c.cols
-			id := nodeID("g_"+m.Slug, g.label)
+			id := unique(nodeID("g_"+m.Slug, g.label), used)
 			typ, sub := "backend", fit(g.apps, cellW)
 			if g.label == b.t("Native services") {
 				typ = "messagebus"
@@ -419,11 +427,12 @@ func (b builder) overview(f Facts, children map[string]bool) Spec {
 
 // machine: one machine's containers by compose project, each framed, with
 // the routes that reach them and what they depend on.
-func (b builder) machine(f Facts, m Machine) Spec {
+func (b builder) machine(f Facts, m Machine, children map[string]bool) Spec {
 	name := MachineDiagram(m.Slug)
 	a := arch{SchemaVersion: 1, DiagramType: "architecture", Meta: b.meta(b.t("%s: what runs on it", m.Name), name, Overview)}
 	add := func(c comp) { a.Components = append(a.Components, c) }
 	ids := map[string]string{}
+	used := map[string]bool{}
 
 	// Top row: the machine and the proxy that reaches it.
 	head := nodeID("m", m.Slug)
@@ -443,8 +452,12 @@ func (b builder) machine(f Facts, m Machine) Spec {
 	if f.Proxy != nil && routed > 0 && f.Proxy.Machine != m.Slug {
 		proxyID = "proxy"
 		sub := b.t("on %s · %d routes here", f.Proxy.Machine, routed)
+		href := ""
+		if children[f.Proxy.Machine] {
+			href = MachineDiagram(f.Proxy.Machine) + ".html"
+		}
 		add(comp{ID: proxyID, Type: "security", Label: f.Proxy.Name, Sublabel: sub, Brand: b.brand(f.Proxy.Image, f.Proxy.Name),
-			Href: MachineDiagram(f.Proxy.Machine) + ".html", Pos: [2]float64{margin + hw + 90, margin}, Size: [2]float64{textW(f.Proxy.Name, sub, 180), nodeH}})
+			Href: href, Pos: [2]float64{margin + hw + 90, margin}, Size: [2]float64{textW(f.Proxy.Name, sub, 180), nodeH}})
 	}
 
 	// Frames: compose projects (several containers), then the loose ones,
@@ -491,7 +504,7 @@ func (b builder) machine(f Facts, m Machine) Spec {
 		case c.VPN || isProxy:
 			typ = "security"
 		}
-		id := nodeID("c", c.Name)
+		id := unique(nodeID("c", c.Name), used)
 		ids[c.Name] = id
 		return comp{ID: id, Type: typ, Label: c.Name, Sublabel: sub, Tag: tag, Brand: b.brand(c.Image, c.Name), Size: [2]float64{textW(c.Name, longer(sub, tag), 160), nodeH}}
 	}
@@ -521,7 +534,7 @@ func (b builder) machine(f Facts, m Machine) Spec {
 			if len(u.Ports) > 0 {
 				tag = ":" + strings.Join(u.Ports[:min(len(u.Ports), 3)], " :")
 			}
-			id := nodeID("u", u.Name)
+			id := unique(nodeID("u", u.Name), used)
 			fr.nodes = append(fr.nodes, comp{ID: id, Type: "messagebus", Label: u.Name, Sublabel: sub, Tag: tag, Size: [2]float64{textW(u.Name, sub, 160), nodeH}})
 		}
 		frames = append(frames, fr)
@@ -540,16 +553,17 @@ func (b builder) machine(f Facts, m Machine) Spec {
 			default:
 				continue
 			}
-			fr.nodes = append(fr.nodes, comp{ID: nodeID("r", r.Host), Type: "external", Label: r.Host, Sublabel: sub, Size: [2]float64{textW(r.Host, sub, 160), nodeH}})
+			fr.nodes = append(fr.nodes, comp{ID: unique(nodeID("r", r.Host), used), Type: "external", Label: r.Host, Sublabel: sub, Size: [2]float64{textW(r.Host, sub, 160), nodeH}})
 		}
 		if len(fr.nodes) > 0 {
 			frames = append(frames, fr)
 		}
 	}
-	const rowsPerCol = 4
 	x, y := float64(margin+framePad), float64(margin+nodeH+70+frameTop)
 	shelfH := 0.0
 	for _, fr := range frames {
+		// Four columns of the widest node are what fits in maxWidth.
+		rowsPerCol := max(4, (len(fr.nodes)+3)/4)
 		cols := (len(fr.nodes) + rowsPerCol - 1) / rowsPerCol
 		rows := min(len(fr.nodes), rowsPerCol)
 		colW := 0.0

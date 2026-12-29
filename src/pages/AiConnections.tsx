@@ -8,6 +8,7 @@ import { ErrorState, Field, Skeleton, Switch } from '../components/ui'
 import { useI18n, type T } from '../i18n'
 import { OutsideTools } from './OutsideTools'
 import { Block, Row, SectionHead } from './settingsKit'
+import { errText } from '../lib/errText'
 
 /** Claude Code's models, by the CLI's aliases. */
 export const claudeModels = ['sonnet', 'opus', 'haiku']
@@ -101,7 +102,7 @@ export function ConnectionForm({
     try {
       onSaved(c ? await api.put<AiConnection>(`/settings/ai/connections/${c.id}`, body) : await api.post<AiConnection>('/settings/ai/connections', body))
     } catch (x) {
-      setErr(x instanceof ApiError && x.message !== x.code ? x.message : t('error.generic.title'))
+      setErr(errText(x, t))
     } finally {
       setBusy(false)
     }

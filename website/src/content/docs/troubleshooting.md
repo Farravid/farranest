@@ -70,7 +70,7 @@ The hub's own log also says `local agent socket not available; retrying in the b
 
 - **"AI chat is turned off in Settings → AI"** when you press *Test*: turn on *Enable AI* first.
 - **The connection is refused**: with `127.0.0.1` or `localhost` in the address, Farranest looks inside its own container. Use `host.docker.internal` for a model on the same server, and make the model listen beyond `127.0.0.1`.
-- **The model answers but does not use tools, or loses the thread**: choose a model that supports tool calling and give it enough context. See [AI](../ai/#what-a-connection-can-be).
+- **The model answers but does not use tools, or loses the thread**: choose a model that supports tool calling and give it enough context. See [AI](../ai-connections/#what-a-connection-can-be).
 
 ## The page says there is no connection
 

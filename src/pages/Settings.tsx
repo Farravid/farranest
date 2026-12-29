@@ -57,6 +57,7 @@ import { endOfDay } from '../lib/dates'
 import { useI18n, type Key, type Lang, type T } from '../i18n'
 import { actorName } from '../lib/actor'
 import { subnetOf } from '../lib/cidr'
+import { errText } from '../lib/errText'
 import { Link } from '../lib/router'
 import { applyTheme, getThemePref, type ThemePref } from '../lib/theme'
 import { useFeed } from '../lib/useFeed'
@@ -163,7 +164,6 @@ export function Settings({ section = 'appearance' }: { section?: string }) {
 }
 
 /** The server explains validation problems in plain words (e.g. a proxy header without its IP). */
-const errText = (err: unknown, t: T) => (err instanceof ApiError && err.message && err.message !== err.code ? err.message : t('error.generic.title'))
 
 /** Load /settings, edit one section locally, PUT it back. */
 function useSettingsSection<K extends keyof SettingsT>(key: K) {
@@ -865,7 +865,6 @@ function Discovery() {
     setScanning(true)
     try {
       await api.post('/discovery/scan')
-      invalidate('/discovered')
       q.reload()
       toast({ text: t('discovery.scanStarted') })
     } catch (err) {
@@ -1680,7 +1679,7 @@ function Audit() {
     try {
       await api.post(`/audit/${e.id}/undo`)
       q.change(e.id, { undoneAt: new Date().toISOString() })
-      ;['/audit', '/services', '/monitors', '/discovered', '/maintenance', '/settings', '/uptime'].forEach((k) => invalidate(k))
+      ;['/audit', '/services', '/monitors', '/maintenance', '/settings', '/uptime'].forEach((k) => invalidate(k))
       toast({ text: t('toast.undone') })
     } catch (err) {
       // E.g. an older settings change while a newer one is still in place.

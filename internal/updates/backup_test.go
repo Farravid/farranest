@@ -63,6 +63,45 @@ func TestRollbackSaysWhatDidNotComeBack(t *testing.T) {
 	}
 }
 
+// A major with its data out of reach has no copy: it is not made, and the
+// person is told which folder is missing. What is of the system is not data.
+func TestMajorWithDataOutOfReach(t *testing.T) {
+	for name, c := range map[string]struct {
+		left     []string
+		oldAgent bool
+		says     string // "": it goes on
+	}{
+		"data outside":             {[]string{"/etc/localtime", "/mnt/pool/data"}, false, "because /mnt/pool/data is outside"},
+		"only the system's":        {[]string{"/etc/localtime", "/run/dbus", "/sys"}, false, ""},
+		"no data":                  {nil, false, ""},
+		"an agent that can't tell": {nil, true, "too old"},
+		"a name like the system's": {[]string{"/devel/app"}, false, "/devel/app"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, h := backupSetup(t)
+			h.noData, h.leftOut, h.oldAgent = true, c.left, c.oldAgent
+			run := apply(t, m, "2.0.0")
+			if run.ChangeKind != "major" {
+				t.Fatalf("change %s", run.ChangeKind)
+			}
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if c.says == "" {
+				if run.State != RSucceeded || stepOf(run, stepBackup).Status != "skipped" {
+					t.Errorf("%s %+v", run.State, stepOf(run, stepBackup))
+				}
+				return
+			}
+			if run.State != RFailed || run.KeptNew || run.Diagnosis == nil || !strings.Contains(*run.Diagnosis, c.says) || strings.Contains(*run.Diagnosis, "localtime") {
+				t.Errorf("%s %v", run.State, run.Diagnosis)
+			}
+			if len(h.ups) != 0 || h.files[hostCompose] != testCompose {
+				t.Errorf("touched: %v", h.ups)
+			}
+		})
+	}
+}
+
 // A minor that fails goes back to the old version with its data as it was.
 func TestBackupFailedMinorRestoresTheData(t *testing.T) {
 	m, h := backupSetup(t)

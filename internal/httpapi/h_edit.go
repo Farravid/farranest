@@ -29,7 +29,7 @@ func (s *Server) editErr(w http.ResponseWriter, err error) {
 		writeErr(w, 403, "own_file", err.Error())
 	case errors.Is(err, appedit.ErrBusy):
 		writeErr(w, 409, "busy", err.Error())
-	case errors.Is(err, appedit.ErrMoved):
+	case errors.Is(err, appedit.ErrMoved), errors.Is(err, appedit.ErrGitDiffers):
 		writeErr(w, 409, "moved", err.Error())
 	case errors.Is(err, appedit.ErrOnly):
 		writeErr(w, 403, "read_only", "Farranest is in read-only mode (FARRANEST_READ_ONLY)")

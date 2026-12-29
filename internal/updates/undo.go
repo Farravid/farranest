@@ -17,6 +17,9 @@ func (m *Manager) RegisterUndo(l *audit.Log) {
 type skipUndo struct {
 	Container string `json:"container"`
 	Tag       string `json:"tag"` // "": none was skipped
+	// Set is what the change being undone left. nil: an entry from before it
+	// was written down.
+	Set *string `json:"set,omitempty"`
 }
 
 type fixUndo struct {
@@ -32,13 +35,16 @@ func (m *Manager) saveSkip(ctx context.Context, id, tag string) error {
 func (m *Manager) skipNow(ctx context.Context, data json.RawMessage) *audit.Undo {
 	var d skipUndo
 	json.Unmarshal(data, &d)
-	return audit.NewUndo("update.skip", skipUndo{d.Container, m.policy(ctx, d.Container).SkipTag})
+	return audit.NewUndo("update.skip", skipUndo{d.Container, m.policy(ctx, d.Container).SkipTag, &d.Tag})
 }
 
 func (m *Manager) restoreSkip(ctx context.Context, data json.RawMessage) error {
 	var d skipUndo
 	if err := json.Unmarshal(data, &d); err != nil {
 		return err
+	}
+	if d.Set != nil && m.policy(ctx, d.Container).SkipTag != *d.Set {
+		return &ApplyError{"skip_changed", "The skipped version was changed again since: undo that change first"}
 	}
 	if err := m.saveSkip(ctx, d.Container, d.Tag); err != nil {
 		return err

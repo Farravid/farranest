@@ -106,3 +106,49 @@ func TestPreparedApprovalThatCannotBeChecked(t *testing.T) {
 		t.Fatalf("%v %+v", err, w.action(t, d.ID))
 	}
 }
+
+// If it could not be read when it was prepared, nobody knows what the person was
+// told: the first yes reads it and asks again, and the second is for that.
+func TestPreparedApprovalThatWasNotRead(t *testing.T) {
+	const (
+		cts  = "GET /api/v1/containers"
+		app  = `[{"id":"1:app","image":"app:1","state":"running","startedAt":"T1"}]`
+		call = "POST /api/v1/runbooks/restart/run"
+	)
+	for _, held := range []bool{false, true} { // by Decide, or by a window that made it wait
+		for after, state := range map[string]string{
+			app: "verifying",
+			`[{"id":"1:app","image":"app:1","state":"running","startedAt":"T2"}]`: "skipped",
+		} {
+			w := incidentWorld(t)
+			ctx := context.Background()
+			w.doer.resp[cts] = app
+			r := onIncident(pilotgate.RunbooksOnAlert, 3, "incident:3", runbookParams{RunbookID: "restart", Target: "1:app"})
+			w.set.Policies[r.Action] = "ask"
+			if held {
+				w.set.Policies[r.Action] = "auto"
+			}
+			w.doer.fail[cts] = 503
+			id := w.p.Decide(ctx, r).ID
+			if held {
+				a, _ := w.p.get(ctx, id)
+				w.p.wait(ctx, a, "")
+			}
+			rid := *w.action(t, id).ReviewID
+			approve := func() error { _, err := w.p.Review.Decide(ctx, rid, "approve", "sam"); return err }
+
+			if err := approve(); err == nil || w.action(t, id).State != "awaiting" {
+				t.Fatalf("still unread: %v %+v", err, w.action(t, id))
+			}
+			delete(w.doer.fail, cts)
+			if err := approve(); !errors.As(err, new(NotNow)) || w.action(t, id).State != "awaiting" || w.doer.called(call) {
+				t.Fatalf("first yes: %v %+v", err, w.action(t, id))
+			}
+			w.doer.resp[cts] = after
+			approve()
+			if a := w.action(t, id); a.State != state || w.doer.called(call) != (state == "verifying") {
+				t.Errorf("second yes: %+v, want %s", a, state)
+			}
+		}
+	}
+}

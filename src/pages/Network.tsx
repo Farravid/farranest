@@ -1,11 +1,12 @@
 import { ArrowLeft, BellOff, Eye, Info, Network as NetworkIcon, RefreshCw, Search, Trash2, Wifi } from 'lucide-react'
-import { Fragment, useMemo, useState, type FormEvent } from 'react'
-import { api, ApiError } from '../api/client'
+import { Fragment, useMemo, useState } from 'react'
+import { api } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
 import type { Device, DeviceTimeline, NetworkSettings, ScannerStatus } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { EmptyState, ErrorState, Field, PageHeader, Segmented, Skeleton, StatusDot, Switch } from '../components/ui'
 import { useI18n, type Key } from '../i18n'
+import { errText } from '../lib/errText'
 import { Link, navigate } from '../lib/router'
 import { useSession } from '../session'
 
@@ -97,7 +98,7 @@ export function NetworkPage({ query }: { query: URLSearchParams }) {
       await api.post('/network/scan')
       toast({ text: t('network.scanStarted') })
     } catch (err) {
-      toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(err, t), tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -260,35 +261,17 @@ export function DeviceDetail({ id }: { id: string }) {
     )
 
   const dirty = form.name !== d.name || form.group !== d.group || form.notes !== d.notes || form.known !== d.known || form.muted !== d.muted || form.watch !== d.watch
-  const save = async (e: FormEvent) => {
-    e.preventDefault()
+  const send = async (body: typeof form) => {
     setBusy(true)
     try {
-      const next = await api.patch<Device>(`/devices/${mac(d.mac)}`, form)
+      const next = await api.patch<Device>(`/devices/${mac(d.mac)}`, body)
       setQueryData(`/devices/${mac(d.mac)}`, next)
       setForm(null)
       invalidate('/devices')
-      invalidate('/widgets/devices')
       invalidate('/review')
       toast({ text: t('device.saved', { name: deviceName(next, t) }), undo: { action: 'device.update', target: `device:${d.mac}` } })
     } catch (err) {
-      toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
-    } finally {
-      setBusy(false)
-    }
-  }
-  const markMine = async () => {
-    setBusy(true)
-    try {
-      const next = await api.patch<Device>(`/devices/${mac(d.mac)}`, { ...form, known: true })
-      setQueryData(`/devices/${mac(d.mac)}`, next)
-      setForm(null)
-      invalidate('/devices')
-      invalidate('/widgets/devices')
-      invalidate('/review')
-      toast({ text: t('device.saved', { name: deviceName(next, t) }), undo: { action: 'device.update', target: `device:${d.mac}` } })
-    } catch (err) {
-      toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(err, t), tone: 'error' })
     } finally {
       setBusy(false)
     }
@@ -303,11 +286,10 @@ export function DeviceDetail({ id }: { id: string }) {
         return
       }
       invalidate('/devices')
-      invalidate('/widgets/devices')
       toast({ text: t('device.deleted', { name: deviceName(d, t) }) })
       navigate('/infrastructure/network')
     } catch (err) {
-      toast({ text: err instanceof ApiError && err.message !== err.code ? err.message : t('error.generic.title'), tone: 'error' })
+      toast({ text: errText(err, t), tone: 'error' })
     }
   }
 
@@ -350,7 +332,7 @@ export function DeviceDetail({ id }: { id: string }) {
               {t('device.unknownHelp')}
             </div>
             {isAdmin && (
-              <button className="btn btn--sm" style={{ marginTop: 'var(--s-2)' }} onClick={markMine} disabled={busy} aria-busy={busy}>
+              <button className="btn btn--sm" style={{ marginTop: 'var(--s-2)' }} onClick={() => void send({ ...form, known: true })} disabled={busy} aria-busy={busy}>
                 {t('device.mine')}
               </button>
             )}
@@ -360,7 +342,13 @@ export function DeviceDetail({ id }: { id: string }) {
       <div className="detail-grid">
         <div className="stack" style={{ minWidth: 0 }}>
           <Presence d={d} />
-          <form className="panel" onSubmit={save}>
+          <form
+            className="panel"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void send(form)
+            }}
+          >
             <div className="panel__header">
               <h2 className="panel__title">{t('device.yours')}</h2>
             </div>

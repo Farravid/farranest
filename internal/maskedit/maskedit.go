@@ -428,6 +428,123 @@ func YAML(text string) ([]any, error) {
 	}
 }
 
+// SameChange says whether two edits, of two versions of a file, change the same
+// lines in the same place. Diff can't tell: it has no line numbers, and two apps
+// can have the same lines around. What the lines are under has to be the same,
+// and there only once. What differs further away does not count.
+func SameChange(a, b Edit) bool {
+	if a.Before == b.Before {
+		return a.After == b.After
+	}
+	aOld, aNew := under(a.Before, a.After)
+	bOld, bNew := under(b.Before, b.After)
+	return aOld.once && aNew.once && aOld == bOld && aNew == bNew
+}
+
+type spot struct {
+	path string
+	once bool   // nothing else in the file has that path
+	text string // the lines, what is below them and those next to them
+}
+
+// under says what the lines that change are under, before and after.
+func under(before, after string) (was, is spot) {
+	a, b := strings.Split(before, "\n"), strings.Split(after, "\n")
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
+	}
+	n := 0
+	for n < len(a)-i && n < len(b)-i && a[len(a)-1-n] == b[len(b)-1-n] {
+		n++
+	}
+	return spotOf(a, i, len(a)-n), spotOf(b, i, len(b)-n)
+}
+
+// spotOf is where the first of the lines from i to end that is not blank or a
+// comment is: the section and the lines above it with less indentation.
+func spotOf(lines []string, i, end int) spot {
+	type parent struct {
+		indent        int
+		dash, section bool
+		path          string
+	}
+	var above []parent
+	times := map[string]int{"": 1}
+	at, found := "", false
+	for j, l := range lines {
+		t := strings.TrimSpace(l)
+		if t == "" || comment(t) {
+			continue
+		}
+		p := parent{indent: len(l) - len(strings.TrimLeft(l, " \t")), dash: t == "-" || strings.HasPrefix(t, "- "), section: section.MatchString(t)}
+		for len(above) > 0 {
+			up := above[len(above)-1]
+			// A list may be as indented as its name, and a section as what is in it.
+			if up.indent < p.indent || up.indent == p.indent && (p.dash && !up.dash || up.section && !p.section) {
+				break
+			}
+			above = above[:len(above)-1]
+		}
+		in := ""
+		if len(above) > 0 {
+			in = above[len(above)-1].path
+		}
+		if !found && j >= i && j < end {
+			at, found = in, true
+		}
+		p.path = in + "\n" + t
+		times[p.path]++
+		above = append(above, p)
+	}
+	return spot{at, times[at] == 1, beside(lines, i, end)}
+}
+
+// beside has the lines from i to end, all that is below them and, on each side,
+// up to three of those that share their place.
+func beside(lines []string, i, end int) string {
+	indent := func(l string) int { return len(l) - len(strings.TrimLeft(l, " \t")) }
+	least := -1
+	for _, l := range lines[i:end] {
+		if n := indent(l); strings.TrimSpace(l) != "" && (least < 0 || n < least) {
+			least = n
+		}
+	}
+	if least < 0 {
+		return ""
+	}
+	var out []string
+	add := func(l string) { out = append(out, strings.TrimSuffix(l, "\r")) }
+	n := 0
+	for j := i - 1; j >= 0 && n < around; j-- {
+		if strings.TrimSpace(lines[j]) == "" {
+			continue
+		}
+		if indent(lines[j]) < least {
+			break
+		}
+		add(lines[j])
+		n++
+	}
+	out = append(out, "")
+	for _, l := range lines[i:end] {
+		add(l)
+	}
+	out = append(out, "")
+	n = 0
+	for _, l := range lines[end:] {
+		if strings.TrimSpace(l) == "" {
+			continue
+		}
+		if indent(l) < least || n >= around && indent(l) == least {
+			break
+		}
+		add(l)
+		n++
+	}
+	return strings.Join(out, "\n")
+}
+
 const around = 3
 
 // Diff has the lines that change, with some context. The change is one: what

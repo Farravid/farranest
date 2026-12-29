@@ -1,11 +1,12 @@
 import { AlertTriangle, Check, PlugZap } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { api, ApiError } from '../api/client'
+import { api } from '../api/client'
 import { invalidate, setQueryData, useQuery } from '../api/store'
 import type { ProxmoxSettings, ProxmoxTest, ProxmoxView, Settings } from '../api/types'
 import { useFeedback } from '../components/feedback'
 import { ErrorState, Field, Forbidden, Segmented, Switch } from '../components/ui'
 import { useI18n } from '../i18n'
+import { errText } from '../lib/errText'
 import { Link } from '../lib/router'
 import { useSession } from '../session'
 import { Block, FormSkeleton, SaveFoot, SectionHead, same } from './settingsKit'
@@ -24,7 +25,6 @@ type Cert = 'fingerprint' | 'ca'
 const draftOf = (p: ProxmoxSettings): Draft => ({ enabled: p.enabled || !p.url, url: p.url, tokenId: p.tokenId, secret: '', fingerprint: p.fingerprint, ca: p.ca })
 /** An empty secret field keeps the saved one, so it is left out of the request. */
 const bodyOf = ({ secret, ...rest }: Draft) => (secret ? { ...rest, secret } : rest)
-const errText = (err: unknown, fallback: string) => (err instanceof ApiError && err.message && err.message !== err.code ? err.message : fallback)
 
 export function ProxmoxSection() {
   const { t } = useI18n()
@@ -69,7 +69,7 @@ export function ProxmoxSection() {
       invalidate('/outbound')
       toast({ text: t('settings.saved'), undo: { action: 'settings.proxmox', target: 'settings:proxmox' } })
     } catch (er) {
-      setErr(errText(er, t('error.generic.title')))
+      setErr(errText(er, t))
     } finally {
       setBusy(false)
     }
@@ -80,7 +80,7 @@ export function ProxmoxSection() {
     try {
       setTest(await api.post<ProxmoxTest>('/proxmox/test', bodyOf(d)))
     } catch (er) {
-      setTest({ failed: errText(er, t('error.generic.title')) })
+      setTest({ failed: errText(er, t) })
     } finally {
       setTesting(false)
     }

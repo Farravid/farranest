@@ -498,6 +498,7 @@ func (a *Agent) features() (out []string) {
 	if a.measureOnly {
 		return nil
 	}
+	out = append(out, agentproto.FeatureComposeEnv)
 	if a.Tasks != nil {
 		out = append(out, agentproto.FeatureTaskTriggers)
 	}

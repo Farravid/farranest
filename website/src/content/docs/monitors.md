@@ -92,4 +92,4 @@ A threshold that Farranest named says its machine and limit, and the name follow
 
 When you mark a machine that is not responding as on now and then, its alert ends without a “Responding again” notice.
 
-You can also ask [the assistant](../ai/#the-assistant): "why does grafana have no monitor?" finds it in either place.
+You can also ask [the assistant](../ai-assistant/): "why does grafana have no monitor?" finds it in either place.

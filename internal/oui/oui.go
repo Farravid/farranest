@@ -108,7 +108,13 @@ func Lookup(mac string) (string, bool) {
 		list := index[i]
 		j := sort.Search(len(list), func(k int) bool { return list[k].prefix >= p })
 		if j < len(list) && list[j].prefix == p {
-			return string(text[list[j].start:list[j].end]), true
+			name := string(text[list[j].start:list[j].end])
+			// The IEEE itself (a block it splits, with this part not in the
+			// table yet) or an owner that asked not to be listed.
+			if name == "IEEE Registration Authority" || name == "Private" {
+				return "", false
+			}
+			return name, true
 		}
 	}
 	return "", false

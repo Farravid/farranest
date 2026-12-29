@@ -515,6 +515,7 @@ func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assess
 		return Run{}, &ApplyError{"compose_off", "Farranest cannot change compose files on this machine"}
 	}
 	if mode == "inplace" {
+		noInPlace := !t.Local || !set.InPlace || m.InPlace == nil || m.InPlace() == nil
 		if isSelf(t) {
 			return Run{}, &ApplyError{"self", "It is part of Farranest: recreating it in place would leave it stopped halfway; it is updated with the Farranest deployment"}
 		}
@@ -530,6 +531,12 @@ func (m *Manager) start(ctx context.Context, it *Item, to Version, a *upd.Assess
 				// compose can be changed, so that is the way.
 				m.recheck(ctx, it.ContainerID)
 				return Run{}, &ApplyError{"stale", "Its compose file can now be changed: the container was checked again; apply it again"}
+			}
+		}
+		if noInPlace && to.Tag == it.CurrentTag {
+			// The compose file was the other way: why it isn't one here.
+			if _, _, why, _ := m.where(ctx, t); why != "" {
+				return Run{}, &ApplyError{"manual", fmt.Sprintf("Farranest cannot use this container's compose file (%s), nor update it in place: update it on its machine", why)}
 			}
 		}
 		if !t.Local {

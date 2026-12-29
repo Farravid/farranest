@@ -78,6 +78,7 @@ func (w *Weather) Get(ctx context.Context) WeatherData {
 	if w.key == key && time.Since(w.at) < 15*time.Minute {
 		c := w.cache
 		w.mu.Unlock()
+		c.Label = s.Label
 		return c
 	}
 	w.mu.Unlock()

@@ -67,7 +67,6 @@ import type {
   UpdateSettings,
   Assessment,
   Scope,
-  Discovered,
   DiscoveryProvider,
   Heartbeat,
   History,
@@ -309,15 +308,6 @@ beats.set(
     message: 'Heartbeat received',
   })),
 )
-
-let discovered: Discovered[] = [
-  { id: 1, name: 'Ollama', url: 'http://atlas.home.arpa:11434', group: 'Local AI', icon: 'ollama', source: 'docker', sourceRef: 'ollama', image: 'ollama/ollama:0.12', ports: ['11434/tcp'], firstSeen: iso(now() - 2 * HOUR) },
-  { id: 2, name: 'Stirling PDF', url: 'http://atlas.home.arpa:8080', group: 'Photos & files', icon: 'stirling', source: 'docker', sourceRef: 'stirling-pdf', image: 'frooodle/s-pdf:latest', ports: ['8080/tcp'], firstSeen: iso(now() - 26 * HOUR) },
-  { id: 3, name: 'Uptime test', url: 'https://test.home.arpa', group: '', icon: '', source: 'proxy', sourceRef: 'test.home.arpa', ports: [], firstSeen: iso(now() - 3 * DAY) },
-  { id: 4, name: 'Actual Budget', url: 'https://budget.home.arpa', checkUrl: 'http://actual:5006', protected: true, group: '', icon: '', source: 'proxy', sourceRef: 'budget.home.arpa', ports: [], firstSeen: iso(now() - 50 * MIN) },
-  { id: 5, name: 'Samba', url: 'smb://atlas.home.arpa', group: 'Photos & files', icon: '', source: 'systemd', sourceRef: 'smbd.service', unit: 'smbd.service', ports: ['445/tcp'], firstSeen: iso(now() - 5 * HOUR) },
-  { id: 6, name: 'Cockpit', url: 'https://atlas.home.arpa:9090', group: 'Infrastructure', icon: '', source: 'systemd', sourceRef: 'cockpit.service', unit: 'cockpit.service', ports: ['9090/tcp'], firstSeen: iso(now() - 5 * HOUR) },
-]
 
 const providers: DiscoveryProvider[] = [
   { kind: 'docker', enabled: true, endpoint: 'tcp://socket-proxy:2375', status: 'ok', lastRun: iso(now() - 3 * MIN), found: 24 },
@@ -620,25 +610,6 @@ on('DELETE', '/services/{id}', (m) => {
   if (i < 0) fail(404, 'not_found')
   const [s] = services.splice(i, 1)
   record('service.delete', `service:${s.id}`, 'Removed the service from Overview', () => services.splice(i, 0, s))
-  return {}
-})
-on('GET', '/discovered', () => discovered)
-on('POST', '/discovered/{id}/accept', (m, b) => {
-  const d = discovered.find((x) => x.id === +m[1]) ?? fail(404, 'not_found')
-  discovered = discovered.filter((x) => x !== d)
-  const id = nextId++
-  services.push({ id, name: d.name, url: d.url, group: d.group || 'Ungrouped', icon: d.icon, description: '', source: d.source, sourceRef: d.sourceRef, monitorId: null, status: 'unknown', uptime24h: null, latency: [], order: services.length })
-  if (b.createMonitor) addMonitor({ name: d.name, type: 'http', target: d.url, serviceId: id })
-  record('discovered.accept', d.name, `Accepted a service discovered in ${d.source === 'docker' ? 'Docker' : d.source}`, () => {
-    removeService(id)
-    discovered = [d, ...discovered]
-  })
-  return {}
-})
-on('POST', '/discovered/{id}/dismiss', (m) => {
-  const d = discovered.find((x) => x.id === +m[1]) ?? fail(404, 'not_found')
-  discovered = discovered.filter((x) => x !== d)
-  record('discovered.dismiss', d.name, 'Dismissed a discovered service', () => (discovered = [d, ...discovered]))
   return {}
 })
 on('POST', '/discovery/scan', () => {
@@ -1063,12 +1034,6 @@ on('POST', '/learned-skills/{name}', (m, b) => {
   return { ok: true }
 })
 on('GET', '/widgets/weather', () => weather())
-on('GET', '/widgets/machines', () => ({
-  available: true,
-  machines: machines
-    .filter((m) => m.status !== 'pending')
-    .map((m) => ({ id: m.id, name: m.name, status: m.status, cpu: m.cpu.pct ?? 0, mem: m.mem.pct ?? 0, disk: m.disks[0]?.pct ?? 0, cpuSeries: m.series.cpu })),
-}))
 let ignored: IgnoredItem[] = [
   { kind: 'container', ref: '1:watchtower', name: 'watchtower', machineId: 1, machine: 'atlas', at: iso(now() - 2 * DAY) },
   { kind: 'service', ref: 'proxy:whoami.home.arpa', name: 'whoami', at: iso(now() - 6 * DAY) },
@@ -2203,7 +2168,6 @@ let approvals: Approval[] = [
 ]
 
 on('GET', '/openapi.json', () => openapi())
-on('GET', '/mcp/tools', () => MCP_TOOLS.filter((tl) => tl.scopes.some((sc) => user.scopes.includes(sc as Scope))))
 on('GET', '/runbooks/runs', (_m, _b, q) => pageOf(runs, q, 50))
 on('GET', '/runbooks/runs/{id}', (m) => runs.find((r) => r.id === +m[1]) ?? fail(404, 'not_found'))
 on('GET', '/approvals', () => approvals)
@@ -2477,13 +2441,6 @@ on('PUT', '/settings/network', (_m, b) => {
   emit('scanner', {})
   return netSettings
 })
-on('GET', '/widgets/devices', () => ({
-  total: devices.length,
-  online: devices.filter((d) => d.online).length,
-  unknown: devices.filter((d) => !d.known).length,
-  new: devices.filter((d) => d.new).sort((a, b) => b.firstSeen.localeCompare(a.firstSeen)),
-}))
-
 // ~20 s after the page loads, a new unknown device joins the network.
 let joined = false
 function joinUnknownDevice() {
